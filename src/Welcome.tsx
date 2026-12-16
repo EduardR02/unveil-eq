@@ -49,25 +49,29 @@ export function Welcome({ session, title, go, choose, startOver }: {
         {!!marks.length && <span data-step="Sweep"><strong>{marks.length}</strong> Sweep {marks.length === 1 ? 'mark' : 'marks'}</span>}
         {!!rounds && <span data-step="Balance"><strong>{rounds}</strong> Balance {rounds === 1 ? 'round' : 'rounds'}</span>}
         {!!adjustments && <span data-step="Fine tune"><strong>{adjustments}</strong> fine {adjustments === 1 ? 'adjustment' : 'adjustments'}</span>}
-      </p> : <div className="start-intro">
-        <p>How your headphones fit affects which notes stand out.</p>
-        <p>Mark any jumps or dips in volume as a tone rises. Then slide between two versions of a song until it sounds right. You can save your EQ as a preset.</p>
-      </div>}
-      <button className="start-model" onClick={choose} aria-haspopup="dialog"
-        aria-labelledby="start-model-name" aria-describedby="start-model-detail">
-        <Icon name="headphones" size={20} />
+      </p> : <>
+        <p className="start-intro">Even a preset for your exact model can miss peaks and dips in the treble. What you hear depends on the shape of your ears and how your headphones fit.</p>
+        <dl className="start-steps">
+          <dt data-step="Sweep">Sweep</dt>
+          <dd>Mark sudden jumps or dips in volume as a tone rises. Unveil EQ works out the corrections for you.</dd>
+          <dt data-step="Balance">Balance</dt>
+          <dd>Play a song you know and slide between two EQ settings until the balance sounds right.</dd>
+          <dt data-step="Fine tune">Fine tune</dt>
+          <dd>Adjust any range that still sounds off, then compare the result with and without EQ before exporting your preset.</dd>
+        </dl>
+      </>}
+      <button className="start-model" onClick={choose} aria-haspopup="dialog">
+        <Icon name="headphones" size={19} />
         <span>
-          <span id="start-model-name">{selected ? name || 'Saved EQ' : <>Choose headphone model <small>(optional)</small></>}</span>
-          <small id="start-model-detail">{selected
-            ? base.length ? `Starting EQ: ${startingLabel(session)}` : 'No starting EQ'
-            : 'Check for measurements and a starting EQ'}</small>
+          <span id="start-model-name">{selected ? name || 'Saved EQ' : <>Headphone model <small>(optional)</small></>}</span>
+          {selected && <small id="start-model-detail">{base.length ? `Starting EQ: ${startingLabel(session)}` : 'No starting EQ'}</small>}
         </span>
-        <Icon name="chevron" size={17} />
+        <span>{selected ? 'Change' : 'Choose'}<Icon name="chevron" size={16} /></span>
       </button>
-      <p>Find a quiet spot and put on your headphones. Turn off any other EQ and set a comfortable volume.</p>
+      <p>Put on your headphones in a quiet room and turn off any other EQ. Set the volume so you can hear details comfortably.</p>
       <div className="start-action">
-        <button className="primary" onClick={() => go(resume ?? 'Sweep')}>
-          {resume ? `Resume ${resume}` : 'Start tuning'}<Icon name="next" />
+        <button className="start-next" onClick={() => go(resume ?? 'Sweep')}>
+          {resume ? `Resume ${resume}` : 'Start tuning'}<Icon name="next" size={22} />
         </button>
         {resume || selected ? <button className="ghost" onClick={startOver} title="Keep this tuning in Sessions and start a new one">
           <Icon name="rewind" size={17} />Start over

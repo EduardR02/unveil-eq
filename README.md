@@ -2,11 +2,13 @@
 
 [Try Unveil EQ](https://unveil-eq.lightconelabs.workers.dev/) · [Listening playlist](https://www.youtube.com/playlist?list=PLeL_TpPY9tg8)
 
-Build a parametric EQ for your headphones by ear. Mark notes that stand out during a quiet tone sweep, then move a slider between two versions of the same song. You can listen to local files or share audio from a browser tab in desktop Chrome or Edge.
+You can tune your headphones by ear in about 15 minutes, even if you’ve never used an equalizer.
+
+During the tone sweep, just mark any spots where the volume suddenly jumps or dips. Unveil EQ works out the corrections for you. Then put on a song you know and slide between two versions until the balance sounds right.
 
 ![Unveil EQ in a desktop browser](screenshot.png)
 
-The sweep corrections and your music preferences stay separate. Fine-tune a frequency range, compare the result with your previous EQ, and export an Equalizer APO preset.
+You can play local files or share audio from a browser tab in desktop Chrome or Edge. Unveil EQ keeps the sweep corrections separate from your music preferences, so you can fine-tune the balance without redoing the sweep. Compare the result with your previous EQ and export a parametric EQ preset in Equalizer APO format.
 
 ## Run locally
 

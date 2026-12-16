@@ -145,7 +145,7 @@ export const maxMusicTrimDb = 24
 
 // Remove only common preamp. Independent peaks or trims would undo intentional
 // differences between channels, including on mono material heard in both ears.
-function commonPeak(curve: Curve, right?: Curve) {
+export function commonPeak(curve: Curve, right?: Curve) {
   let peak = -Infinity
   for (const db of curve) peak = Math.max(peak, db)
   if (right) for (const db of right) peak = Math.max(peak, db)
@@ -192,8 +192,9 @@ export class MusicFilter {
 
   // Real cepstrum -> causal cepstrum -> minimum-phase impulse. This avoids
   // delaying the music by half a long linear-phase kernel on every adjustment.
+  // With matching off, leave the peak-normalized impulse at unity trim.
   impulse(curve: Curve, out: Float32Array, right?: { curve: Curve; out: Float32Array },
-    passage: Spectrum | LoopPower = this.power) {
+    passage: Spectrum | LoopPower | null = this.power) {
     const { fft, size } = this
     const { binHz } = this.power
     const { real, imag } = fft
@@ -203,8 +204,8 @@ export class MusicFilter {
       real[i] = real[mirror] = logGain(curve, i, binHz, peak)
       if (right) imag[i] = imag[mirror] = logGain(right.curve, i, binHz, peak)
     }
-    const rendered = 'binHz' in passage && passage.binHz === binHz ? fft : undefined
-    const trim = trimForPeak(passage, curve, right?.curve, peak, rendered)
+    const rendered = passage && 'binHz' in passage && passage.binHz === binHz ? fft : undefined
+    const trim = passage ? trimForPeak(passage, curve, right?.curve, peak, rendered) : 0
 
     // Both log spectra are real and even, so their two real cepstra can
     // share one complex transform through the entire linear part.

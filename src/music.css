@@ -63,8 +63,7 @@
 .mu-balance .mu-actions > button:first-child { min-width: 76px }
 
 .mu-history, .mu-extras, .mu-imports { border-top: 1px solid var(--line); padding-top: 12px }
-.mu-history, .mu-extras { margin-top: 24px }
-.mu-history { gap: 4px 16px }
+.mu-history { margin-top: 24px; gap: 4px 16px }
 .mu-history .ghost:first-child { margin-left: -8px }
 .mu-history .ghost:last-child:not(:first-child), .mu-extras > .ghost { margin-right: -8px }
 .mu-extras { display: grid; align-items: start; grid-template-columns: minmax(0, 1fr) auto }
@@ -77,7 +76,15 @@
 .mu-more summary::-webkit-details-marker { display: none }
 .mu-more summary:hover, .mu-more[open] > summary, .mu-settings button[aria-pressed='true'] { color: var(--step) }
 .mu-more[open] > summary svg { transform: rotate(180deg) }
-.mu-settings { display: flex; gap: 16px 24px; margin-top: 12px }
+.mu-extras summary { flex-wrap: wrap; row-gap: 0 }
+.mu-extras:has(> .ghost) summary { max-width: calc(100% - 140px) }
+.mu-extras summary span { display: inline-flex; align-items: center; gap: 4px }
+.mu-extras summary small { font-weight: 500 }
+.mu-match, .mu-settings { display: flex; gap: 16px 24px; margin-top: 12px }
+.mu-match { align-items: center }
+.mu-match > div { display: grid; flex: none; gap: 6px; font-size: 14px }
+.mu-match strong { color: var(--fg) }
+.mu-match + .mu-settings { margin-top: 20px }
 .mu-settings > div { flex: 1 }
 .mu-settings strong { display: inline-flex; align-items: center; min-height: 42px }
 .mu-areas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 32px; margin-top: 8px }
@@ -98,7 +105,9 @@
 @media (max-width: 760px) {
   .mu-keys { display: none }
   .mu > .mu-explore + .ft { margin-top: 12px }
-  .mu-settings, .mu-decide { flex-direction: column; align-items: stretch }
+  .mu-match, .mu-settings, .mu-decide { flex-direction: column; align-items: stretch }
+  .mu-match { gap: 8px }
+  .mu-match > div { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px }
   .mu-pair, .mu-areas { grid-template-columns: minmax(0, 1fr) }
   .mu-pair { gap: 16px }
   .mu-pair > div { column-gap: 12px }
@@ -116,5 +125,5 @@
   .mu-slide button[data-side] { width: 46px; min-height: 48px; font-size: 20px }
   .mu-pair button[data-side] { width: 50px }
   .mu-actions button { padding-inline: 10px }
-  .mu-extras > .ghost, .mu-extras summary { gap: 4px; font-size: 13px }
+  .mu-extras > .ghost, .mu-extras summary { column-gap: 4px; font-size: 13px }
 }

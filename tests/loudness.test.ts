@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test'
 import { flat, hz, type Curve } from '../src/grid'
-import { matchLoop, playbackTrim, type Match } from '../src/loudness'
-import { musicTrimDb, type LoopPower } from '../src/playback-dsp'
+import { matchLoop, playbackTrim, type Comparison, type Match, type MatchMode, type Setting } from '../src/loudness'
+import type { LoopPower } from '../src/playback-dsp'
+import { rangeDirection, widen } from '../src/inference'
+import { previewEQ } from '../src/upperEQ'
 
 // Two K-weighted bands, each on one channel. The chorus has more bass
 // than the verse, irrespective of how loud the recording is mastered.
@@ -14,9 +16,159 @@ function section(bass: number): LoopPower {
 const chorus = section(0.75), verse = section(0.1)
 const shelf = (db: number) => flat().map((_, i) => hz(i) < 200 ? db : 0)
 
-function playing(match: Match, curve: Curve, right?: Curve) {
-  return { match, active: { curve, right, trimDb: playbackTrim(match, musicTrimDb(match.power, curve, right)) } }
+function pair(mode: MatchMode, a: Setting, b: Setting): Comparison {
+  return { mode, center: a, a, b }
 }
+
+function playing(match: Match, curve: Curve, right?: Curve) {
+  return { match, active: { curve, right, trimDb: playbackTrim(match, curve, right) } }
+}
+
+// The two test bands are 80 Hz in L and 2560 Hz in R. Account for the
+// actual peak subtracted from both channels before applying the common trim.
+function heard(match: Match, { curve, right = curve }: Setting, bass: number) {
+  const gain = playbackTrim(match, curve, right) - Math.max(...curve, ...right)
+  const low = curve[192] + gain, vocal = right[672] + gain
+  const level = 10 * Math.log10(bass * 10 ** (low / 10) + (1 - bass) * 10 ** (vocal / 10))
+  return { low, vocal, level }
+}
+
+const local = (db: number) => flat().fill(db, 180, 205)
+
+test('a small local boost leaves the vocal alone unless the boosted note dominates the passage', () => {
+  const a = { curve: flat() }, b = { curve: local(2) }
+  for (const bass of [0.05, 0.5]) {
+    const difference = (mode: MatchMode) => {
+      const match = matchLoop(section(bass), pair(mode, a, b))
+      const dry = heard(match, a, bass), wet = heard(match, b, bass)
+      return { level: wet.level - dry.level, vocal: wet.vocal - dry.vocal, low: wet.low - dry.low }
+    }
+    const full = difference('full'), off = difference('off'), adaptive = difference('adaptive')
+    expect(off.low).toBeCloseTo(2, 8)
+    expect(off.vocal).toBeCloseTo(0, 8)
+    expect(full.level).toBeCloseTo(0, 8)
+    expect(full.vocal).toBeCloseTo(-off.level, 8)
+    if (bass === 0.05) {
+      expect(off.level).toBeCloseTo(0.125, 2)
+      expect(adaptive.vocal).toBeCloseTo(0, 8)
+      expect(adaptive.low).toBeCloseTo(2, 8)
+    } else {
+      expect(off.level).toBeCloseTo(1.11, 2)
+      expect(adaptive.level).toBeGreaterThan(0)
+      expect(adaptive.level).toBeLessThan(0.2)
+      expect(adaptive.vocal).toBeLessThan(-0.9)
+    }
+  }
+})
+
+test('broad shelves stay fully matched even for a quiet bass part', () => {
+  const a = { curve: flat() }, b = { curve: shelf(2) }
+  const match = matchLoop(verse, pair('adaptive', a, b))
+  expect(heard(match, a, 0.1).level).toBeCloseTo(heard(match, b, 0.1).level, 8)
+})
+
+test('common preamp, A/B order and channel order cannot change a stereo comparison', () => {
+  const a = { curve: shelf(2), right: flat().fill(-3) }
+  const b = { curve: a.curve.map((v, i) => v + (i >= 180 && i < 205 ? 1 : 0)), right: a.right }
+  const shifted = { curve: b.curve.map(v => v - 17), right: b.right.map(v => v - 17) }
+  const swap = (s: typeof a) => ({ curve: s.right, right: s.curve })
+  const reversed = { leftPower: chorus.rightPower, rightPower: chorus.leftPower, reference: 1 }
+  for (const mode of ['full', 'adaptive', 'off'] as const) {
+    const match = matchLoop(chorus, pair(mode, a, b))
+    const flipped = matchLoop(chorus, pair(mode, shifted, a))
+    const ears = matchLoop(reversed, pair(mode, swap(a), swap(b)))
+    for (const setting of [a, b]) {
+      const db = playbackTrim(match, setting.curve, setting.right)
+      const other = setting === b ? shifted : a
+      expect(playbackTrim(flipped, other.curve, other.right)).toBeCloseTo(db, 8)
+      expect(playbackTrim(ears, setting.right, setting.curve)).toBeCloseTo(db, 8)
+    }
+    const identical = matchLoop(verse, pair(mode, b, shifted))
+    const original = heard(identical, b, 0.1), copy = heard(identical, shifted, 0.1)
+    expect(copy.low).toBeCloseTo(original.low, 8)
+    expect(copy.vocal).toBeCloseTo(original.vocal, 8)
+    expect(copy.low - copy.vocal).toBeCloseTo(6, 8)
+  }
+})
+
+test('Off splits a channel-only level change equally and remains stable across a half-grid shelf', () => {
+  const a = { curve: flat() }, b = { curve: flat().fill(6), right: flat().fill(-4) }
+  const match = matchLoop(verse, pair('off', a, b))
+  const dry = heard(match, a, 0.1), wet = heard(match, b, 0.1)
+  expect(wet.low - dry.low).toBeCloseTo(5, 8)
+  expect(wet.vocal - dry.vocal).toBeCloseTo(-5, 8)
+  const half = Math.floor(a.curve.length / 2)
+  const before = { curve: flat().fill(6, 0, half) }, after = { curve: flat().fill(6, 0, half + 1) }
+  const first = matchLoop(verse, pair('off', a, before))
+  const next = matchLoop(verse, pair('off', a, after))
+  expect(Math.abs(heard(first, a, 0.1).vocal - heard(next, a, 0.1).vocal)).toBeLessThan(0.05)
+})
+
+test('Off reserves one ceiling across a widened and upper-limited Fine tune slider, including loop edits', () => {
+  const center = { curve: shelf(3) }, raw = flat(), direction = widen(rangeDirection(70, 90, 0))
+  const preview = (value: number) => ({ curve: previewEQ(center.curve, raw, direction, value, 8000) })
+  const a = preview(-1), b = preview(1)
+  const comparison: Comparison = { mode: 'off', center, a, b }
+  const initial = matchLoop(chorus, comparison)
+  const moved = matchLoop(verse, comparison, playing(initial, preview(0.4).curve))
+  const vocal = heard(initial, center, 0.75).vocal
+  expect(vocal).toBeLessThan(-8)
+  for (let i = -10; i <= 10; i++) {
+    const setting = preview(i / 10)
+    for (const match of [initial, moved, matchLoop(verse, comparison)]) {
+      const output = heard(match, setting, 0.1)
+      expect(output.vocal).toBeCloseTo(vocal, 8)
+      expect(output.low - vocal).toBeCloseTo(setting.curve[192] - setting.curve[672], 8)
+      expect(output.low).toBeLessThanOrEqual(1e-8)
+    }
+  }
+})
+
+test('Adaptive residual rises continuously through center and both knees without a louder middle', () => {
+  const center = { curve: flat() }, a = { curve: local(-4) }, b = { curve: local(4) }
+  const match = matchLoop(section(0.5), { mode: 'adaptive', center, a, b })
+  let previous = -0.1
+  for (let i = -100; i <= 100; i++) {
+    const { level, vocal } = heard(match, { curve: local(i * 0.04) }, 0.5)
+    expect(level).toBeGreaterThanOrEqual(previous)
+    expect(level - previous).toBeLessThan(0.025)
+    expect(Math.abs(level)).toBeLessThan(0.1)
+    if (Math.abs(i) < 3) expect(vocal).toBeCloseTo(0, 8)
+    previous = level
+  }
+})
+
+test('Adaptive loop edits pin the audible blend, update the other side and bound accumulated gain', () => {
+  const a = { curve: flat() }, b = { curve: local(5) }
+  const comparison = pair('adaptive', a, b)
+  const initial = matchLoop(chorus, comparison)
+  const partial = playing(initial, local(2))
+  let match = matchLoop(verse, comparison, partial)
+  expect(playbackTrim(match, partial.active.curve)).toBeCloseTo(partial.active.trimDb, 8)
+  expect(playbackTrim(match, b.curve)).toBeGreaterThan(playbackTrim(initial, b.curve) + 1)
+  for (let i = 0; i < 20; i++) {
+    match = matchLoop(chorus, comparison, playing(match, b.curve))
+    match = matchLoop(verse, comparison, playing(match, a.curve))
+  }
+  expect(Math.abs(heard(match, a, 0.1).level)).toBeLessThanOrEqual(6.1)
+  expect(heard(match, b, 0.1).level - heard(match, a, 0.1).level).toBeLessThan(0.2)
+  const dry = matchLoop(verse, pair('off', a, b), playing(match, a.curve))
+  expect(heard(dry, a, 0.1).vocal).toBeCloseTo(-5, 8)
+})
+
+test('silent passages and extreme out-of-band boosts retain the gain limits in every mode', () => {
+  const a = { curve: flat() }, b = { curve: flat().fill(60, 800, 810) }
+  const silence = { leftPower: flat(), rightPower: flat(), reference: 0 }
+  for (const mode of ['adaptive', 'full', 'off'] as const) {
+    for (const power of [silence, chorus]) {
+      const match = matchLoop(power, pair(mode, a, b))
+      const db = playbackTrim(match, b.curve)
+      expect(Number.isFinite(db)).toBe(true)
+      expect(db).toBeLessThanOrEqual(mode === 'off' || !power.reference ? 0 : 24)
+      if (mode === 'off') expect(heard(match, a, 0.75).vocal).toBeCloseTo(heard(match, b, 0.75).vocal, 8)
+    }
+  }
+})
 
 // Independently account for the peak removed when building each filter.
 function level(match: Match, db: number, bass: number) {
@@ -24,7 +176,7 @@ function level(match: Match, db: number, bass: number) {
 }
 
 test('moving the loop holds the current blend while matching both ends and every intermediate position', () => {
-  const question = {}, initial = matchLoop(chorus, question)
+  const question = pair('full', { curve: flat() }, { curve: shelf(8) }), initial = matchLoop(chorus, question)
   const partial = playing(initial, shelf(4))
   const moved = matchLoop(verse, question, partial)
   expect(playing(moved, shelf(4)).active.trimDb).toBeCloseTo(partial.active.trimDb, 8)
@@ -41,13 +193,14 @@ test('moving the loop holds the current blend while matching both ends and every
 })
 
 test('pause or a new question clears drift by the same amount on both sides, retaining the local match', () => {
-  const question = {}, first = matchLoop(chorus, question)
+  const question = pair('full', { curve: flat() }, { curve: flat().fill(6), right: flat() })
+  const first = matchLoop(chorus, question)
   const current = playing(first, flat().fill(6), flat())
   const moved = matchLoop(verse, question, current)
   expect(playing(moved, current.active.curve, current.active.right).active.trimDb).toBeCloseTo(current.active.trimDb, 8)
   const seek = matchLoop(verse, question, playing(moved, flat()))
   expect(level(seek, 0, 0.1)).toBeLessThan(-2)
-  for (const reset of [matchLoop(verse, question), matchLoop(verse, {}, playing(moved, flat()))]) {
+  for (const reset of [matchLoop(verse, question), matchLoop(verse, { ...question }, playing(moved, flat()))]) {
     const shift = level(reset, 0, 0.1) - level(seek, 0, 0.1)
     expect(shift).toBeGreaterThan(2)
     expect(level(reset, 6, 0.1) - level(seek, 6, 0.1)).toBeCloseTo(shift, 8)
@@ -56,7 +209,7 @@ test('pause or a new question clears drift by the same amount on both sides, ret
 })
 
 test('alternating sections and sides cannot ratchet gain indefinitely or exceed peak headroom', () => {
-  const question = {}, dry = flat(), bass = shelf(12)
+  const dry = flat(), bass = shelf(12), question = pair('full', { curve: dry }, { curve: bass })
   for (const up of [false, true]) {
     let match = matchLoop(chorus, question)
     for (let n = 0; n < 20; n++) {

@@ -1,23 +1,110 @@
-import { clamp, type Curve } from './grid'
-import { maxMusicTrimDb, musicTrimDb, type LoopPower, type Spectrum } from './playback-dsp'
+import { clamp, N, type Curve } from './grid'
+import { commonPeak, maxMusicTrimDb, musicTrimDb, type LoopPower, type Spectrum } from './playback-dsp'
 
+export type MatchMode = 'adaptive' | 'full' | 'off'
+export type Setting = { curve: Curve; right?: Curve }
+export type Comparison = { mode: MatchMode; center: Setting; a: Setting; b: Setting }
 type Power = Spectrum | LoopPower
-export type Match = { power: Power; comparison: object; offsetDb: number }
-type Playing = { match: Match; active: { curve: Curve; right?: Curve; trimDb: number } }
+export type Match = {
+  power: Power; comparison: Comparison; offsetDb: number; anchorDb: number; limitDb: number
+}
+type Playing = { match: Match; active: Setting & { trimDb: number } }
+
+// One vote per log-frequency sample and ear, independent of the music.
+// A centered slider direction moves even the untouched bins by a constant.
+// Average the middle fifth rather than letting one bin decide a split shelf.
+const stereo = new Float64Array(2 * N), mono = stereo.subarray(0, N)
+function differences(from: Setting, curve: Curve, right?: Curve) {
+  const values = from.right || right ? stereo : mono
+  for (let i = 0; i < N; i++) values[i] = curve[i] - from.curve[i]
+  if (values === stereo) {
+    const l = from.right ?? from.curve, r = right ?? curve
+    for (let i = 0; i < N; i++) values[N + i] = r[i] - l[i]
+  }
+  return values.sort()
+}
+
+function commonDb(values: Float64Array) {
+  const skip = Math.floor(values.length * 0.4)
+  let sum = 0
+  for (let i = skip; i < values.length - skip; i++) sum += values[i]
+  return sum / (values.length - 2 * skip)
+}
+
+// Put back the peak the convolver removed, less only the common preamp.
+function alignedPeak(center: Setting, curve: Curve, right?: Curve) {
+  const peak = commonPeak(curve, right)
+  if (center.curve === curve && center.right === right) return peak
+  return peak - commonDb(differences(center, curve, right))
+}
+
+// Effective fraction of the grid that moves: (mean |change|)^2 / mean(change^2).
+// For a rectangular boost this is its width. Fix the tolerance for the entire
+// slider so crossing the center or changing strength can't switch policy.
+function allowance(a: Setting, b: Setting) {
+  if (a.curve === b.curve && a.right === b.right) return 0
+  const delta = differences(a, b.curve, b.right), offset = commonDb(delta)
+  let sum = 0, squares = 0
+  for (const value of delta) {
+    const change = value - offset
+    sum += Math.abs(change)
+    squares += change * change
+  }
+  const width = squares ? sum * sum / (delta.length * squares) : 0
+  // At most ±0.1 dB for local edits; taper to Full over 1–3 octaves.
+  return 0.1 * clamp(1.5 - 5 * width, 0, 1)
+}
+
+function anchor(power: Power, { mode, center, a, b }: Comparison) {
+  const peak = commonPeak(center.curve, center.right)
+  if (mode === 'off') {
+    const left = center === a ? peak : alignedPeak(center, a.curve, a.right)
+    const right = center === b ? peak : alignedPeak(center, b.curve, b.right)
+    return -Math.max(peak, left, right)
+  }
+  const base = musicTrimDb(power, center.curve, center.right) - peak
+  // Sliders pivot on the saved EQ. Compare's center is one endpoint:
+  // split the residual equally so reversing the pair changes neither gain.
+  const other = center.curve === a.curve && center.right === a.right ? b
+    : center.curve === b.curve && center.right === b.right ? a : null
+  return other ? (base + musicTrimDb(power, other.curve, other.right)
+    - alignedPeak(center, other.curve, other.right)) / 2 : base
+}
 
 // Only the playing voice owns this offset. The cached excerpt keeps the
 // passage spectrum, never a gain inherited from before a pause or song change.
-export function matchLoop(power: Power, comparison: object, playing?: Playing): Match {
-  if (!playing || playing.match.comparison !== comparison) return { power, comparison, offsetDb: 0 }
-  if (playing.match.power === power) return playing.match // Seek within this loop.
-  const { curve, right, trimDb } = playing.active
-  // Keep the audible side fixed. Apply the same offset to every other EQ,
-  // including slider positions that haven't been auditioned yet. Alternating
-  // sides and moving the loop repeatedly must not ratchet up the volume.
-  const offsetDb = clamp(trimDb - musicTrimDb(power, curve, right), -6, 6)
-  return { power, comparison, offsetDb }
+export function matchLoop(power: Power, comparison: Comparison, playing?: Playing): Match {
+  const previous = playing?.match.comparison === comparison ? playing.match : undefined
+  if (previous?.power === power) return previous // Seek within this loop.
+  if (previous && comparison.mode === 'off') return { ...previous, power }
+  const limitDb = previous?.limitDb ?? (comparison.mode === 'adaptive' ? allowance(comparison.a, comparison.b) : 0)
+  const anchorDb = comparison.mode === 'off' || limitDb ? anchor(power, comparison) : 0
+  const match = { power, comparison, limitDb, anchorDb, offsetDb: 0 }
+  if (previous && playing) {
+    // Pin the audible side while updating all relative gains, including
+    // slider positions not yet heard. Never accumulate unbounded drift.
+    const { curve, right, trimDb } = playing.active
+    match.offsetDb = clamp(trimDb - playbackTrim(match, curve, right), -6, 6)
+  }
+  return match
 }
 
-export function playbackTrim(match: Match, trimDb: number) {
-  return Math.min(maxMusicTrimDb, trimDb + match.offsetDb)
+export function playbackTrim(match: Match, curve: Curve, right?: Curve, bakedDb?: number) {
+  const { power, comparison, anchorDb, limitDb } = match
+  if (comparison.mode === 'off') {
+    // A single attenuation for center and both ends. Retain the peak ceiling
+    // even if a soft-limited intermediate curve overshoots the endpoints.
+    return Math.min(0, alignedPeak(comparison.center, curve, right) + anchorDb)
+  }
+  let trim = bakedDb ?? musicTrimDb(power, curve, right)
+  if (limitDb && power.reference) {
+    // Difference in K-weighted level if we simply held untouched bands
+    // fixed. Leave tiny changes intact, then approach the bound with a
+    // continuous, monotone soft knee (unit slope at entry).
+    const delta = alignedPeak(comparison.center, curve, right) + anchorDb - trim
+    const excess = Math.abs(delta) - 0.75 * limitDb
+    const tail = 0.25 * limitDb
+    trim += excess <= 0 ? delta : Math.sign(delta) * (limitDb - tail * tail / (tail + excess))
+  }
+  return Math.min(maxMusicTrimDb, trim + match.offsetDb)
 }

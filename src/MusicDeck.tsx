@@ -7,6 +7,7 @@ import { clamp, type Curve } from './grid'
 import { canCaptureTab, captureTabAudio, type LiveState } from './liveMatch'
 import { LIVE_CLIP_SECONDS, MIN_LIVE_CLIP_SECONDS, trimLiveClip, type LiveRecorder } from './liveRing'
 import type { MusicProfile } from './musicProfile'
+import type { Comparison } from './loudness'
 import type { ChoiceRange } from './inference'
 import { clock, player, type Session } from './session'
 import { tracks } from './tracks'
@@ -200,7 +201,7 @@ const Waveform = memo(function Waveform({ track, loop, head, elapsed, select, se
   </>
 })
 
-export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve, focus: ArrayLike<number>, comparison: object, right?: Curve,
+export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve, focus: ArrayLike<number>, comparison: Comparison, right?: Curve,
   selection: ChoiceRange | null = null, alternate?: MusicProfile, firstBalance = false) {
   const [songs, setSongs] = useState<readonly Source[]>(tracks)
   const [useBuiltIns, setUseBuiltIns] = useState(false)
@@ -249,8 +250,8 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
     if (frozen) return manual ?? { start: 0, end: frozen.track.buffer.duration }
     return loop
   }, [frozen, manual, loop])
-  const last = useRef<{ loop: Loop; cursor: typeof cursor; comparison: object; track: Track } | null>(null)
-  const lastLive = useRef<{ stream: MediaStream; comparison: object } | null>(null)
+  const last = useRef<{ loop: Loop; cursor: typeof cursor; comparison: Comparison; track: Track } | null>(null)
+  const lastLive = useRef<{ stream: MediaStream; comparison: Comparison } | null>(null)
   const requested = active && run !== null
   const ready = active && (liveMode ? true : !!activeTrack)
   const playing = requested && ready
@@ -650,8 +651,14 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
   const extension = source instanceof File ? name.match(/\.[a-z0-9]{1,6}$/i)?.[0] ?? '' : ''
   const recording = source instanceof File ? null : source
   const infoLabel = frozen ? 'Captured loop controls and loudness matching'
-    : liveMode ? 'Live tab audio, clip looping and rolling loudness matching'
+    : liveMode ? 'Live tab audio, clip looping and loudness matching'
     : recording ? 'Loop controls, loudness matching, audio quality and track credits' : 'Loop controls, loudness matching and track info'
+  const matching = <div><h3>Loudness matching</h3>
+    <p>{comparison.mode === 'off' ? 'Matching is off, so a bass boost can make the whole song sound louder.'
+      : liveMode ? 'We estimate loudness from the last few seconds of music. After changing songs, give it a few seconds or capture a loop to compare the same passage.'
+      : 'We estimate loudness from the music in your loop and update it as you trim. For very short or sparse loops, we also use nearby music.'}</p>
+    <p>Choose a mode in <strong>Listening options</strong>. All modes ignore fixed volume offsets in EQs and can lower both sounds together to avoid clipping. This only affects playback.</p>
+  </div>
   const canFreeze = bufferedSec >= MIN_LIVE_CLIP_SECONDS && !freezing
   const freezeSeconds = Math.min(LIVE_CLIP_SECONDS, Math.floor(bufferedSec))
   const freezeLabel = freezing ? 'Capturing…'
@@ -678,7 +685,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
           </div>
           <div className="dk-live-sub">
             <span className="dk-live-status">
-              {live ? 'Captured clip · exact loudness matching' : 'Captured clip · shared tab closed'}
+              {live ? 'Captured clip · tab connected' : 'Captured clip · shared tab closed'}
             </span>
           </div>
         </div>
@@ -713,9 +720,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
         <p>This clip lives only in memory while you compare EQs and disappears when you return to live audio or leave the page. Drag either edge to isolate a shorter phrase, or tap inside to seek.</p>
         <p>Space plays or pauses. ← / → skip 5 seconds.</p>
       </div>
-      <div><h3>Exact loudness matching</h3>
-        <p>We match A and B directly to <strong>the music inside your loop</strong> and update the match as you trim it. Click <strong>Back to live</strong> anytime to grab a different part of the song.</p>
-      </div>
+      {matching}
     </div>
   </SongArea> : live ? <SongArea add={addSongs} live>
     <div className="dk-head dk-head-live">
@@ -747,7 +752,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
       <div className="dk-tools dk-live-tools" role="group" aria-label="Live tab controls">
         <button className="ghost dk-live-btn dk-freeze" disabled={!canFreeze} onClick={() => void freezeClip()}
           title={canFreeze
-            ? `Freeze the last ${freezeSeconds}s into a repeatable loop with exact loudness matching`
+            ? `Repeat the last ${freezeSeconds}s and trim the loop to compare the same passage`
             : 'Let the track play for a couple seconds to capture a loop'}>
           <Icon name="loop" size={15} /><span>{freezeLabel}</span>
         </button>
@@ -769,11 +774,9 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
     {liveError && <div className="row dk-error" role="alert"><span>{liveError}</span></div>}
     <div id="track-info" className="dk-details is-live" hidden={!expanded}>
       <div><h3>Live tab audio &amp; quick loops</h3>
-        <p>Unveil EQ processes the audio on this device without saving or uploading it. Click <strong>Loop last {LIVE_CLIP_SECONDS}s</strong> to freeze what you just heard into a repeatable loop with waveform trim controls and exact loudness matching.</p>
+        <p>Unveil EQ processes the audio on this device without saving or uploading it. Click <strong>Loop last {LIVE_CLIP_SECONDS}s</strong> to repeat what you just heard, then drag the edges of the loop to trim it.</p>
       </div>
-      <div><h3>Rolling loudness matching</h3>
-        <p>While streaming live, we use the last few seconds of music to match A and B. After changing songs, give it a few seconds before comparing — or freeze a {LIVE_CLIP_SECONDS}-second loop for an exact match.</p>
-      </div>
+      {matching}
     </div>
   </SongArea> : <SongArea add={addSongs}>
     <div className="dk-head">
@@ -827,10 +830,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
         <p><strong>Auto clip</strong> suggests a starting loop. Your selection always repeats. Drag either edge to resize it, up to the full track. Tap inside to jump to that point. Tap outside or drag to move the loop.</p>
         <p>← / → skip 5 seconds. With an edge selected, the arrows move it by 1 second, or 0.1 seconds with Shift.</p>
       </div>
-      <div><h3>Loudness matching</h3>
-        <p>We match the EQs to <strong>the music in your loop</strong>. When you move or resize it, we keep the sound you’re hearing steady and adjust the other options to match.</p>
-        <p>Pausing resets the overall level without changing the balance between EQs. For very short or sparse loops, we also use nearby music.</p>
-      </div>
+      {matching}
       <div><h3>{recording ? 'Audio quality' : 'Track info'}</h3>
         {recording ? <>
           <div className="seg dk-quality" role="group" aria-label="Bundled music quality">

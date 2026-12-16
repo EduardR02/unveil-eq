@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { flat, hz } from '../src/grid'
-import { matchLoop, playbackTrim } from '../src/loudness'
+import { matchLoop, playbackTrim, type Comparison } from '../src/loudness'
 import { LIVE_SILENCE_RMS, LiveSpectrum } from '../src/liveMatch'
 import { MIN_LIVE_CLIP_SECONDS, trimLiveClip } from '../src/liveRing'
 import { MusicFilter, musicTrimDb } from '../src/playback-dsp'
@@ -145,13 +145,14 @@ test('stereo L/R channels stay independent when L has bass and R has treble', ()
 
 test('matchLoop keeps the active side steady while updating the alternate EQ trim', () => {
   const meter = new LiveSpectrum(rate)
-  const comparison = {}
   const activeCurve = flat().map((_, i) => hz(i) < 250 ? 6 : 0)
   const alternateCurve = flat().map((_, i) => hz(i) > 1500 ? 6 : 0)
+  const a = { curve: activeCurve }, b = { curve: alternateCurve }
+  const comparison: Comparison = { mode: 'full', center: a, a, b }
 
   const initialMatch = matchLoop(meter.power, comparison)
-  const activeTrimInitial = playbackTrim(initialMatch, musicTrimDb(meter.power, activeCurve))
-  const altTrimInitial = playbackTrim(initialMatch, musicTrimDb(meter.power, alternateCurve))
+  const activeTrimInitial = playbackTrim(initialMatch, activeCurve)
+  const altTrimInitial = playbackTrim(initialMatch, alternateCurve)
 
   // Feed 80 Hz bass so the live spectrum shifts strongly away from the pink-noise prior
   for (let i = 0; i < 40; i++) {
@@ -165,8 +166,8 @@ test('matchLoop keeps the active side steady while updating the alternate EQ tri
   })
   expect(updatedMatch).not.toBe(initialMatch)
 
-  const activeTrimAfter = playbackTrim(updatedMatch, musicTrimDb(meter.power, activeCurve))
-  const altTrimAfter = playbackTrim(updatedMatch, musicTrimDb(meter.power, alternateCurve))
+  const activeTrimAfter = playbackTrim(updatedMatch, activeCurve)
+  const altTrimAfter = playbackTrim(updatedMatch, alternateCurve)
 
   // Active side stays steady while alternate shifts upward to match the bass-heavy signal
   expect(activeTrimAfter).toBeCloseTo(activeTrimInitial, 6)
@@ -174,12 +175,33 @@ test('matchLoop keeps the active side steady while updating the alternate EQ tri
   expect(altTrimAfter).toBeGreaterThan(altTrimInitial + 2)
 
   // A new comparison resets offsetDb to 0
-  const nextComparison = {}
+  const nextComparison = { ...comparison }
   const resetMatch = matchLoop(meter.power, nextComparison, {
     match: updatedMatch,
     active: { curve: activeCurve, trimDb: activeTrimAfter },
   })
   expect(resetMatch.offsetDb).toBe(0)
+})
+
+test('live rematching follows a dominant note in Adaptive but never changes Off gain', () => {
+  const meter = new LiveSpectrum(rate)
+  const a = { curve: flat() }, b = { curve: flat().map((_, i) => hz(i) > 60 && hz(i) < 110 ? 2 : 0) }
+  const adaptive: Comparison = { mode: 'adaptive', center: a, a, b }
+  const off: Comparison = { ...adaptive, mode: 'off' }
+  const first = [adaptive, off].map(comparison => {
+    const match = matchLoop(meter.power, comparison)
+    return { match, active: { curve: b.curve, trimDb: playbackTrim(match, b.curve) }, dry: playbackTrim(match, a.curve) }
+  })
+  const frame = sineFrame(80)
+  for (let n = 0; n < 40; n++) meter.push(frame, frame)
+  for (const old of first) {
+    const comparison = old.match.comparison
+    const next = matchLoop(meter.power, comparison, old)
+    expect(playbackTrim(next, b.curve)).toBeCloseTo(old.active.trimDb, 8)
+    const shift = playbackTrim(next, a.curve) - old.dry
+    if (comparison.mode === 'off') expect(shift).toBeCloseTo(0, 8)
+    else expect(shift).toBeGreaterThan(1.5)
+  }
 })
 
 test('trimLiveClip drops leading and trailing dead silence while preserving attack and release margins', () => {

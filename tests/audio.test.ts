@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { at, clamp, flat, hz, index } from '../src/grid'
 import { musicOffset, musicWindow, playbackStart, sweepEndpoint } from '../src/audio'
+import { matchLoop, playbackTrim } from '../src/loudness'
 import { measureSpectrum, MusicFilter, musicTrimDb, outputGain, renderSweep, soloSections, spliceLoop } from '../src/playback-dsp'
 
 const rate = 48000
@@ -251,6 +252,30 @@ test('matching a quiet bass loop instead of the treble-heavy song changes only E
 function testTone(frequency: number) {
   return Float32Array.from({ length: 16384 }, (_, i) => 0.25 * Math.sin(tau * frequency * i / rate))
 }
+
+test('a running convolver and a fresh start deliver the same band levels after changing matching mode', () => {
+  const low = 375, vocal = 6000
+  const signal = testTone(vocal).map((sample, i) => sample + 0.05 * Math.sin(tau * low * i / rate))
+  const power = measureSpectrum(rate, rate, signal), eq = new MusicFilter(power)
+  const a = { curve: flat() }, b = { curve: flat().map((_, i) => hz(i) > 300 && hz(i) < 450 ? -10 : -12) }
+  const original = new Float32Array(eq.size), rebuilt = new Float32Array(eq.size)
+  const baked = eq.impulse(b.curve, original)
+  for (const mode of ['full', 'adaptive', 'off'] as const) {
+    const match = matchLoop(power, { mode, center: a, a, b })
+    const trim = playbackTrim(match, b.curve)
+    const fresh = eq.impulse(b.curve, rebuilt, undefined, mode === 'off' ? null : power)
+    const adjustment = playbackTrim(match, b.curve, undefined, fresh) - fresh
+    for (const f of [low, vocal]) {
+      expect(response(original, f) + trim - baked).toBeCloseTo(response(rebuilt, f) + adjustment, 5)
+    }
+    const dry = new Float32Array(eq.size)
+    eq.impulse(a.curve, dry)
+    const change = response(rebuilt, vocal) + adjustment - response(dry, vocal) - playbackTrim(match, a.curve)
+    if (mode === 'full') expect(change).toBeLessThan(-0.02)
+    else expect(change).toBeCloseTo(0, 4)
+    expect(response(rebuilt, low) - response(rebuilt, vocal)).toBeCloseTo(2, 4)
+  }
+})
 
 test('retuning both stereo impulses by the trim difference reproduces a rebuild for the loop', () => {
   const power = measureSpectrum(rate, rate, testTone(6000), testTone(375))

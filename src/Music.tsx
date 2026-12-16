@@ -6,6 +6,7 @@ import { FineTune } from './FineTune'
 import type { Scope } from './peq'
 import { normalizeRange } from './fine-range'
 import { musicContrast } from './musicContrast'
+import type { Comparison as MatchComparison, MatchMode } from './loudness'
 import { idCurve, number as formatNumber, type Session, type Stage, type Update } from './session'
 import { CompareEQ, type Comparison } from './CompareEQ'
 import { CompareResponse } from './CompareResponse'
@@ -28,6 +29,17 @@ type Trial = {
 }
 const letters = ['A', 'B', 'X'] as const
 const sides = [0, 1] as const
+const matchKey = 'eq.musicMatchMode'
+const matchNames: Record<MatchMode, string> = { adaptive: 'Adaptive', full: 'Full', off: 'Off' }
+const matchModes = Object.keys(matchNames) as MatchMode[]
+
+function preferredMatchMode(): MatchMode {
+  try {
+    const mode = localStorage.getItem(matchKey)
+    return mode === 'full' || mode === 'off' ? mode : 'adaptive'
+  } catch { return 'adaptive' }
+}
+
 const cues = {
   low: ['Listen to the weight of the bass.', 'Listen for the punch of the kick drum.', 'Listen to the deepest bass notes.'],
   mid: ['Listen for warmth in voices or guitars.', 'How clearly can you hear the words?', 'How close does the singer sound?'],
@@ -157,8 +169,7 @@ export function Music({ session, update, correction, rawPreference, preferred, c
   const adjustment = fine && (probe ?? (last?.fineTune && last))
   const repeatBlocked = upperHz !== undefined && !!last?.range && last.range.lowHz >= upperHz
   const adjustmentLabel = useMemo(() => adjustment && adjustmentName(adjustment), [adjustment])
-  const balance = useMemo(() => direction && value ? previewEQ(correction, rawPreference, direction, value, upperHz) : total,
-    [correction, rawPreference, direction, value, upperHz, total])
+  const [matchMode, setMatchMode] = useState(preferredMatchMode)
 
   const [trial, setTrial] = useState<Trial | null>(null)
   const [channel, setChannel] = useState<Channel>(0), [heard, setHeard] = useState(0)
@@ -168,24 +179,35 @@ export function Music({ session, update, correction, rawPreference, preferred, c
   const left = profiles[pair[0]], right = profiles[pair[1]]
   const diff = useMemo(() => {
     if (!compare || !left.curve || !right.curve) return null
-    return musicContrast(left.curve, right.curve, left.right, right.right)
+    const a = { curve: left.curve, right: left.right }, b = { curve: right.curve, right: right.right }
+    return { a, b, ...musicContrast(a.curve, b.curve, a.right, b.right) }
   }, [compare, left.curve, right.curve, left.right, right.right])
+  // The gain reference belongs to the pair, never to the blind order or the playing side.
+  const endpoints = useMemo(() => {
+    if (diff) return { center: diff.a, a: diff.a, b: diff.b }
+    const center = { curve: total }
+    if (!direction) return { center, a: center, b: center }
+    const a = { curve: previewEQ(correction, rawPreference, direction, -1, upperHz) }
+    const b = { curve: previewEQ(correction, rawPreference, direction, 1, upperHz) }
+    return { center, a, b }
+  }, [diff, total, correction, rawPreference, direction, upperHz])
+  const match = useMemo<MatchComparison>(() => ({ mode: matchMode, ...endpoints }), [matchMode, endpoints])
+  const balance = useMemo(() => {
+    if (!direction || !value) return total
+    if (value === -1) return endpoints.a.curve
+    if (value === 1) return endpoints.b.curve
+    return previewEQ(correction, rawPreference, direction, value, upperHz)
+  }, [correction, rawPreference, direction, value, upperHz, total, endpoints])
   const same = diff?.same
   const ordered = trial?.flip ? [right, left] : [left, right]
   const side = compare ? (channel === 2 ? trial!.x : channel) : null
   const selected = side === null ? null : ordered[side]
   const curve = selected ? selected.curve : balance
   const empty = compare && pair[0] === pair[1]
-  const other = side !== null && !empty && curve ? ordered[1 - side] : null
-  const otherCurve = other?.curve, otherRight = other?.right
-  const alternate = useMemo(() => otherCurve ? { curve: otherCurve, right: otherRight } : undefined,
-    [otherCurve, otherRight])
+  const alternate = diff && !empty ? (selected === left ? diff.b : diff.a) : undefined
   // Keep the same excerpt when moving from solo to a full-mix adjustment.
   const focus = compare ? diff?.focus : onBalance ? direction : undefined
-  // A/B, X and slider moves share one gain anchor. New questions and
-  // profile pairs start from the song's normal playback level.
-  const matchKey = compare ? diff ?? pair : initial ?? total
-  const deck = useDeck(active && !!curve && !empty, resume, curve ?? idCurve, focus ?? idCurve, matchKey, selected?.right,
+  const deck = useDeck(active && !!curve && !empty, resume, curve ?? idCurve, focus ?? idCurve, match, selected?.right,
     exploring ? selection : null, alternate, firstRound && !complete && !last)
   const abx = trial?.mode === 'Match X', answered = trial && trial.vote !== null
   const unchanged = !profiles[1].curve
@@ -231,8 +253,15 @@ export function Music({ session, update, correction, rawPreference, preferred, c
     if (!deck.audible) return
     if (compare) setHeard(mask => mask | (1 << channel))
     else if (value !== 0) setHeard(mask => mask | (value < 0 ? 1 : 2))
-  }, [deck.audible, compare, channel, value, choices, session.base, session.marks, direction, upperHz])
+  }, [deck.audible, compare, channel, value, choices, session.base, session.marks, direction, upperHz, matchMode])
 
+  function changeMatchMode(next: MatchMode) {
+    if (matchMode === next) return
+    setMatchMode(next)
+    // Keep the blind assignment, but hear all sides under the same conditions before voting.
+    if (trial && !answered) setHeard(0)
+    try { localStorage.setItem(matchKey, next) } catch { /* Still applies to this session. */ }
+  }
   function preview(next: Probe | null) {
     setProbe(next); setStronger(false); setValue(0)
   }
@@ -424,29 +453,6 @@ export function Music({ session, update, correction, rawPreference, preferred, c
           </button>
         </div>
       </div>
-      <div className="mu-extras">
-        <details className="mu-more" key={fine ? 'adjust' : 'guide'}>
-          <summary>Listening options<Icon name="chevron" size={15} /></summary>
-          <div className="mu-settings">
-            <div>
-              {wider === initial ? <strong>Maximum contrast</strong> : <button disabled={!deck.ready} aria-pressed={stronger}
-                onClick={() => { setStronger(!stronger); move(value || (stronger ? 0 : -1)) }}>
-                {stronger && <Icon name="check" size={16} />} Stronger contrast
-              </button>}
-              <small>Make the difference between A and B easier to hear.</small>
-            </div>
-            <div>
-              <button onClick={() => range ? tryRange(range, true) : region && tryPair(region.kind, region.variant + 1)}>Another pair</button>
-              <small>Skip this pair without saving a choice.</small>
-            </div>
-            {!fine && <div>
-              <button onClick={() => { preview(null); update({ balanceEnd: choices.length }) }}>Finish now</button>
-              <small>Keep your choices and stop here. You can resume later.</small>
-            </div>}
-          </div>
-        </details>
-        {undoButton}
-      </div>
     </section> : empty ? <div className="row wrap mu-empty">
       {addEQ}
       <button onClick={() => go('Balance')}>Go to Balance <Icon name="next" /></button>
@@ -457,7 +463,7 @@ export function Music({ session, update, correction, rawPreference, preferred, c
       </div>
       {!trial ? <>
         {(!diff || same || uploaded) && <p role="status">{!diff ? 'Your export isn’t ready yet. Choose another EQ to keep listening.'
-          : same ? 'These EQs match after adjusting for volume. Choose a different EQ.'
+          : same ? 'These EQs have the same frequency balance. Choose a different EQ.'
           : 'EQ added to A.'}</p>}
         <div className="mu-pair" ref={pairRow} role="group" tabIndex={-1}
           aria-label={uploaded ? `A: ${left.name}. B: ${right.name}.` : 'Sounds A and B'}>{sides.map(side => {
@@ -472,8 +478,6 @@ export function Music({ session, update, correction, rawPreference, preferred, c
           </div>
         })}</div>
         <div className="row wrap mu-imports">{addEQ}{keys}</div>
-        {left.curve && right.curve && <CompareResponse session={session} a={left.curve} b={right.curve}
-          rightA={left.right} rightB={right.right} />}
       </> : <>
         <div className="row mu-question">
           <h2 aria-live="polite">{answered ? abx ? `X was ${letters[trial.x]}` : trial.vote === 'tie' ? 'No preference' : `You chose ${letters[trial.vote!]}`
@@ -499,5 +503,48 @@ export function Music({ session, update, correction, rawPreference, preferred, c
         </div>}
       </>}
     </section>}
+    {!empty && <div className="mu-extras">
+      <details className="mu-more" key={resume}>
+        <summary>
+          <span>Listening options <Icon name="chevron" size={15} /></span>
+          <small>Loudness: {matchNames[matchMode]}</small>
+        </summary>
+        <div className="mu-match">
+          <div>
+            <strong id="mu-match-label">Loudness matching</strong>
+            <div className="seg" role="group" aria-labelledby="mu-match-label" aria-describedby="mu-match-help">
+              {matchModes.map(mode => <button key={mode} aria-pressed={matchMode === mode}
+                onClick={() => changeMatchMode(mode)}>{matchNames[mode]}</button>)}
+            </div>
+          </div>
+          <small id="mu-match-help">
+            Matching overall loudness after a bass boost can make vocals quieter.
+            {' '}<strong>Adaptive</strong> leaves small differences alone and reduces larger ones.
+            {' '}<strong>Full</strong> compensates for the whole estimated difference.
+            {' '}<strong>Off</strong> keeps unchanged frequencies at the same level.
+          </small>
+        </div>
+        {direction && <div className="mu-settings">
+          <div>
+            {wider === initial ? <strong>Maximum contrast</strong> : <button disabled={!deck.ready} aria-pressed={stronger}
+              onClick={() => { setStronger(!stronger); move(value || (stronger ? 0 : -1)) }}>
+              {stronger && <Icon name="check" size={16} />} Stronger contrast
+            </button>}
+            <small>Make the difference between A and B easier to hear.</small>
+          </div>
+          <div>
+            <button onClick={() => range ? tryRange(range, true) : region && tryPair(region.kind, region.variant + 1)}>Another pair</button>
+            <small>Skip this pair without saving a choice.</small>
+          </div>
+          {!fine && <div>
+            <button onClick={() => { preview(null); update({ balanceEnd: choices.length }) }}>Finish now</button>
+            <small>Keep your choices and stop here. You can resume later.</small>
+          </div>}
+        </div>}
+      </details>
+      {direction && undoButton}
+    </div>}
+    {compare && !empty && !trial && diff && <CompareResponse session={session} a={diff.a.curve} b={diff.b.curve}
+      rightA={diff.a.right} rightB={diff.b.right} />}
   </div>
 }

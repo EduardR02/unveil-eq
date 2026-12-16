@@ -1,8 +1,8 @@
 import { clamp } from './grid'
 import type { Curve } from './grid'
-import { MusicFilter, musicTrimDb, outputGain, renderSweep, soloSections, spliceLoop, type Spectrum } from './playback-dsp'
+import { MusicFilter, outputGain, renderSweep, soloSections, spliceLoop, type Spectrum } from './playback-dsp'
 import { passagePower, type PassageIndex } from './passage'
-import { matchLoop, playbackTrim, type Match } from './loudness'
+import { matchLoop, playbackTrim, type Comparison, type Match, type Setting } from './loudness'
 import { LIVE_SILENCE_RMS, LiveSpectrum, type LiveState } from './liveMatch'
 import { LiveRecorder } from './liveRing'
 
@@ -16,7 +16,6 @@ type Solo = { lowHz: number; highHz: number }
 type Frames = { first: number; last: number }
 type Window = Frames & { eq: MusicFilter }
 type Excerpt = Window & { loop: AudioBuffer; power: Match['power'] }
-type Setting = { curve: Curve; right?: Curve }
 type Branch = Setting & { filter: ConvolverNode; mix: GainNode; trim: GainNode; bakedDb: number; trimDb: number }
 type Signal = {
   input: GainNode; eq: MusicFilter; bank: EQBank; monitor: Monitor
@@ -34,7 +33,7 @@ type Live = {
   right: AnalyserNode
   meter: LiveSpectrum
   signal: Signal
-  comparison: object
+  comparison: Comparison
   onState?: (state: LiveState) => void
   timer: number
 }
@@ -75,6 +74,14 @@ export function musicWindow(buffer: Pick<Recording, 'sampleRate' | 'length' | 'p
   return { first, last, eq }
 }
 
+// Saving the audible preview rebuilds its arrays but not its response.
+function sameCurve(a?: Curve, b?: Curve) {
+  if (a === b) return true
+  if (!a || !b) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
 // Feed both Compare filters from the first source frame. A newly connected
 // convolver lacks the preceding bass cycles, even with a short warm-up.
 class EQBank {
@@ -105,10 +112,11 @@ class EQBank {
     const stereo = right && right !== curve
     const impulse = ctx.createBuffer(stereo ? 2 : 1, eq.size, ctx.sampleRate)
     const bakedDb = eq.impulse(curve, impulse.getChannelData(0),
-      stereo ? { curve: right, out: impulse.getChannelData(1) } : undefined, match.power)
+      stereo ? { curve: right, out: impulse.getChannelData(1) } : undefined,
+      match.comparison.mode === 'off' ? null : match.power)
     filter.normalize = false
     filter.buffer = impulse
-    const trim = ctx.createGain(), trimDb = playbackTrim(match, bakedDb)
+    const trim = ctx.createGain(), trimDb = playbackTrim(match, curve, right, bakedDb)
     trim.gain.value = 10 ** ((trimDb - bakedDb) / 20)
     mix.gain.value = gain
     input.connect(filter).connect(trim).connect(mix).connect(output)
@@ -119,13 +127,16 @@ class EQBank {
   // their bass history) intact, independently of any A/B crossfade.
   rematch(match: Match) {
     if (match === this.match) return
+    // A different pair or mode can release considerable shared headroom.
+    // Ease that change in more slowly than a rolling spectrum update.
+    const time = match.comparison === this.match.comparison ? 0.012 : 0.1
     this.match = match
-    this.level(this.active)
-    if (this.alternate) this.level(this.alternate)
+    this.level(this.active, time)
+    if (this.alternate) this.level(this.alternate, time)
   }
 
-  private level(branch: Branch) {
-    const db = playbackTrim(this.match, musicTrimDb(this.match.power, branch.curve, branch.right))
+  private level(branch: Branch, time: number) {
+    const db = playbackTrim(this.match, branch.curve, branch.right)
     if (Math.abs(db - branch.trimDb) < 1e-8) return
     branch.trimDb = db
     const now = this.input.context.currentTime
@@ -133,14 +144,18 @@ class EQBank {
     if (branch !== this.active && now >= this.fadeEnd) {
       branch.trim.gain.cancelScheduledValues(now).setValueAtTime(gain, now)
     } else {
-      branch.trim.gain.setTargetAtTime(gain, now, 0.012)
+      branch.trim.gain.setTargetAtTime(gain, now, time)
     }
+  }
+
+  matches(curve: Curve, right?: Curve) {
+    return sameCurve(this.active.curve, curve) && sameCurve(this.active.right, right)
   }
 
   select(curve: Curve, right?: Curve, alternate?: Setting) {
     const { active, alternate: other } = this
+    if (!other || !alternate) return !other && !alternate && this.matches(curve, right)
     const same = active.curve === curve && active.right === right
-    if (!other || !alternate) return same && !other && !alternate
     if (same && other.curve === alternate.curve && other.right === alternate.right) return true
     const now = this.input.context.currentTime
     if (same && now >= this.fadeEnd) {
@@ -444,7 +459,7 @@ export class Player {
   }
 
   play(buffer: Recording, startSeconds: number, endSeconds: number, offsetSeconds: number | null,
-    curve: Curve, right: Curve | undefined, comparison: object, alternate?: Setting): void {
+    curve: Curve, right: Curve | undefined, comparison: Comparison, alternate?: Setting): void {
     // Prepare everything while the old loop still plays. The audio clock
     // schedules both fades together, with no deferred JS restart to cancel.
     const excerpt = this.excerpt(buffer, startSeconds, endSeconds)
@@ -466,9 +481,9 @@ export class Player {
     let when = playbackStart(this.context)
     let offset = continuing ? musicOffset(excerpt, buffer.sampleRate, when, old) : 0
     let signal: Signal
-    if (continuing && offset > 0) {
-      // Crossfade aligned PCM *before* EQ. Even long bass corrections and
-      // the solo poles keep their history as either loop edge moves.
+    if (continuing && (offset > 0 || (old.signal.bank.match.comparison !== comparison && old.signal.bank.matches(curve, right)))) {
+      // Crossfade before EQ for aligned edits and accepted previews, even
+      // when the next question selects a different part of the song.
       signal = old.signal
       signal.bank.rematch(match)
     } else {
@@ -489,7 +504,7 @@ export class Player {
     if (continuing && signal === old.signal) this.tune(curve, right, alternate)
   }
 
-  playLive(stream: MediaStream, curve: Curve, right: Curve | undefined, comparison: object,
+  playLive(stream: MediaStream, curve: Curve, right: Curve | undefined, comparison: Comparison,
     alternate?: Setting, onState?: (state: LiveState) => void): void {
     if (this.current?.kind === 'live' && this.current.stream === stream) {
       this.current.onState = onState
@@ -538,7 +553,7 @@ export class Player {
       voice.onState?.({ active, level: Math.min(1, rms * 4), silentMs })
       if (updated) dirty = true
       ticks++
-      if (ticks % 3 === 0 && dirty) {
+      if (ticks % 3 === 0 && dirty && voice.comparison.mode !== 'off') {
         dirty = false
         signal.bank.rematch(matchLoop(meter.power, voice.comparison, signal.bank))
       }

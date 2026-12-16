@@ -1,16 +1,32 @@
+import type { ReactNode } from 'react'
 import type { Session, Stage } from './session'
 import { guidedCount } from './inference'
 import { startingLabel } from './startingEQ'
+import { headphoneFamily } from './headphoneFamily'
+import { hifiMan } from './HiFiMan'
+import { hd600 } from './HD600'
+import { dt770 } from './DT770'
+import { airPodsMax } from './AirPodsMax'
+import { hd800 } from './HD800'
 import { Icon } from './ui'
 import './Welcome.css'
 
-const headphones = <svg className="start-art" viewBox="0 0 400 352" fill="none" stroke="#a9b5b4" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+function illustration(headphones: ReactNode) {
+  return <svg className="start-art" viewBox="0 0 400 352" fill="none" stroke="#a9b5b4" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <defs>
+      <linearGradient id="start-wave">
+        <stop stopColor="var(--mint)" />
+        <stop offset=".52" stopColor="var(--fg)" />
+        <stop offset="1" stopColor="var(--pink)" />
+      </linearGradient>
+    </defs>
+    {headphones}
+    <path stroke="url(#start-wave)" strokeWidth="3.5" d="M91 166c23 0 24-19 39-19s20 49 34 49 14-73 26-73 10 92 20 92 9-88 17-88 7 70 14 70 6-54 12-54 6 41 11 41 5-31 10-31 4 22 9 22 4-14 8-14 3 5 18 5" />
+  </svg>
+}
+
+const generic = <>
   <defs>
-    <linearGradient id="start-wave">
-      <stop stopColor="var(--mint)" />
-      <stop offset=".52" stopColor="var(--fg)" />
-      <stop offset="1" stopColor="var(--pink)" />
-    </linearGradient>
     <g id="start-ear">
       <path d="M37 173v54h9v-54" fill="var(--panel)" />
       <path d="M38 184h4m-4 8h4m-4 8h4" strokeWidth="1.4" />
@@ -34,8 +50,16 @@ const headphones = <svg className="start-art" viewBox="0 0 400 352" fill="none" 
   <path d="M84 76c30-24 64-35 116-35s86 11 116 35" stroke="#738180" strokeDasharray="3 5" />
   <use href="#start-ear" color="var(--mint)" />
   <use href="#start-ear" color="var(--pink)" transform="translate(400 0) scale(-1 1)" />
-  <path stroke="url(#start-wave)" strokeWidth="3.5" d="M91 166c23 0 24-19 39-19s20 49 34 49 14-73 26-73 10 92 20 92 9-88 17-88 7 70 14 70 6-54 12-54 6 41 11 41 5-31 10-31 4 22 9 22 4-14 8-14 3 5 18 5" />
-</svg>
+</>
+
+const artwork = {
+  generic: illustration(generic),
+  hifiMan: illustration(hifiMan),
+  hd600: illustration(hd600),
+  dt770: illustration(dt770),
+  airPodsMax: illustration(airPodsMax),
+  hd800: illustration(hd800),
+}
 
 export function Welcome({ session, title, go, choose, startOver }: {
   session: Session; title: string; go: (stage: Stage) => void; choose: () => void; startOver: () => void
@@ -85,6 +109,6 @@ export function Welcome({ session, title, go, choose, startOver }: {
         </button>}
       </div>
     </div>
-    {headphones}
+    {selected ? artwork[headphoneFamily(name)] : artwork.hifiMan}
   </section>
 }

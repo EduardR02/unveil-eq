@@ -1,0 +1,25 @@
+.sessions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow-wrap: anywhere;
+}
+.sessions form label, .sessionRecovery { display: grid; gap: 8px; justify-items: start }
+.sessions input[type='text'] { width: 100%; min-width: 0; font-size: 16px }
+.sessions [role='alert'] { color: var(--amber) }
+.sessions .ghost { padding-inline: 8px }
+.sessionGroup { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line) }
+.sessionActions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px }
+.sessionActions :is(h3, .sessionPicker) { flex: 1; min-width: 0 }
+.sessionActions small { flex: 1 1 155px }
+/* Wrap the full title while keeping the platform’s keyboard and touch picker. */
+.sessionActions .sessionPicker { justify-content: space-between }
+.sessionPicker svg { flex: none }
+.sessions .sessionPicker select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px }
+.sessionActions + small { display: block; margin-top: 4px }
+.sessionRecovery { margin-top: 4px }
+.sessionRecovery button { white-space: normal }

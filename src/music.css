@@ -1,0 +1,120 @@
+.mu { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere }
+.mu > :not(.stage-head) + * { margin-top: 24px }
+.mu h1, .mu-question h2, .mu-pair { scroll-margin-top: calc(var(--header-height) + 24px) }
+.mu h1, .mu-question h2 { outline: none }
+.mu-progress, .mu-result > span {
+  display: inline-flex; align-items: center; gap: 8px; color: var(--step); font-size: 14px; font-weight: 650;
+}
+.mu-progress small, .mu-areas small { font-weight: 500 }
+.mu .stage-head { min-height: 42px; column-gap: 12px }
+.mu-preference { display: block; color: var(--step); font-weight: 650 }
+.mu-slider-cue { color: var(--fine); font-weight: 680 }
+.mu-explore { display: grid; grid-template-columns: minmax(0, 1fr) }
+.mu-range-hint p { margin-top: 5px }
+.mu-presets { border-top: 1px solid var(--line); padding-top: 16px }
+.mu-preset-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px }
+.mu-preset-bar > span { color: var(--muted); font-size: 14px }
+.mu-preset-toggle {
+  color: var(--step); background: var(--panel);
+  border-color: color-mix(in srgb, var(--step) 35%, var(--line));
+}
+.mu-preset-toggle:hover, .mu-preset-toggle[aria-expanded=true] {
+  border-color: var(--step); background: color-mix(in srgb, var(--step) 14%, var(--panel));
+}
+.mu-preset-toggle[aria-expanded=true] svg { transform: rotate(180deg) }
+#mu-presets { margin-top: 16px }
+#mu-presets p { font-size: 14px }
+.mu > .mu-explore + .ft { margin-top: 18px }
+.mu > .ft + .mu-presets { margin-top: 20px }
+.mu-exit { padding-inline: 8px; margin-right: -8px }
+.mu-result { justify-content: flex-start; gap: 2px 20px }
+.mu-result .row { gap: 4px }
+.mu-result .ghost, .mu-history .ghost, .mu-extras .ghost { padding-inline: 8px }
+.mu-question, .mu-decide { gap: 16px 24px }
+.mu-question p, .mu-decide p { margin-top: 4px }
+.mu-decide small, .mu-settings small, .mu-areas small { display: block; margin-top: 4px }
+.mu-actions, .mu-decide > button { flex-shrink: 0 }
+.mu-playing { font: 400 14px/1.5 var(--mono) }
+.mu-keys { display: inline-flex; align-items: center; flex: none; gap: 6px; color: var(--muted); font-size: 13px }
+.mu-keys kbd:nth-child(2) { margin-left: 10px }
+
+.mu [data-side='A'], .mu [data-toward='A'] { --side: var(--mint) }
+.mu [data-side='B'], .mu [data-toward='B'] { --side: var(--pink) }
+.mu [data-side='X'] { --side: var(--amber) }
+.mu :is(span,kbd)[data-side] { color: var(--side) }
+.mu button[data-side] {
+  flex: none; width: 56px; min-height: 56px; padding: 0; font-size: 22px; font-weight: 750;
+  color: var(--side); background: var(--panel); border-color: color-mix(in srgb, var(--side) 35%, var(--line));
+}
+.mu button[data-side]:hover:not(:disabled), .mu button[data-side][aria-pressed='true'] {
+  border-color: var(--side); background: color-mix(in srgb, var(--side) 14%, var(--panel));
+}
+.mu button[data-side]:focus-visible, .mu-pair select:focus-visible { outline-color: var(--side) }
+.mu-slide { margin-block: 24px; gap: clamp(12px, 2vw, 24px) }
+.mu-track { position: relative; flex: 1; min-width: 0; display: flex }
+/* Inset the rail by half a thumb so its fill follows the exact input position. */
+.mu-track > span { position: absolute; inset: calc(50% - 2px) 11px auto; height: 4px; background: var(--line); pointer-events: none }
+.mu-track > span::before { content: ''; position: absolute; left: calc(50% - 1px); top: -6px; width: 2px; height: 16px; background: var(--muted) }
+.mu-track i { position: absolute; height: 100%; background: var(--side) }
+.mu-track input[type='range'] { position: relative; appearance: none; height: 44px; padding: 0; background: transparent }
+.mu-track input::-webkit-slider-thumb { appearance: none; width: 22px; height: 34px; background: var(--side, var(--step)); border-radius: 6px }
+.mu-track input::-moz-range-thumb { border: 0; width: 22px; height: 34px; background: var(--side, var(--step)); border-radius: 6px }
+.mu-balance .primary { min-width: 152px }
+.mu-balance .mu-actions > button:first-child { min-width: 76px }
+
+.mu-history, .mu-extras, .mu-imports { border-top: 1px solid var(--line); padding-top: 12px }
+.mu-history, .mu-extras { margin-top: 24px }
+.mu-history { gap: 4px 16px }
+.mu-history .ghost:first-child { margin-left: -8px }
+.mu-history .ghost:last-child:not(:first-child), .mu-extras > .ghost { margin-right: -8px }
+.mu-extras { display: grid; align-items: start; grid-template-columns: minmax(0, 1fr) auto }
+.mu-extras .mu-more { grid-area: 1 / 1 / 2 / -1 }
+.mu-extras > .ghost { grid-area: 1 / 2; justify-self: end }
+.mu-more summary {
+  display: flex; align-items: center; gap: 8px; width: fit-content; min-height: 42px; cursor: pointer;
+  list-style: none; color: var(--muted); font-size: 14px; font-weight: 650;
+}
+.mu-more summary::-webkit-details-marker { display: none }
+.mu-more summary:hover, .mu-more[open] > summary, .mu-settings button[aria-pressed='true'] { color: var(--step) }
+.mu-more[open] > summary svg { transform: rotate(180deg) }
+.mu-settings { display: flex; gap: 16px 24px; margin-top: 12px }
+.mu-settings > div { flex: 1 }
+.mu-settings strong { display: inline-flex; align-items: center; min-height: 42px }
+.mu-areas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 32px; margin-top: 8px }
+.mu-areas .ghost { width: 100%; justify-content: space-between; text-align: left; padding: 12px 0; color: var(--fg) }
+.mu-areas small:first-child { display: inline-block; margin: 0 0 0 6px; color: var(--step); white-space: nowrap }
+.mu-areas svg { color: var(--muted) }
+
+.mu-listen { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px }
+.mu-mode > span { color: var(--muted); font-size: 14px }
+.mu-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px }
+.mu-pair > div { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px }
+.mu-pair button[data-side] { grid-row: span 2; width: 66px }
+.mu-pair select { width: 100%; height: 42px; text-overflow: ellipsis }
+.mu-switch { display: flex; gap: 16px }
+.mu-switch button[data-side] { flex: 1 }
+.mu-imports { align-items: baseline; padding-top: 16px }
+
+@media (max-width: 760px) {
+  .mu-keys { display: none }
+  .mu > .mu-explore + .ft { margin-top: 12px }
+  .mu-settings, .mu-decide { flex-direction: column; align-items: stretch }
+  .mu-pair, .mu-areas { grid-template-columns: minmax(0, 1fr) }
+  .mu-pair { gap: 16px }
+  .mu-pair > div { column-gap: 12px }
+  .mu-pair select { font-size: 16px }
+  .mu-actions, .mu-switch { gap: 8px }
+  .mu-actions button { flex: 1 1 auto }
+  .mu-vote .mu-actions { width: 100% }
+  .mu-result .row { margin-left: -8px }
+}
+@media (max-width: 540px) {
+  .mu-listen { gap: 16px }
+  .mu-mode .seg { width: 100% }
+  .mu-mode > span { line-height: 1.5 }
+  .mu-slide { margin-block: 16px }
+  .mu-slide button[data-side] { width: 46px; min-height: 48px; font-size: 20px }
+  .mu-pair button[data-side] { width: 50px }
+  .mu-actions button { padding-inline: 10px }
+  .mu-extras > .ghost, .mu-extras summary { gap: 4px; font-size: 13px }
+}

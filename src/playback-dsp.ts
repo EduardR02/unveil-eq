@@ -1,0 +1,247 @@
+import { FFT } from './fft'
+import { at, clamp, index, N } from './grid'
+import type { Curve } from './grid'
+
+const DB = Math.LN10 / 20
+const TAU = 2 * Math.PI
+
+// Preserve the quiet end through startup. Ease in up to 6 dB of user-selected
+// gain above it, without changing gain as a function of frequency or signal.
+export function outputGain(value: number) {
+  const x = clamp(value, 0, 1)
+  if (x <= 0.18) return x
+  const t = (x - 0.18) / (1 - 0.18)
+  return x * Math.exp(DB * 6 * t * t * (3 - 2 * t))
+}
+
+// Sample the integral of the exponential frequency trajectory. The exact same
+// audio frames repeat, so the visual clock never has to chase a JS scheduler.
+export function renderSweep(out: Float32Array, rate: number, from: number, to: number, curve: Curve, ceilingPeak?: number) {
+  const n = out.length, step = Math.log(to / from) / n
+  const multiplier = Math.exp(step)
+  let advance = TAU * from / rate * (step ? Math.expm1(step) / step : 1)
+  const start = index(from), stride = (index(to) - start) / n
+  const fade = Math.max(1, Math.min(n / 2, rate * 0.01))
+  // Use one gain even for partial replays and Before/Preview toggles, preserving boost shapes.
+  let peak = ceilingPeak ?? 0
+  for (const db of curve) peak = Math.max(peak, db)
+  const level = Math.min(0.055, 0.13 * Math.exp(-DB * peak))
+  let phase = 0
+  for (let i = 0; i < n; i++) {
+    const p = clamp(start + i * stride, 0, N - 1), j = Math.min(p | 0, N - 2)
+    const db = curve[j] + (p - j) * (curve[j + 1] - curve[j])
+    const envelope = Math.min(1, i / fade, (n - 1 - i) / fade)
+    out[i] = Math.sin(phase) * level * Math.exp(DB * db) * envelope
+    phase += advance
+    if (phase >= TAU) phase -= TAU
+    advance *= multiplier
+  }
+}
+
+// Keep the full period and the original sample positions. Crossfade the cut
+// using adjacent audio where available, or dip briefly to zero on a whole file.
+export function spliceLoop(source: Float32Array, first: number, out: Float32Array, rate: number) {
+  const n = out.length, last = first + n
+  out.set(source.subarray(first, last))
+  const edge = Math.min(Math.floor(n / 2), Math.round(rate * 0.008))
+  for (let i = 0; i < edge; i++) {
+    const t = 0.5 + 0.5 * Math.cos(Math.PI * i / edge)
+    if (first >= edge) out[n - 1 - i] += t * (source[first - 1 - i] - out[n - 1 - i])
+    else if (last + edge <= source.length) out[i] += t * (source[last + i] - out[i])
+    else { out[i] *= 1 - t; out[n - 1 - i] *= 1 - t }
+  }
+}
+
+// A 16th-order Butterworth at each edge. Web Audio's high/low-pass Q uses
+// dB, not the linear Q used by a peaking filter. Put the best-damped poles
+// first so that later resonant sections see an already attenuated signal.
+const pairs = 8
+export const soloSections = Array.from({ length: 2 * pairs }, (_, i) => ({
+  type: i % 2 ? 'lowpass' as const : 'highpass' as const,
+  edge: i % 2 ? 'highHz' as const : 'lowHz' as const,
+  qDb: -20 * Math.log10(2 * Math.cos(Math.PI * (2 * (i >> 1) + 1) / (4 * pairs))),
+}))
+
+// Squared response of the two digital BS.1770 K-weighting stages. Evaluate
+// on the warped frequency axis so the shelf also tracks non-48 kHz devices.
+export function kWeight(rate: number) {
+  const shelf = Math.tan(Math.PI * 1681.974450955533 / rate)
+  const high = 10 ** (3.999843853973347 / 20), mid = high ** 0.4996667741545416
+  const shelfQ = 0.7071752369554196
+  const cut = Math.tan(Math.PI * 38.13547087602444 / rate), cutQ = 0.5003270373238773
+  // The RLB high-pass has numerator [1, -2, 1], not unity at Nyquist.
+  const norm = 1 + cut / cutQ + cut * cut
+  return (hz: number) => {
+    const w = Math.tan(Math.PI * hz / rate)
+    const s = (w / shelf) ** 2, c = (w / cut) ** 2
+    const boost = ((1 - high * s) ** 2 + s * (mid / shelfQ) ** 2) / ((1 - s) ** 2 + s / shelfQ ** 2)
+    return boost * (norm * c) ** 2 / ((1 - c) ** 2 + c / cutQ ** 2)
+  }
+}
+
+// Both store K-weighted channel powers whose sum is the dry reference.
+export type LoopPower = {
+  leftPower: Float64Array<ArrayBuffer>; rightPower: Float64Array<ArrayBuffer>
+  reference: number
+}
+
+// A loop uses the EQ grid directly; a spectrum uses uniformly spaced FFT bins.
+export type Spectrum = LoopPower & { binHz: number }
+
+export function measureSpectrum(rate: number, sourceRate: number, left: Float32Array, right?: Float32Array): Spectrum {
+  const size = 2 ** Math.ceil(Math.log2(rate / 3))
+  const binHz = rate / size
+  const fft = new FFT(size)
+  const leftPower = new Float64Array(size / 2 + 1)
+  const rightPower = right ? new Float64Array(leftPower.length) : leftPower
+  const { real, imag } = fft
+  const binScale = sourceRate / rate
+  // Cover short recordings in full, with constant summed power through
+  // the overlaps. A flat middle halves the transforms vs. a full sine window.
+  const full = Math.ceil(left.length / (size * 0.875))
+  const frames = Math.min(96, full)
+  const overlap = Math.min(size / 2, Math.round(size - left.length / full))
+  const window = new Float64Array(size).fill(1)
+  for (let i = 0; i < overlap; i++) {
+    window[i] = window[size - 1 - i] = Math.sin(Math.PI / 2 * (i + 0.5) / overlap)
+  }
+  // Pack L + iR into one transform. Recover each channel from conjugate
+  // bin pairs before squaring, so unrelated L/R spectra stay independent.
+  for (let frame = 0; frame < frames; frame++) {
+    // Keep overlapping windows on short tracks. On long ones, stagger
+    // snapshots within their strata to avoid locking onto a repeated beat.
+    let j = frames === full ? Math.floor(frame * left.length / frames)
+      : clamp(Math.floor((frame + frame * 0.618034 % 1) * left.length / frames) - size / 2, 0, left.length - size)
+    for (let i = 0; i < size; i++) {
+      real[i] = left[j] * window[i]
+      imag[i] = right ? right[j] * window[i] : 0
+      if (++j === left.length) j = 0
+    }
+    fft.transform()
+    for (let i = 0; i <= size / 2; i++) {
+      const bin = Math.round(i * binScale)
+      if (bin >= leftPower.length) break
+      const mirror = i ? size - i : 0
+      // Half-amplitude sums/differences, counting DC and Nyquist only once.
+      const factor = i === mirror ? 0.25 : 0.5
+      leftPower[bin] += factor * ((real[i] + real[mirror]) ** 2 + (imag[i] - imag[mirror]) ** 2)
+      if (right) rightPower[bin] += factor * ((real[i] - real[mirror]) ** 2 + (imag[i] + imag[mirror]) ** 2)
+    }
+  }
+  // Average the two ears. Mono shares one spectrum but plays on both sides.
+  const weight = kWeight(rate)
+  const scale = 0.5 / (frames * size * (size - overlap))
+  let reference = 0
+  for (let i = 0; i < leftPower.length; i++) {
+    const factor = scale * weight(i * binHz)
+    leftPower[i] *= factor
+    if (right) rightPower[i] *= factor
+    reference += leftPower[i] + rightPower[i]
+  }
+  return { leftPower, rightPower, reference, binHz }
+}
+
+export const maxMusicTrimDb = 24
+
+// Remove only common preamp. Independent peaks or trims would undo intentional
+// differences between channels, including on mono material heard in both ears.
+function commonPeak(curve: Curve, right?: Curve) {
+  let peak = -Infinity
+  for (const db of curve) peak = Math.max(peak, db)
+  if (right) for (const db of right) peak = Math.max(peak, db)
+  return peak
+}
+
+function logGain(curve: Curve, i: number, binHz: number, peak: number) {
+  return DB * ((binHz ? at(curve, i * binHz) : curve[i]) - peak)
+}
+
+// With matching FFT bins the log gains are already in the transform buffers.
+function trimForPeak(power: Spectrum | LoopPower, curve: Curve, right: Curve | undefined, peak: number, rendered?: FFT) {
+  const { leftPower, rightPower, reference } = power
+  if (!reference) return 0
+  const binHz = 'binHz' in power ? power.binHz : 0
+  let equalized = 0
+  for (let i = 0; i < leftPower.length; i++) {
+    const l = rendered ? rendered.real[i] : logGain(curve, i, binHz, peak)
+    if (right) {
+      const r = rendered ? rendered.imag[i] : logGain(right, i, binHz, peak)
+      equalized += leftPower[i] * Math.exp(2 * l) + rightPower[i] * Math.exp(2 * r)
+    } else {
+      equalized += (leftPower[i] + rightPower[i]) * Math.exp(2 * l)
+    }
+  }
+  return clamp(10 * Math.log10(reference / equalized), 0, maxMusicTrimDb)
+}
+
+// Gain above the peak-normalized EQ, excluding the fixed song master.
+export function musicTrimDb(power: Spectrum | LoopPower, curve: Curve, right?: Curve) {
+  return trimForPeak(power, curve, right, commonPeak(curve, right))
+}
+
+export class MusicFilter {
+  readonly size: number
+  private readonly fft: FFT
+  private readonly master: number
+
+  constructor(private readonly power: Spectrum) {
+    this.size = (power.leftPower.length - 1) * 2
+    this.fft = new FFT(this.size)
+    this.master = Math.min(0.5, 0.06 / Math.sqrt(power.reference))
+  }
+
+  // Real cepstrum -> causal cepstrum -> minimum-phase impulse. This avoids
+  // delaying the music by half a long linear-phase kernel on every adjustment.
+  impulse(curve: Curve, out: Float32Array, right?: { curve: Curve; out: Float32Array },
+    passage: Spectrum | LoopPower = this.power) {
+    const { fft, size } = this
+    const { binHz } = this.power
+    const { real, imag } = fft
+    const peak = commonPeak(curve, right?.curve)
+    for (let i = 0; i <= size / 2; i++) {
+      const mirror = i ? size - i : 0
+      real[i] = real[mirror] = logGain(curve, i, binHz, peak)
+      if (right) imag[i] = imag[mirror] = logGain(right.curve, i, binHz, peak)
+    }
+    const rendered = 'binHz' in passage && passage.binHz === binHz ? fft : undefined
+    const trim = trimForPeak(passage, curve, right?.curve, peak, rendered)
+
+    // Both log spectra are real and even, so their two real cepstra can
+    // share one complex transform through the entire linear part.
+    if (!right) imag.fill(0)
+    fft.transform(true)
+    for (let i = 1; i < size / 2; i++) {
+      real[i] *= 2
+      if (right) imag[i] *= 2
+    }
+    real.fill(0, size / 2 + 1)
+    imag.fill(0, right ? size / 2 + 1 : 0)
+    fft.transform()
+    this.exponentiate(this.master * Math.exp(DB * trim), !!right)
+    fft.transform(true)
+    out.set(real)
+    if (right) right.out.set(imag)
+    return trim
+  }
+
+  private exponentiate(scale: number, stereo: boolean) {
+    const { real, imag } = this.fft
+    for (let i = 0; i <= this.size / 2; i++) {
+      const j = i ? this.size - i : 0
+      // Unpack the complex log responses before the nonlinear exponential,
+      // then repack H_L + i H_R using conjugate symmetry at the mirror bin.
+      const gain = scale * Math.exp(stereo ? (real[i] + real[j]) / 2 : real[i])
+      const phase = stereo ? (imag[i] - imag[j]) / 2 : imag[i]
+      const x = gain * Math.cos(phase), y = gain * Math.sin(phase)
+      let rx = 0, ry = 0
+      if (stereo) {
+        const rGain = scale * Math.exp((imag[i] + imag[j]) / 2)
+        const rPhase = (real[j] - real[i]) / 2
+        rx = rGain * Math.cos(rPhase)
+        ry = rGain * Math.sin(rPhase)
+      }
+      real[i] = x - ry; imag[i] = y + rx
+      real[j] = x + ry; imag[j] = rx - y
+    }
+  }
+}

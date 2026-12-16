@@ -1,0 +1,143 @@
+import { expect, spyOn, test } from 'bun:test'
+import { diamond, hasDiamond } from '../src/diamond'
+import { diamondReference } from '../src/diamond-reference'
+import fixtures from '../src/fixtures.json'
+import { at, hz, N } from '../src/grid'
+import { diamondPreset } from '../src/startingEQ'
+
+const nano = 'HIFIMAN Ananda Nano'
+
+// Samples from AutoEq 7ae0f56, measurements/oratory1990/data/over-ear/HIFIMAN Ananda Nano.csv.
+const nanoCSV = `frequency,raw
+20,-0.77
+21.02,-0.70
+22.76,-0.65
+29.78,-0.47
+40.14,-0.37
+54.10,-0.16
+66.01,0.28
+80.54,0.23
+93.51,0.14
+98.28,0.09
+100.25,0.09
+104.32,0.05
+119.92,-0.14
+146.32,-1.37
+178.54,-2.80
+191.42,-2.80
+199.19,-2.68
+203.19,-2.59
+209.35,-2.45
+240.64,-1.87
+324.35,-1.49
+437.18,-0.93
+473.40,-1.03
+492.62,-1.12
+502.52,-1.16
+512.62,-1.16
+538.77,-1.06
+718.99,-1.58
+877.31,-0.51
+950,-0.05
+978.78,0
+1018.53,0
+1049.39,-0.05
+1306.19,-0.91
+1593.80,0.13
+1887.55,1.28
+1964.19,1.77
+2003.67,2.05
+2043.94,2.33
+2148.20,3.22
+2372.95,5.49
+2621.22,7.44
+2810.30,8.41
+2924.41,8.57
+3013.02,8.57
+3104.32,8.51
+3198.38,8.33
+3533.01,8.39
+3902.64,8.77
+4761.96,6.68
+6418.40,6.23
+8651.03,-0.08
+10555.91,-1.65
+15716.30,-7.92
+19955.54,-9.19`
+
+async function withMeasurements(files: Record<string, string>, run: () => Promise<void>) {
+  const local = spyOn(globalThis, 'fetch').mockImplementation(async input => {
+    if (input === './autoeq.txt') return new Response(Bun.file(new URL('../public/autoeq.txt', import.meta.url)))
+    const file = decodeURIComponent(String(input).split('/').pop()!)
+    if (!Object.hasOwn(files, file)) throw new Error(`Unexpected request: ${input}`)
+    return new Response(files[file])
+  })
+  try {
+    await run()
+  } finally {
+    local.mockRestore()
+  }
+}
+
+function measurement(raw: (f: number, i: number) => number) {
+  return 'frequency,raw\n' + Array.from({ length: N }, (_, i) => `${hz(i)},${raw(hz(i), i)}`).join('\n')
+}
+
+test('availability is local; unsupported rigs and missing measurements never fetch a CSV', async () => {
+  await withMeasurements({}, async () => {
+    expect(await hasDiamond(nano)).toBe(true)
+    for (const name of ['unknown', 'Apple AirPods 2', 'Advanced Furai', 'Aiaiai TMA-2 DJ', '1Custom SA02']) {
+      expect(await hasDiamond(name)).toBe(false)
+      expect(await diamond(name)).toBeNull()
+    }
+  })
+})
+
+test('Ananda Nano measurement plus the new starting EQ follows original Diamond', async () => {
+  await withMeasurements({ [`${nano}.csv`]: nanoCSV }, async () => {
+    const preset = (await diamondPreset(nano))!
+    expect(preset.startingTarget).toBe('Diamond')
+    const gain = new Float64Array(preset.base)
+    // Neither a preset file nor a target/error column is available.
+    for (const [f, raw] of [[20, -0.77], [100.25, 0.09], [199.19, -2.68], [502.52, -1.16],
+      [1000, 0], [2003.67, 2.05], [3013.02, 8.57]]) {
+      expect(Math.abs(raw + at(gain, f) - diamondReference(f))).toBeLessThan(0.2)
+    }
+    expect(await diamond(nano)).toEqual(gain)
+  })
+})
+
+test('a calibrated rig measuring Diamond needs no EQ, regardless of recording level', async () => {
+  const calibration: Record<string, number[]> = fixtures.calibration
+  for (const [name, rig] of [['1MORE Piston Classic', 'in-ear'], ['AKG K44', 'over-ear']] as const) {
+    const offset = calibration[fixtures.sources[`Rtings/HMS II.3 ${rig}`]]
+    const csv = measurement((f, i) => 78 + diamondReference(f) + offset[i])
+    await withMeasurements({ [`${name}.csv`]: csv }, async () => {
+      const gain = (await diamond(name))!
+      expect(Math.max(...gain.map(Math.abs))).toBeLessThan(0.01)
+    })
+  }
+})
+
+test('failed opt-in can retry; broad boosts survive, narrow nulls and high treble do not', async () => {
+  const name = '1MORE Quad Driver'
+  await withMeasurements({}, async () => {
+    await expect(diamondPreset(name)).rejects.toThrow()
+  })
+  const csv = measurement(f => {
+    const deficit = f < 100 ? 30 : f < 300 ? -30 : Math.abs(Math.log2(f / 2000)) < 1 / 24 ? 35 : f > 3000 ? 6 : 0
+    return diamondReference(f) - deficit
+  })
+  await withMeasurements({ [`${name}.csv`]: csv }, async () => {
+    const gain = (await diamond(name))!
+    expect(at(gain, 40)).toBeCloseTo(10)
+    expect(at(gain, 200)).toBeCloseTo(-12)
+    expect(Math.abs(at(gain, 2000))).toBeLessThan(1.5)
+    expect(at(gain, 4000)).toBeCloseTo(6)
+    expect(at(gain, 8000)).toBeGreaterThan(0)
+    expect(at(gain, 8000)).toBeLessThan(2)
+    for (let i = 0; i < N; i++) {
+      if (hz(i) >= 10000) expect(gain[i]).toBe(0)
+    }
+  })
+})

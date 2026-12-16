@@ -1,0 +1,183 @@
+import { at, clamp, flat, index, N, type Curve } from './grid'
+import { correct, legacyCompleted, type Choice, type Mark } from './inference'
+import { Player } from './audio'
+import { validUndo, type SweepUndo } from './sweep-history'
+import { maxUpperHz, minUpperHz } from './upperEQ'
+import { isTrackKey, type TrackKey } from './listening'
+
+export const player = new Player()
+export const stages = ['Start', 'Sweep', 'Balance', 'Fine tune', 'Compare', 'Export'] as const
+export type Stage = typeof stages[number]
+export type Settings = { low: number; high: number; pace: number; delay: number }
+// A model name alone never implies a correction. The saved curve is the
+// source of truth, including for older AutoEq and custom starting EQs.
+type StartingEQ = { name: string; base: number[]; startingTarget?: 'AutoEq' | 'Diamond' }
+export type Session = StartingEQ & {
+  version: 2
+  marks: Mark[]; choices: (Choice & { music?: TrackKey[] })[]; pass: number; seed: number; settings: Settings
+  balanceEnd?: number // History length at finish; each choice records its own stage.
+  originalEQ?: StartingEQ
+  fit: { rate: number; tolerance: number }
+  upperHz?: number
+  sweepUndo?: SweepUndo[]
+  resume?: Exclude<Stage, 'Start'>
+}
+export const defaults: Settings = { low: 1000, high: 20000, pace: 6, delay: 190 }
+const defaultFit = { rate: 48000, tolerance: 0.25 }
+export function fresh(): Session {
+  return { version: 2, name: '', base: [], marks: [], choices: [], pass: 1, seed: Math.floor(Math.random() * 1e8),
+    settings: { ...defaults }, fit: { ...defaultFit }, sweepUndo: [], balanceEnd: undefined,
+    startingTarget: undefined, originalEQ: undefined, resume: undefined }
+}
+// Read-only source for the first migration to named sessions.
+export const key = 'overtone.session.v1'
+export function validRange(low: number, high: number) {
+  return low >= 20 && high <= 20000 && high / low >= Math.SQRT2
+}
+function validBase(base: number[]) {
+  return Array.isArray(base) && (!base.length || base.length === N && base.every(x => Number.isFinite(x) && Math.abs(x) <= 36))
+}
+function normalizeTarget(eq: StartingEQ) {
+  const target = eq.startingTarget
+  if (target !== undefined && (!eq.base.length || target !== 'AutoEq' && target !== 'Diamond')) eq.startingTarget = undefined
+}
+function validSession({ name, base, marks, choices, pass, seed, settings }: Session) {
+  if (!settings || typeof settings !== 'object') return false
+  const { low, high, pace, delay } = settings
+  const bounded = (x: number, limit: number) => Number.isFinite(x) && Math.abs(x) <= limit
+  return typeof name === 'string' && name.length <= 200 && Number.isInteger(pass) && pass > 0 && Number.isInteger(seed)
+    && [low, high, pace, delay].every(Number.isFinite) && validRange(low, high)
+    && pace >= 2 && pace <= 20 && delay >= 0 && delay <= 1000
+    && validBase(base)
+    && Array.isArray(marks) && marks.length <= 512 && marks.every(m => m && Number.isInteger(m.pass) && typeof m.excluded === 'boolean'
+      && Number.isFinite(m.lo) && Number.isFinite(m.hi) && m.lo >= 20 - 1e-6 && m.hi <= 20000 + 1e-6
+      && m.hi > m.lo && bounded(m.db, 36))
+    && Array.isArray(choices) && choices.length <= 256 && choices.every(c => c && (c.value === null || bounded(c.value, 1))
+      && Array.isArray(c.direction) && c.direction.length === N && c.direction.every(x => bounded(x, 7.000001)))
+}
+// Decode a private copy (JSON or an IndexedDB read). An invalid record must
+// never look like an empty session that can safely be saved over the original.
+export function decodeSession(value: unknown): Session {
+  const session = value as Session
+  const version: unknown = session?.version
+  if (!session || typeof session !== 'object' || (version !== undefined && version !== 1 && version !== 2) || !validSession(session)) {
+    throw new Error('Invalid or unsupported session')
+  }
+  const fit = [44100, 48000, 88200, 96000, 192000].includes(session.fit?.rate)
+    && [0.15, 0.25, 0.5].includes(session.fit?.tolerance)
+    ? { rate: session.fit.rate, tolerance: session.fit.tolerance } : { ...defaultFit }
+  const upperHz = Number.isInteger(session.upperHz) && session.upperHz! >= minUpperHz && session.upperHz! <= maxUpperHz
+    ? session.upperHz : undefined
+  const marks: Mark[] = session.marks.map(({ lo, hi, db, pass, excluded }) => ({ lo, hi, db, pass, excluded }))
+  const sweepUndo: SweepUndo[] = session.sweepUndo !== undefined && validUndo(marks, session.sweepUndo)
+    ? session.sweepUndo.map(a => a.kind === 'add'
+      ? { kind: 'add', index: a.index }
+      : { kind: a.kind, index: a.index, mark: { lo: a.mark.lo, hi: a.mark.hi, db: a.mark.db, pass: a.mark.pass, excluded: a.mark.excluded } })
+    : []
+  let balanceEnd = Number.isInteger(session.balanceEnd) && session.balanceEnd! >= 0 && session.balanceEnd! <= session.choices.length
+    ? session.balanceEnd : undefined
+  const choices: (Choice & { music?: TrackKey[] })[] = session.choices.map(choice => {
+    const clean: Choice & { music?: TrackKey[] } = { direction: [...choice.direction], value: choice.value }
+    // Bad plot metadata must not discard an otherwise playable choice.
+    const range = choice.range
+    if (range !== undefined && Number.isFinite(range?.lowHz) && Number.isFinite(range?.highHz)
+      && range.lowHz >= 20 && range.highHz <= 20480 && range.lowHz < range.highHz) {
+      clean.range = { lowHz: range.lowHz, highHz: range.highHz }
+    }
+    if (choice.fineTune === true) clean.fineTune = true
+    if (Array.isArray(choice.music) && choice.music.length <= 32 && choice.music.every(isTrackKey)) clean.music = [...choice.music]
+    return clean
+  })
+  let resume = session.resume
+  if (version !== 2) {
+    // Manual adjustments used to share Balance. Migrate the finish point
+    // once, before guided rounds and fine tunes can be interleaved.
+    if (balanceEnd === undefined && legacyCompleted(choices)) balanceEnd = choices.length
+    for (let i = 0; i < choices.length; i++) {
+      if (choices[i].range || (balanceEnd !== undefined && i >= balanceEnd)) choices[i].fineTune = true
+    }
+    if (resume === 'Balance' && choices.at(-1)?.fineTune) resume = 'Fine tune'
+  }
+  const clean: Session = {
+    version: 2,
+    name: session.name,
+    base: [...session.base],
+    startingTarget: session.startingTarget,
+    marks,
+    choices,
+    pass: session.pass,
+    seed: session.seed,
+    settings: { low: session.settings.low, high: session.settings.high, pace: session.settings.pace, delay: session.settings.delay },
+    balanceEnd,
+    fit,
+    sweepUndo,
+    ...(upperHz !== undefined ? { upperHz } : {}),
+  }
+  normalizeTarget(clean)
+  const original = session.originalEQ
+  if (original !== undefined && typeof original?.name === 'string' && original.name.length <= 200 && validBase(original.base)) {
+    const cleanOriginal: StartingEQ = { name: original.name, base: [...original.base], startingTarget: original.startingTarget }
+    normalizeTarget(cleanOriginal)
+    clean.originalEQ = cleanOriginal
+  }
+  clean.resume = stages.some(step => step !== 'Start' && step === resume) ? resume
+    : choices.at(-1)?.fineTune ? 'Fine tune' : choices.length || balanceEnd !== undefined ? 'Balance'
+      : marks.length || sweepUndo.length || clean.pass > 1 ? 'Sweep' : undefined
+  return clean
+}
+export function load(storage: Pick<Storage, 'getItem'> = localStorage): Session {
+  const json = storage.getItem(key)
+  return json === null ? fresh() : decodeSession(JSON.parse(json))
+}
+export const number = (f: number) => Math.round(f).toLocaleString('en-US')
+export const db = (gain: number) => `${gain > 0 ? '+' : ''}${gain.toFixed(2)} dB`
+export const short = (f: number) => f < 1000 ? `${Math.round(f)}` : `${+(f / 1000).toFixed(2)}k`
+export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+export const idCurve = flat()
+export const center = (m: Mark) => Math.sqrt(m.lo * m.hi)
+export const width = (m: Mark) => Math.log2(m.hi / m.lo)
+export function region(f: number, span: number, settings: Settings) {
+  const step = 2 ** (clamp(span, 1 / 32, Math.min(1, Math.log2(settings.high / settings.low))) / 2)
+  const mid = clamp(f, settings.low * step, settings.high / step)
+  return { lo: mid / step, hi: mid * step }
+}
+export function held(a: number, b: number, settings: Settings, reverse: boolean): Omit<Mark,'pass'> {
+  const delay = 2 ** ((reverse ? 1 : -1) * settings.delay / 1000 / settings.pace)
+  return { ...region(Math.sqrt(a * b) * delay, Math.abs(Math.log2(a / b)), settings), db: 0, excluded: false }
+}
+export function suspect(m: Mark) {
+  return Math.abs(m.db) >= 4 && m.hi >= 6500 && m.lo <= 10500
+}
+export function correction(base: Curve, marks: Mark[]) {
+  if (!marks.length) return base
+  // Exclusions are a set, while accepted observations must stay in listening order.
+  // Merge before inference so shared edges also get just one fade.
+  const protectedSpots = marks.filter(m => m.excluded).sort((a, b) => a.lo - b.lo)
+  let count = 0
+  for (const spot of protectedSpots) {
+    const last = protectedSpots[count - 1]
+    if (!last || spot.lo > last.hi) protectedSpots[count++] = spot
+    else if (spot.hi > last.hi) protectedSpots[count - 1] = { ...last, hi: spot.hi }
+  }
+  if (count < protectedSpots.length) {
+    protectedSpots.length = count
+    marks = marks.filter(m => !m.excluded)
+    marks.push(...protectedSpots)
+  }
+  const curve = correct(marks)
+  if (base === idCurve) return curve
+  for (let i = 0; i < curve.length; i++) curve[i] += base[i]
+  // Bridge each protected span in log frequency, using the unedited baseline.
+  for (const { lo, hi } of protectedSpots) {
+    const start = index(lo), end = index(hi), left = at(base, lo)
+    const slope = (at(base, hi) - left) / (end - start)
+    for (let i = Math.floor(start) + 1; i < end; i++) curve[i] = left + slope * (i - start)
+  }
+  return curve
+}
+export function saveFile(filename: string, data: string | Blob) {
+  const url = URL.createObjectURL(typeof data === 'string' ? new Blob([data], { type: 'text/plain' }) : data)
+  const a = document.createElement('a'); a.href = url; a.download = filename; a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+export type Update = (changes: Partial<Session>) => void

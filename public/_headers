@@ -1,0 +1,5 @@
+/*
+  Referrer-Policy: same-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  X-Content-Type-Options: nosniff
+  Content-Security-Policy: default-src 'self'; font-src 'self' data:; connect-src 'self' https://raw.githubusercontent.com; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'

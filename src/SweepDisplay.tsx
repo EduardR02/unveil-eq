@@ -1,0 +1,199 @@
+import { useCallback, useEffect, useEffectEvent, useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { clamp } from './grid'
+import type { Mark } from './inference'
+import { clock, number, player, short, type Settings } from './session'
+import { capture, move, type Grip } from './sweep-model'
+import { Icon } from './ui'
+
+// A folded ribbon, not a plot of gain or of measured response. Its geometry stays
+// fixed so the listener can track the cursor without competing motion.
+const ribbon = <svg className="sw-ribbon" aria-hidden viewBox="0 0 1000 200" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="sw-spectrum">
+      <stop stopColor="#7beec6" stopOpacity="0.36" />
+      <stop offset=".15" stopColor="#acffdc" />
+      <stop offset=".43" stopColor="#62e6dc" />
+      <stop offset=".67" stopColor="#b6e2d9" />
+      <stop offset=".84" stopColor="#ffb5c9" />
+      <stop offset="1" stopColor="#ffa4bf" stopOpacity="0.44" />
+    </linearGradient>
+  </defs>
+  <g stroke="url(#sw-spectrum)" fill="none">
+    {Array.from({ length: 39 }, (_, i) => {
+      const t = i / 38, s = Math.sin(t * Math.PI), twist = Math.sin(2 * Math.PI * t)
+      return <path key={i} vectorEffect="non-scaling-stroke" strokeWidth={i % 19 ? 0.85 : 1.35}
+        opacity={0.78 - 0.46 * s + 0.09 * twist}
+        d={`M -20 ${114 - 38*t} C ${65 + 40*s} ${135 - 62*t} ${112 + 90*t} ${22 + 153*t - 32*s} ${195 + 80*t + 28*s} ${22 + 153*t - 32*s}
+          C ${292 + 54*t} ${22 + 153*t - 32*s} ${302 + 48*t - 50*s} ${151 - 94*t - 23*s} ${395 + 46*t - 24*s} ${151 - 94*t - 23*s}
+          C ${466 + 56*t} ${151 - 94*t - 23*s} ${489 + 52*t} ${79 + 83*t + 14*s} ${550 + 46*t} ${79 + 83*t + 14*s}
+          C ${643 + 79*t} ${79 + 83*t + 14*s} ${664 - 28*t + 38*s} ${178 - 164*t + 26*twist} ${750 + 26*t + 80*s} ${178 - 164*t + 26*twist}
+          C ${847 + 68*s} ${178 - 164*t + 26*twist} ${886 + 18*s} ${62 + 79*t} 1020 ${94 + 21*t}`} />
+    })}
+  </g>
+</svg>
+
+const grips = ['lo', 'center', 'hi'] as const
+const labels = { lo: 'Lower edge', center: 'Center', hi: 'Upper edge' }
+type Bounds = { low: number; high: number }
+type Props = {
+  settings: Settings; view: Bounds; pass: number; reverse: boolean; playing: boolean; cursor: number
+  marks: Mark[]; selection?: Mark; holding: number; ended: () => void
+  seek: (frequency: number) => void; place: (mark: Mark) => void
+}
+
+function ticks(low: number, high: number, span: number) {
+  const frequencies = [low]
+  if (span < 3.5) {
+    for (let i = 1; i < 4; i++) frequencies.push(low * 2 ** (span * i / 4))
+  } else {
+    // Use whole octaves around 1 kHz, keeping clear of the two end labels.
+    const first = Math.ceil(Math.log2(low / 1000) + span * 0.07)
+    for (let f = 1000 * 2 ** first; f < high / 2 ** (span * 0.07); f *= 2) frequencies.push(f)
+  }
+  frequencies.push(high)
+  return frequencies.map((f, i) => {
+    const x = Math.log2(f / low) / span
+    const minor = i > 0 && i < frequencies.length - 1 && (x < 0.2 || x > 0.8 || (span > 5 || span < 3.5) && i % 2)
+    return <div key={i} className={minor ? 'sw-minor' : ''} style={{ left: `${100 * x}%` }}>
+      <span>{span < 1.5 ? number(f) : short(f)}</span>
+    </div>
+  })
+}
+
+function markBands(marks: Mark[], low: number, high: number, span: number, chart?: DOMRectReadOnly) {
+  const bands = []
+  for (const mark of marks) {
+    if (mark.hi <= low || mark.lo >= high) continue
+    const left = Math.max(0, Math.log2(mark.lo / low) / span)
+    const right = Math.max(0, Math.log2(high / mark.hi) / span)
+    bands.push({ mark, left, right, center: (left + 1 - right) / 2 })
+  }
+
+  // Pack only colliding badges into another row, keeping each over its own band.
+  const ends: number[] = []
+  return bands.sort((a, b) => a.center - b.center).map(({ mark, left, right, center }, i) => {
+    const icon = mark.excluded ? 'flag' : mark.db < 0 ? 'peak' : 'dip'
+    let row = 0
+    if (chart) {
+      const x = center * chart.width
+      while (row < ends.length && x < ends[row]) row++
+      ends[row] = x + 22
+    }
+    const top = 3 + row * 22
+    return <div key={i} className={`sw-band is-${mark.excluded ? 'protected' : icon}`}
+      style={{ left: `${100 * left}%`, right: `${100 * right}%` }}>
+      {(!chart || top + 22 <= chart.height) && <span style={{ top }}><Icon name={icon} size={16} /></span>}
+    </div>
+  })
+}
+
+// Freeze both the pixel and frequency domain at pointer-down. Preview locally;
+// only a committed gesture may move the loop or restart the audio.
+type Drag = {
+  id: number; start: number; left: number; scale: number; low: number; grip: Grip
+  original?: Mark; preview?: Mark; target?: number
+}
+
+export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, marks, selection, holding, ended, seek, place }: Props) {
+  const [live, setLive] = useState(cursor)
+  const [chart, setChart] = useState<DOMRectReadOnly>()
+  const measure = useCallback((element: HTMLDivElement | null) => {
+    if (!element) return
+    const observer = new ResizeObserver(([entry]) => setChart(entry.contentRect))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  const [drag, setDrag] = useState<Drag | null>(null)
+  const finish = useEffectEvent(ended)
+  useEffect(() => {
+    if (!playing) return
+    let frame = requestAnimationFrame(track)
+    function track() {
+      const frequency = player.frequency
+      if (!frequency) return finish()
+      setLive(frequency)
+      frame = requestAnimationFrame(track)
+    }
+    return () => cancelAnimationFrame(frame)
+  }, [playing])
+
+  const { low, high } = view
+  const span = Math.log2(high / low)
+  const axis = useMemo(() => ticks(low, high, span), [low, high, span])
+  const bands = useMemo(() => markBands(marks, low, high, span, chart), [marks, low, high, span, chart])
+  const position = (f: number) => clamp(Math.log2(f / low) / span, 0, 1)
+  const percent = (f: number) => `${100 * position(f)}%`
+  const freq = clamp(drag?.target ?? (playing ? live : cursor), low, high)
+  const readout = number(freq)
+  const fraction = position(freq), progress = reverse ? 1 - fraction : fraction
+  const duration = Math.round(span * settings.pace)
+  const mark = drag?.preview ?? selection ?? (holding ? capture(holding, freq, settings, reverse) : null)
+  const mid = mark ? Math.sqrt(mark.lo * mark.hi) : 0
+  const status = holding ? 'Marking' : playing ? (selection ? 'Looping' : 'Playing') : selection ? 'Paused' : progress >= 1 ? 'Complete' : progress > 0 ? 'Paused' : 'Ready'
+
+  function key(e: KeyboardEvent, grip?: Grip) {
+    if (holding) return
+    const step = (e.shiftKey ? 8 : 1) / 96
+    const delta = ({ ArrowLeft: -step, ArrowDown: -step, ArrowRight: step, ArrowUp: step, Home: -12, End: 12 } as Record<string, number>)[e.key]
+    if (!delta) return
+    e.preventDefault()
+    if (selection && grip) place(move(selection, grip, delta, settings))
+    else seek(clamp(freq * 2 ** delta, low, high))
+  }
+  function down(e: PointerEvent<HTMLDivElement>) {
+    if (holding || drag || e.button !== 0 || !e.isPrimary) return
+    const grip = (e.target as HTMLElement).closest<HTMLElement>('[data-grip]')?.dataset.grip as Grip | undefined
+    if (selection && !grip) return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    const { left, width } = e.currentTarget.getBoundingClientRect()
+    const scale = span / width
+    setDrag({ id: e.pointerId, start: e.clientX, left, low, scale, grip: grip ?? 'center', original: selection,
+      target: selection ? undefined : low * 2 ** ((e.clientX - left) * scale) })
+  }
+  function pointer(e: PointerEvent<HTMLDivElement>, done: boolean) {
+    if (!drag || drag.id !== e.pointerId) return
+    if (drag.original) {
+      const delta = e.clientX - drag.start
+      const preview = delta ? move(drag.original, drag.grip, delta * drag.scale, settings) : drag.original
+      if (done) {
+        if (preview.lo !== drag.original.lo || preview.hi !== drag.original.hi) place(preview)
+      } else setDrag({ ...drag, preview })
+    } else {
+      const target = clamp(drag.low * 2 ** ((e.clientX - drag.left) * drag.scale), low, high)
+      if (done) {
+        setLive(target)
+        seek(target)
+      } else setDrag({ ...drag, target })
+    }
+    if (done) setDrag(null)
+  }
+
+  return <div className={'sw-display' + (selection ? ' is-loop' : '')}>
+    <div className="sw-readouts">
+      <div className="sw-frequency">{readout}<span>Hz</span></div>
+      <div className="sw-status" role="status">Pass {pass} · <span>{status}</span></div>
+      {mark ? <div className="sw-range" aria-live={selection && !drag ? 'polite' : 'off'}>{number(mark.lo)}–{number(mark.hi)} Hz</div> :
+        <div className="sw-clock">{clock(duration * progress)} <span>/ {clock(duration)}</span></div>}
+    </div>
+    <div className="sw-chart" ref={marks.length > 1 ? measure : undefined}
+      role={selection ? 'group' : 'slider'} aria-label={selection ? 'Adjust marked frequencies' : 'Seek sweep'}
+      aria-valuemin={selection ? undefined : low} aria-valuemax={selection ? undefined : high}
+      aria-valuenow={selection ? undefined : Math.round(freq)} aria-valuetext={selection ? undefined : `${readout} hertz`}
+      title={selection ? undefined : 'Click or drag to seek'} tabIndex={selection ? -1 : 0} onKeyDown={selection ? undefined : key} onPointerDown={down}
+      onPointerMove={e => pointer(e, false)} onPointerUp={e => pointer(e, true)} onLostPointerCapture={() => setDrag(null)}>
+      <div className="sw-axis" aria-hidden>{axis}</div>
+      {ribbon}
+      {bands}
+      <div className="sw-progress" style={{ left: reverse ? `${100 * fraction}%` : 0, width: `${100 * progress}%` }} />
+      <div className="sw-head" style={{ left: `${100 * fraction}%` }} />
+      {mark && <div className={'sw-selection' + (mark.excluded ? ' is-protected' : '')} data-grip="center"
+        style={{ left: percent(mark.lo), right: `${100 - 100 * position(mark.hi)}%` }} />}
+      {selection && mark && grips.map(grip => {
+        const f = grip === 'center' ? mid : mark[grip]
+        return <div key={grip} role="slider" tabIndex={0} data-grip={grip} className="sw-grip" aria-label={labels[grip]}
+          aria-valuemin={Math.round(settings.low)} aria-valuemax={Math.round(settings.high)} aria-valuenow={Math.round(f)} aria-valuetext={`${number(f)} hertz`}
+          onKeyDown={e => key(e, grip)} style={{ left: percent(f) }}><i /></div>
+      })}
+    </div>
+  </div>
+}

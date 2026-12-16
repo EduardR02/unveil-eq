@@ -1,0 +1,26 @@
+{
+  "name": "unveil-eq",
+  "private": true,
+  "license": "MIT",
+  "repository": "github:EduardR02/unveil-eq",
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch site.ts",
+    "build": "bun run check && bun site.ts --build",
+    "build:cloud": "bun run check && bun site.ts --build --cloud",
+    "check": "tsc --noEmit",
+    "test": "bun test tests"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "^5.2.6",
+    "@fontsource/ibm-plex-mono": "^5.2.6",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "typescript": "^6.0.0"
+  }
+}

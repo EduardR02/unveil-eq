@@ -1,0 +1,223 @@
+import { expect, test } from 'bun:test'
+import { add, at, flat, hz, N, OCT } from '../src/grid'
+import type { Curve, Filter } from '../src/grid'
+import { audition, focusDirection, preference, propose, rangeDirection, type Choice } from '../src/inference'
+import { musicProfile } from '../src/musicProfile'
+import { compile, fit, fitLayer, format, preamp, presetFor, response, type Compiled, type Scope } from '../src/peq'
+import { correction, fresh, load } from '../src/session'
+
+// Independent check against the unnormalized RBJ coefficients on the unit circle.
+function reference({ type, freq, gain, q }: Filter, rate: number, f: number) {
+  const a = 10 ** (gain / 40), w = 2 * Math.PI * freq / rate
+  const c = Math.cos(w), alpha = Math.sin(w) / (2 * q)
+  const angle = 2 * Math.PI * f / rate
+  function power(b0: number, b1: number, b2: number) {
+    return ((b0 + b2) * Math.cos(angle) + b1) ** 2 + ((b0 - b2) * Math.sin(angle)) ** 2
+  }
+  if (type === 'PK') {
+    return 10 * Math.log10(power(1 + alpha * a, -2 * c, 1 - alpha * a) /
+      power(1 + alpha / a, -2 * c, 1 - alpha / a))
+  }
+  const s = type === 'LSC' ? -1 : 1, plus = a + 1, minus = a - 1
+  const h = plus + s * minus * c, l = plus - s * minus * c, k = 2 * Math.sqrt(a) * alpha
+  return 10 * Math.log10(a * a * power(h + k, -2 * (s * minus + plus * c), h - k) /
+    power(l + k, 2 * (s * minus - plus * c), l - k))
+}
+
+function checkFit(target: Curve, rate: number, tolerance: number) {
+  const filters = fit(target, rate, tolerance)
+  const actual = response(filters, rate)
+  let energy = 0, peak = 0
+  for (let i = 0; i < N; i++) {
+    const e = Math.abs(actual[i] - target[i])
+    energy += e * e
+    peak = Math.max(peak, e)
+  }
+  expect(Math.sqrt(energy / N)).toBeLessThanOrEqual(tolerance)
+  expect(peak).toBeLessThanOrEqual(3 * tolerance)
+  return filters
+}
+
+test('matches digital biquads, including resonant shelves and both sample-rate extremes', () => {
+  const filters: Filter[] = [
+    { type: 'LSC', freq: 150, gain: 8, q: 1.3 },
+    { type: 'PK', freq: 20, gain: -11, q: 38 },
+    { type: 'HSC', freq: 18700, gain: -5, q: 0.55 },
+  ]
+  for (const rate of [44100, 192000]) {
+    const curve = response(filters, rate)
+    for (const i of [0, 1, 200, 320, 600, 900, N - 1]) {
+      const expected = filters.reduce((sum, filter) => sum + reference(filter, rate, hz(i)), 0)
+      expect(curve[i]).toBeCloseTo(expected, 6)
+    }
+  }
+})
+
+test('headroom includes DC, Nyquist, and combined off-grid maxima, not the sum of boosts', () => {
+  for (const type of ['LSC', 'HSC'] as const) {
+    const f = { type, freq: type === 'LSC' ? 23 : 20400, gain: 7, q: 0.5 }
+    expect(preamp([f], 44100)).toBe(-7)
+  }
+  const filters: Filter[] = [
+    { type: 'PK', freq: 8027, gain: 7.5, q: 38 },
+    { type: 'PK', freq: 8107, gain: 4.5, q: 28 },
+    { type: 'LSC', freq: 13100, gain: -3, q: 1.4 },
+  ]
+  let peak = 0
+  for (let f = 8000; f <= 8150; f += 0.1) {
+    peak = Math.max(peak, filters.reduce((v, band) => v + reference(band, 48000, f), 0))
+  }
+  const db = preamp(filters, 48000)
+  expect(peak + db).toBeLessThanOrEqual(1e-8)
+  expect(peak + db).toBeGreaterThan(-0.013)
+})
+
+test('a cut-only resonant shelf can still need headroom', () => {
+  const shelf: Filter = { type: 'HSC', freq: 19000, gain: -9, q: 1.45 }
+  const gain = Math.max(...response([shelf], 44100))
+  expect(gain).toBeGreaterThan(0.5)
+  expect(preamp([shelf], 44100) + gain).toBeLessThanOrEqual(0)
+})
+
+test('no sections for flat, one section for a broad shelf or an isolated narrow miss below RMS', () => {
+  expect(fit(flat(), 48000, 0.25)).toEqual([])
+  const shelf = response([{ type: 'LSC', freq: 116, gain: 5.3, q: 0.62 }], 192000)
+  expect(checkFit(shelf, 192000, 0.15).map(f => f.type)).toEqual(['LSC'])
+  const notch = response([{ type: 'PK', freq: 13540, gain: -2.4, q: 21 }], 44100)
+  expect(checkFit(notch, 44100, 0.25)).toHaveLength(1)
+})
+
+test('a modest asymmetric bump does not require large opposing controls', () => {
+  const shape = response([
+    { type: 'PK', freq: 2211, gain: 13.2, q: 0.99 },
+    { type: 'PK', freq: 2443, gain: -11.85, q: 1.01 },
+  ], 48000)
+  const filters = checkFit(shape, 48000, 0.25)
+  expect(Math.max(...filters.map(f => Math.abs(f.gain)))).toBeLessThan(6)
+  // Two real, neighboring high-contrast features must still survive.
+  const deep = response([
+    { type: 'PK', freq: 8110, gain: -13.2, q: 14 },
+    { type: 'PK', freq: 8740, gain: 8.6, q: 17 },
+  ], 48000)
+  checkFit(deep, 48000, 0.15)
+})
+
+test('jointly fits a smooth preference plus overlapping non-biquad corrections', () => {
+  const target = flat().map((_, i) => {
+    const x = i / OCT
+    return 2.4 * Math.cos(1.13 * x) + 1.2 * Math.sin(2.4 * x)
+      - 5 * Math.exp(-(((x - 8.44) / 0.09) ** 2)) + 3 * Math.exp(-(((x - 8.56) / 0.12) ** 2))
+  })
+  checkFit(target, 48000, 0.25)
+})
+
+// A loose timeout guards against runaway model growth on a real-sized fit.
+test('fits twelve interacting treble resonances without a fixed band budget', () => {
+  const source = Array.from({ length: 12 }, (_, i): Filter => ({
+    type: 'PK', freq: 4060 * 2 ** (i / 6), gain: i % 2 ? 3.5 : -5, q: 10 + i % 5,
+  }))
+  const filters = checkFit(response(source, 44100), 44100, 0.15)
+  expect(filters.length).toBeLessThanOrEqual(14)
+}, 3000)
+
+test('APO applies a single combined preamp and keeps independently editable layers', () => {
+  const filter: Filter = { type: 'PK', freq: 1275, gain: 4.2, q: 2.5 }
+  const text = format([filter], [{ ...filter, gain: -1.2 }], 48000, 'HD 600')
+  expect(text).toContain(' - 48000 Hz\r\n# HD 600\r\n')
+  const headroom = Number(text.match(/Preamp: ([-.\d]+) dB/)?.[1])
+  expect(headroom).toBeLessThanOrEqual(-3)
+  expect(headroom).toBeGreaterThan(-3.02)
+  expect(text).toMatch(/# Correction\s+Filter 1: ON PK Fc 1275 Hz Gain 4.2 dB Q 2.5\s+# Preference\s+Filter 2: ON PK Fc 1275 Hz Gain -1.2 dB Q 2.5/)
+  expect(musicProfile(text)).toEqual({ curve: response([filter, { ...filter, gain: -1.2 }], 48000) })
+})
+
+function maxError(a: Curve, b: Curve) {
+  let peak = 0
+  for (let i = 0; i < N; i++) peak = Math.max(peak, Math.abs(a[i] - b[i]))
+  return peak
+}
+
+function reopen(compiled: Compiled, scope: Scope) {
+  const { text } = presetFor(compiled, scope)!
+  const { curve } = musicProfile(text)
+  // Compare must audition the actual downloaded filters for this scope.
+  expect(maxError(curve, compiled[scope].gain!)).toBeLessThan(1e-10)
+  return { text, curve }
+}
+
+test('repeated plot edits, bass shelf and undo stay in Preference across reloads and APO exports', () => {
+  const fit = { rate: 96000, tolerance: 0.15 }
+  const base = musicProfile('# Overtone - 96000 Hz\r\nPreamp: -3 dB\r\n\r\n# Correction\r\nFilter 1: ON PK Fc 17000 Hz Gain 3 dB Q 4\r\n\r\n# Preference\r\n').curve
+  const marks = [{ lo: 4800, hi: 5600, db: -4, excluded: false, pass: 1 }]
+  const guided = { direction: propose([], 0).direction, value: -0.3 }
+  const region = { direction: focusDirection('mid', 1), value: 0.6, fineTune: true }
+  const resumed = { direction: propose([guided, region], 0).direction, value: 0.35 }
+  const range = { lowHz: 100, highHz: 300 }
+  const graph = { direction: rangeDirection(100, 300, 0), range, value: 0.8, fineTune: true }
+  const shelf = { direction: focusDirection('low', 0), value: 0.8, fineTune: true }
+  const choices = [guided, region, resumed, graph, shelf, { ...graph, value: -0.25 }]
+  const saved = JSON.stringify({ ...fresh(), base: Array.from(base), marks, choices, balanceEnd: 3, fit })
+  const restored = load({ getItem: () => saved })
+  function render(history: Choice[], sweep = restored.marks) {
+    const corrected = fitLayer({ target: correction(new Float64Array(restored.base), sweep), ...restored.fit })
+    const preferred = fitLayer({ target: preference(history), ...restored.fit })
+    return compile(corrected, preferred, restored.fit.rate)
+  }
+
+  const before = render(choices.slice(0, 3))
+  const after = render(restored.choices)
+  const undo = render(restored.choices.slice(0, -1))
+  const c = reopen(after, 'correction'), p = reopen(after, 'preference'), full = reopen(after, 'both')
+  expect(c.text).not.toContain('# Preference')
+  expect(p.text).not.toContain('# Correction')
+  expect(c.text).toBe(reopen(before, 'correction').text)
+  expect(c.text).toBe(reopen(undo, 'correction').text)
+  expect(at(c.curve, 17000)).toBeGreaterThan(2.4)
+  expect(at(c.curve, 5200)).toBeLessThan(-3)
+  expect(maxError(c.curve, correction(base, marks))).toBeLessThan(0.5)
+  expect(maxError(full.curve, add(c.curve, p.curve))).toBeLessThan(1e-10)
+
+  const [first, second] = full.text.split('# Preference')
+  expect(musicProfile(first).curve).toEqual(c.curve)
+  expect(musicProfile(`${first.split('\r\n')[0]}\n${second}`).curve).toEqual(p.curve)
+
+  const edited = reopen(undo, 'preference').curve
+  const original = reopen(before, 'preference').curve
+  const bass = (curve: Curve) => at(curve, 30) - at(curve, 2000)
+  const body = (curve: Curve) => at(curve, 173) - at(curve, 2000)
+  expect(bass(edited) - bass(original)).toBeGreaterThan(4)
+  expect(body(edited) - body(original)).toBeGreaterThan(4)
+  expect(body(edited) - body(p.curve)).toBeGreaterThan(0.8)
+  expect(Math.abs(bass(edited) - bass(p.curve))).toBeLessThan(0.8)
+  let heard = flat()
+  for (const { direction, value } of choices) heard = audition(heard, direction, value)
+  expect(maxError(p.curve, heard)).toBeLessThan(0.5)
+  expect(reopen(render(restored.choices, []), 'preference').text).toBe(p.text)
+})
+
+test('reusing a correction recalculates headroom for the current preference', () => {
+  const rate = 48000
+  function peak(gain: number) {
+    const target = response([{ type: 'PK', freq: 2300, q: 4, gain }], rate)
+    return fitLayer({ target, rate, tolerance: 0.15 })
+  }
+  const correction = peak(4)
+  const boosted = compile(correction, peak(3), rate)
+  const reduced = compile(correction, peak(-3), rate)
+  expect(boosted.both.headroom).toBeCloseTo(-7, 1)
+  expect(reduced.both.headroom).toBeCloseTo(-1, 1)
+  expect(reopen(boosted, 'correction').text).toBe(reopen(reduced, 'correction').text)
+})
+
+test('an empty export layer cannot silently fall back to the other layer', () => {
+  const settings = { rate: 44100, tolerance: 0.25 }
+  const curve = preference([{ direction: focusDirection('low', 0), value: 0.7 }])
+  const active = fitLayer({ target: curve, ...settings })
+  const empty = fitLayer({ target: flat(), ...settings })
+  for (const scope of ['correction', 'preference'] as const) {
+    const other = scope === 'correction' ? 'preference' : 'correction'
+    const result = scope === 'correction' ? compile(active, empty, settings.rate) : compile(empty, active, settings.rate)
+    expect(presetFor(result, other)).toBeNull()
+    expect(reopen(result, scope).text).toBe(reopen(result, 'both').text)
+  }
+})

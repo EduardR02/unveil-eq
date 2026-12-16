@@ -1,0 +1,73 @@
+import { clamp } from './grid'
+import { center, held, region, suspect, width, type Settings } from './session'
+import type { Mark } from './inference'
+
+export type Grip = 'lo' | 'center' | 'hi'
+export type Review = {
+  mark: Mark
+  index: number
+  override: boolean
+  step: number
+  last: number
+}
+
+export function reviewMark(mark: Mark, index: number): Review {
+  return { mark, index, override: !mark.excluded && suspect(mark), step: 1, last: 0 }
+}
+
+// Use audible sweep time, not wall time. A tap points at the sound that
+// prompted the press; the time taken to lift a finger isn't part of the mark.
+export function capture(press: number, release: number, settings: Settings, reverse: boolean) {
+  const tap = 0.25 / settings.pace
+  if (Math.abs(Math.log2(release / press)) >= tap) return held(press, release, settings, reverse)
+  const half = 2 ** (tap / 2)
+  return held(press / half, press * half, settings, reverse)
+}
+
+// Move on the same log scale as the sweep. Edge drags keep the opposite edge fixed.
+export function move(mark: Mark, grip: Grip, octaves: number, settings: Settings): Mark {
+  const ratio = 2 ** octaves
+  if (grip === 'lo') return { ...mark, lo: clamp(mark.lo * ratio, Math.max(mark.hi / 2, settings.low), mark.hi / 2 ** (1 / 32)) }
+  if (grip === 'hi') return { ...mark, hi: clamp(mark.hi * ratio, mark.lo * 2 ** (1 / 32), Math.min(mark.lo * 2, settings.high)) }
+  return { ...mark, ...region(center(mark) * ratio, width(mark), settings) }
+}
+
+export function nudge(mark: Mark, earlier: boolean, settings: Settings, reverse: boolean) {
+  return move(mark, 'center', (earlier === reverse ? 0.1 : -0.1) / settings.pace, settings)
+}
+
+export function context(mark: Mark, settings: Settings, anchor = mark) {
+  // Don't zoom on every edge drag. Only expand or pan the original window
+  // when a shoulder would have less than an eighth of an octave left.
+  const needed = width(mark) + 0.25
+  const span = Math.min(Math.log2(settings.high / settings.low), Math.max(width(anchor) + 0.5, needed))
+  const slip = 2 ** Math.max(0, (span - needed) / 2)
+  const mid = center(mark)
+  const focus = clamp(center(anchor), mid / slip, mid * slip)
+  const low = clamp(focus / 2 ** (span / 2), settings.low, settings.high / 2 ** span)
+  return { low, high: Math.min(settings.high, low * 2 ** span) }
+}
+
+export function refine(review: Review, direction: -1 | 1): Review {
+  const { last, step, mark } = review
+  const size = last && last !== direction ? Math.max(0.25, step / 2) : step
+  const db = clamp(mark.db + direction * size, mark.db < 0 ? -12 : 0.25, mark.db < 0 ? -0.25 : 6)
+  return { ...review, step: size, last: direction, mark: { ...mark, db } }
+}
+
+// Without a return to a louder shoulder, a disappearing tone is not evidence for a boost.
+export function fading(mark: Mark, { high, delay, pace }: Settings) {
+  const margin = 1 / 32 + delay / 1000 / pace
+  return mark.db > 0 && high >= 12000 && mark.hi >= high / 2 ** margin
+}
+
+export function guarded({ mark, override }: Review, settings: Settings): Mark {
+  const excluded = fading(mark, settings) || (!override && (mark.excluded || suspect(mark)))
+  return excluded === mark.excluded ? mark : { ...mark, excluded }
+}
+
+export function observe(marks: Mark[], index: number, mark: Mark): Mark[] {
+  const next = marks.slice()
+  next[index] = mark
+  return next
+}

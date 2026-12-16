@@ -1,0 +1,175 @@
+import { expect, test } from 'bun:test'
+import { focusDirection, preference } from '../src/inference'
+import { fresh, key, load, type Session } from '../src/session'
+import { changeModel, changeStartingEQ, deleteActive, duplicate, editSession, importSession, initialLibrary, newSession, recover, sessionJSON, switchSession } from '../src/sessions'
+import { stale, writer } from '../src/sessionStore'
+import { modelPreset, replaceStartingEQ } from '../src/startingEQ'
+import { undo } from '../src/sweep-history'
+
+function tuned(): Session {
+  return {
+    ...fresh(), name: 'A pair', seed: 127, pass: 2, base: focusDirection('high', 5),
+    marks: [{ lo: 7400, hi: 7600, db: -3, pass: 1, excluded: false }],
+    sweepUndo: [{ kind: 'add', index: 0 }], settings: { low: 60, high: 18000, pace: 8, delay: 330 },
+    fit: { rate: 96000, tolerance: 0.15 }, resume: 'Compare', balanceEnd: 1,
+    choices: [{ direction: focusDirection('low', 1), value: -0.5 },
+      { direction: focusDirection('mid', 2), value: 0.25, fineTune: true }],
+  }
+}
+
+test('Retry Balance starts from the same Sweep with independent undo and no guided or manual choices', () => {
+  const source = tuned()
+  const library = initialLibrary(source)
+  const retry = duplicate(library, true)
+  const session = retry.active.session
+  expect(session).toEqual({ ...source, choices: [], balanceEnd: undefined, resume: 'Balance' })
+  const revised = editSession(retry, { ...undo(session), choices: [{ direction: focusDirection('high', 1), value: 1 }] })
+  expect(revised.active.session.marks).toEqual([])
+  expect(switchSession(revised, revised.others[0]).active.session).toEqual(tuned())
+  expect(deleteActive(revised).active.session).toEqual(tuned())
+})
+
+test('a v1 untagged starting curve and manual finish migrate once and downloads import as a new named session', () => {
+  const old = tuned()
+  const raw = JSON.stringify({ ...old, version: 1, resume: 'Balance', choices: old.choices.map(({ direction, value }) => ({ direction, value })) })
+  const migrated = initialLibrary(load({ getItem: candidate => candidate === key ? raw : null }))
+  expect(migrated.active.session).toEqual({ ...old, resume: 'Fine tune' })
+  const copy = importSession(migrated, sessionJSON(migrated.active))
+  expect(copy.active.id).not.toBe(migrated.active.id)
+  expect(copy.active.title).not.toBe(migrated.active.title)
+  expect(copy.active.session.base).toEqual(old.base)
+  expect(preference(copy.active.session.choices)).toEqual(preference(old.choices))
+  expect(copy.others[0]).toEqual(migrated.active)
+})
+
+test('the upper EQ limit survives copies, retry and downloads without changing the saved tuning', () => {
+  const source = initialLibrary(tuned())
+  for (const upperHz of [8000, 17001, 20000]) {
+    const limited = editSession(source, { upperHz })
+    const restored = importSession(source, sessionJSON(limited.active))
+    expect(restored.active.session).toEqual({ ...tuned(), upperHz })
+    expect(duplicate(restored).active.session.upperHz).toBe(upperHz)
+    expect(duplicate(restored, true).active.session.upperHz).toBe(upperHz)
+    expect(editSession(restored, { upperHz: undefined }).active.session).toEqual(tuned())
+  }
+})
+
+test('an invalid upper EQ limit is dropped without losing calibration or limiting the sweep', () => {
+  const source = initialLibrary(tuned())
+  for (const upperHz of [null, '17000', 7999, 20001, 16500.5]) {
+    const restored = importSession(source, JSON.stringify({ ...tuned(), upperHz }))
+    expect(restored.active.session).toEqual(tuned())
+  }
+})
+
+test('an unrecognized previous EQ restores only the starting sound, even after changing models', () => {
+  const originalEQ = { name: 'old curve.txt', base: focusDirection('mid', 2) }
+  const source = { ...tuned(), originalEQ, startingTarget: 'Diamond' as const }
+  const current = initialLibrary(source)
+  const restored = recover(current, originalEQ)
+  expect(restored.active.session).toEqual({ ...source, ...originalEQ, startingTarget: undefined, originalEQ: undefined })
+  expect(restored.others[0].session).toEqual(source)
+  const anotherPair = changeModel(restored, 'Another pair', true)
+  expect(anotherPair.active.session.marks).toEqual([])
+  expect(anotherPair.active.session.base).toEqual([])
+  expect(anotherPair.others[0].session).toEqual(restored.active.session)
+  expect(anotherPair.others[1].session).toEqual(source)
+})
+
+test('turning off a starting EQ preserves the exact pre-change tuning separately from later edits', () => {
+  const source = tuned()
+  const off = editSession(initialLibrary(source), replaceStartingEQ(source, modelPreset(source.name)))
+  const edited = editSession(off, { marks: [], choices: [] })
+  expect(edited.active.session.base).toEqual([])
+  expect(edited.active.session.originalEQ?.base).toEqual(source.base)
+  expect(edited.others[0].session).toEqual(tuned())
+  expect(editSession(duplicate(off), { settings: fresh().settings }).others[0]).toEqual(off.active)
+})
+
+test('only old name-only work is eligible for reconstruction, not new or intentionally uncorrected work', () => {
+  const old = { ...tuned(), base: [] }
+  const migrated = initialLibrary(old)
+  expect(migrated.active.legacyModel).toBe(old.name)
+  expect(importSession(migrated, JSON.stringify(old)).active.legacyModel).toBe(old.name)
+  expect(initialLibrary({ ...fresh(), name: old.name }).active.legacyModel).toBeUndefined()
+  expect(initialLibrary({ ...old, originalEQ: { name: old.name, base: tuned().base } }).active.legacyModel).toBeUndefined()
+  const intentional = editSession(newSession(migrated, 'Clean'), old)
+  expect(importSession(migrated, sessionJSON(intentional.active)).active.legacyModel).toBeUndefined()
+  expect(newSession(migrated, 'Clean').others[0].session).toEqual(old)
+})
+
+test('changing starting EQ or model opens a clean session while preserving upperHz and keeping the prior tuning untouched', () => {
+  const source = { ...tuned(), upperHz: 16500 }
+  const library = initialLibrary(source)
+  const diamond = { name: source.name, base: focusDirection('low', 3), startingTarget: 'Diamond' as const }
+  const switched = changeStartingEQ(library, diamond, true)
+  expect(switched.active.session.base).toEqual(diamond.base)
+  expect(switched.active.session.startingTarget).toBe('Diamond')
+  expect(switched.active.session.marks).toEqual([])
+  expect(switched.active.session.choices).toEqual([])
+  expect(switched.active.session.settings).toEqual(source.settings)
+  expect(switched.active.session.fit).toEqual(source.fit)
+  expect(switched.active.session.upperHz).toBe(16500)
+  expect(switched.active.session.resume).toBe('Sweep')
+  expect(switched.others[0].session).toEqual(source)
+
+  const otherModel = changeModel(switched, 'Other headphones', false)
+  expect(otherModel.active.session.upperHz).toBe(16500)
+  expect(otherModel.active.session.base).toEqual([])
+})
+
+test('concurrent IndexedDB writes serialize in order without false stale conflicts', async () => {
+  const data = new Map<number, unknown>()
+  const db = {
+    transaction() {
+      const tx: {
+        onabort?: () => void
+        oncomplete?: () => void
+        aborted: boolean
+        abort: () => void
+        objectStore: () => { get: (k: number) => { result?: unknown; onsuccess?: () => void }; put: (v: unknown, k: number) => void; delete: (k: number) => void }
+      } = {
+        aborted: false,
+        abort() { this.aborted = true; queueMicrotask(() => this.onabort?.()) },
+        objectStore() {
+          return {
+            get(k: number) {
+              const req: { result?: unknown; onsuccess?: () => void } = {}
+              queueMicrotask(() => {
+                req.result = data.get(k)
+                req.onsuccess?.()
+                if (!tx.aborted) setTimeout(() => tx.oncomplete?.(), 5)
+              })
+              return req
+            },
+            put(v: unknown, k: number) { data.set(k, v) },
+            delete(k: number) { data.delete(k) },
+          }
+        },
+      }
+      return tx
+    },
+  } as unknown as IDBDatabase
+
+  const save = writer(db, 0, [])
+  const first = initialLibrary(tuned())
+  const second = editSession(first, { upperHz: 15000 })
+  const third = editSession(second, { upperHz: 16000 })
+  await Promise.all([save(first), save(second), save(third)])
+  expect((data.get(0) as { revision: number }).revision).toBe(3)
+  expect((data.get(third.active.id) as { session: Session }).session.upperHz).toBe(16000)
+
+  // An external tab advancing the revision still triggers stale.
+  data.set(0, { revision: 99, ids: [third.active.id] })
+  await expect(save(editSession(third, { upperHz: 17000 }))).rejects.toThrow(stale)
+})
+
+test('malformed, incomplete and future-version imports cannot replace a calibration', () => {
+  const source = initialLibrary(tuned())
+  for (const json of ['{', '{}', 'null', JSON.stringify({ ...tuned(), version: 3 }),
+    JSON.stringify({ ...tuned(), base: [1] }), JSON.stringify({ ...tuned(), choices: [{ value: 1, direction: [] }] })]) {
+    expect(() => importSession(source, json)).toThrow()
+    expect(() => load({ getItem: () => json })).toThrow()
+  }
+  expect(source.active.session).toEqual(tuned())
+})

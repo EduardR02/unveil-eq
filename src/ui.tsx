@@ -1,0 +1,172 @@
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { StartingSound } from './StartingSound'
+import type { StartingPreset } from './startingEQ'
+import { clock, defaults, number, player, validRange, type Session, type Settings, type Update } from './session'
+import { flat, hz } from './grid'
+import { maxUpperHz, minUpperHz } from './upperEQ'
+import './upperLimit.css'
+
+const paths = {
+  play: 'M6 4L20 12 6 20Z', pause: 'M8 5v14M16 5v14', next: 'M4 12h16m-7-7 7 7-7 7',
+  back: 'M20 12H4m7-7-7 7 7 7', close: 'M6 6l12 12M6 18 18 6', plus: 'M5 12h14M12 5v14',
+  headphones: 'M3 15v-3a9 9 0 0 1 18 0v3M3 13h3q2 0 2 2v4q0 2-2 2H5q-2 0-2-2ZM21 13h-3q-2 0-2 2v4q0 2 2 2h1q2 0 2-2Z',
+  audio: 'M3 9h4l5-4v14l-5-4H3ZM16 8q4 4 0 8m3-11q7 7 0 14', muted:'M3 9h4l5-4v14l-5-4H3ZM16 10l5 5m0-5-5 5',
+  rewind:'M3 10a9 9 0 1 1 2 8M3 4v6h6M12 8v5l3 1', undo:'M3 10l6-6m-6 6 6 6m-6-6h11a6 6 0 0 1 6 6v3',
+  guide: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M9 9a3 3 0 1 1 4 3q-1 .4-1 2m0 3v.1',
+  settings: 'M3 6h9m4 0h5M3 18h5m4 0h9M3 12h3m4 0h11M12 4v4M8 16v4M6 10v4',
+  upload: 'M12 16V3m-6 6 6-6 6 6M4 16v4h16v-4', download: 'M12 3v13m-6-6 6 6 6-6M4 17v4h16v-4',
+  check:'M4 13l5 5L20 6', chevron:'M6 9l6 6 6-6', loop:'M3 10V8q0-3 3-3h14m-4-3 4 3-4 3M21 14v2q0 3-3 3H4m4-3-4 3 4 3',
+  wave:'M2 10v4m4-8v12m4-16v20m4-15v10m4-13v16m4-10v4',
+  music:'M9 17V5l12-2v12M9 17a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0m12-2a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0',
+  flag:'M5 21V4C10 0 15 8 20 4v10C15 18 10 10 5 14', copy:'M9 9h12v12H9zM5 15H3V3h12v2',
+  peak:'M2 18c7 0 6-13 10-13s3 13 10 13',dip:'M2 6c7 0 6 13 10 13s3-13 10-13',
+  trash:'M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3M10 10v7m4-7v7',
+  info:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v5m0-9v.25',
+  skip:'M5 5l11 7-11 7ZM19 5v14',
+  tab:'M2 8V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-6M2 8h20M9 3v5M2 12a8 8 0 0 1 8 8M2 16a4 4 0 0 1 4 4M2 20h.01',
+}
+export function Icon({name, size=18}: {name: keyof typeof paths; size?: number}) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" stroke="currentColor" strokeWidth={name === 'pause' ? 4 : 1.8} fill={name === 'play' ? 'currentColor' : 'none'} strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={paths[name]} /></svg>
+}
+export function Modal({title, close, children}: {title:string; close:()=>void; children:ReactNode}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const dialog = ref.current!
+    dialog.showModal()
+    dialog.querySelector<HTMLInputElement>('input[type=search]')?.focus()
+    return () => dialog.close()
+  }, [])
+  return <dialog aria-label={title} ref={ref} onCancel={event => { event.preventDefault(); close() }} onClick={e=>{if(e.target === ref.current) close()}}><div className="dialogBody stack">
+    <div className="row"><h2>{title}</h2><button className="icon" aria-label="Close" onClick={close}><Icon name="close" /></button></div>{children}
+  </div></dialog>
+}
+export function Headphones({ session, update, changeDevice, switchStartingEQ, close }: {
+  session: Session; update: Update; changeDevice: (name: string) => boolean
+  switchStartingEQ: (preset: StartingPreset) => boolean; close: () => void
+}) {
+  return <StartingSound session={session} update={update} dialog={{ changeDevice, switchStartingEQ, close }} />
+}
+export function Guide() {
+  const [playing, setPlaying] = useState('')
+  const [error, setError] = useState('')
+  const token = useRef(0)
+  useLayoutEffect(() => () => { token.current++; player.stop() }, [])
+  async function example(key: string, gain: number) {
+    const id = ++token.current
+    player.stop()
+    setError('')
+    setPlaying('')
+    if (playing === key) return
+    try {
+      await player.unlock()
+      if (id !== token.current || document.hidden) return
+      const curve = flat()
+      if (gain) for (let i = 0; i < curve.length; i++) curve[i] = gain * Math.exp(-((Math.log2(hz(i) / 4000) / 0.07) ** 2) / 2)
+      player.sweep(2500, 6400, 2.4, curve, true)
+      setPlaying(key)
+    } catch { setError('Can’t play audio. Allow sound for this site and try again.') }
+  }
+  return <><p>Start with the volume low and set a comfortable level on Original before comparing Louder and Quieter.</p>
+    <h3>Try a short sweep</h3>
+    <p>Play Original first. Listen for a jump or dip in volume halfway through the other examples. Tap again to stop the loop.</p>
+    <div className="seg">{(['Original','Louder','Quieter'] as const).map((label,i)=><button key={label} aria-pressed={playing===label} onClick={()=>example(label,[0,4,-5][i])}><Icon name={playing===label?'pause':'play'} size={14}/>{label}</button>)}</div>
+    {error && <p role="alert">{error}</p>}
+    <h3>What to mark</h3>
+    <p>The tone often gets louder as it approaches 2–3 kHz. Let a gradual rise pass. Listen for a spot that sounds louder or quieter than <em>both</em> sides.</p>
+    <p>Tap <strong>Mark spot</strong><span className="sw-shortcut"> or press <kbd>Space</kbd></span> to replay it. Hold for a longer stretch. You can skip a spot if you’re unsure.</p>
+    <p>Compare <strong>Before</strong> and <strong>Preview</strong>. Choose <strong>Just right</strong> when the spot blends in.</p>
+    <small className="sw-shortcut">Use the left and right arrows to move a mark. Esc pauses the sweep.</small></>
+}
+
+export function RangeFields({ low, high, change }: {
+  low: number; high: number; change: (field: 'low' | 'high', value: number) => void
+}) {
+  const valid = validRange(low, high)
+  const errorId = useId()
+  return <>
+    <div className="row settingsLimits">
+      {(['low', 'high'] as const).map(field => <label className="stack" key={field}>{field === 'low' ? 'Low' : 'High'} · Hz
+        <input required type="number" inputMode="numeric" min={20} max={20000} value={(field === 'low' ? low : high) || ''}
+          aria-invalid={!valid} aria-describedby={valid ? undefined : errorId}
+          onChange={event => change(field, event.target.valueAsNumber)} />
+      </label>)}
+    </div>
+    {!valid && <small id={errorId} role="alert">Use 20–20,000 Hz with at least half an octave between limits.</small>}
+  </>
+}
+
+export function validUpperLimit(value?: number) {
+  return value === undefined || (Number.isInteger(value) && value >= minUpperHz && value <= maxUpperHz)
+}
+
+export function UpperLimit({ value, change, children }: {
+  value?: number; change: (value?: number) => void; children?: ReactNode
+}) {
+  const hint = useId()
+  const enabled = value !== undefined
+  const valid = validUpperLimit(value)
+  const [lastHz, setLastHz] = useState(value ?? 17000)
+  return <div className="upperLimit">
+    <div className="row wrap">
+      <label className="upperToggle">
+        <input type="checkbox" checked={enabled} aria-describedby={hint} onChange={event => {
+          if (enabled && valid) setLastHz(value)
+          change(event.target.checked ? lastHz : undefined)
+        }} />
+        Upper EQ limit
+      </label>
+      <div className="row">
+        <label className="upperFrequency">
+          <input type="number" inputMode="numeric" min={minUpperHz} max={maxUpperHz} step={1} required disabled={!enabled}
+            aria-label="Upper EQ limit in Hz" aria-invalid={!valid} aria-describedby={hint}
+            value={Number.isNaN(value) ? '' : value ?? lastHz}
+            onFocus={event => event.currentTarget.select()} onChange={event => change(event.target.valueAsNumber)} />
+          Hz
+        </label>
+        {children}
+      </div>
+    </div>
+    <small id={hint}>{valid
+      ? 'Your EQ tapers to +0 dB at this frequency and leaves higher frequencies unchanged.'
+      : <span role="alert">Enter a whole number from {number(minUpperHz)} to {number(maxUpperHz)} Hz.</span>}</small>
+  </div>
+}
+
+export function SettingsForm({ session, update, close }: {
+  session: Session; update: Update; close: () => void
+}) {
+  const [draft, setDraft] = useState(session.settings)
+  const [upperHz, setUpperHz] = useState(session.upperHz)
+  const { low, high, pace, delay } = draft
+  const valid = validRange(low, high)
+  const canApply = valid && validUpperLimit(upperHz)
+  function change(field: keyof Settings, value: number) {
+    setDraft(current => ({ ...current, [field]: value }))
+  }
+  return <form className="stack settingsForm" onSubmit={event => {
+    event.preventDefault()
+    if (!canApply) return
+    update({ settings: draft, upperHz })
+    close()
+  }}>
+    <div className="row"><h3>Sweep range</h3><span className="readout">{valid ? clock(Math.round(pace * Math.log2(high / low))) : '—'}</span></div>
+    <RangeFields low={low} high={high} change={change} />
+    <small>The highest frequency we can hear tends to drop with age. If you know yours, set <strong>High</strong> to that value to shorten the sweep without changing your EQ.</small>
+    <label>
+      <span className="row">Sweep speed <span className="readout">{pace} s / octave</span></span>
+      <input type="range" min={2} max={20} step={0.5} value={pace} aria-valuetext={`${pace} seconds per octave`}
+        onChange={event => change('pace', event.target.valueAsNumber)} />
+    </label>
+    <label>
+      <span className="row">Reaction time <span className="readout">{delay} ms</span></span>
+      <input type="range" min={0} max={1000} step={10} value={delay} aria-valuetext={`${delay} milliseconds`}
+        onChange={event => change('delay', event.target.valueAsNumber)} />
+      <small>Moves new marks earlier to account for the time it takes to react.</small>
+    </label>
+    <UpperLimit value={upperHz} change={setUpperHz} />
+    <div className="row wrap">
+      <button type="button" className="ghost" onClick={() => { setDraft(defaults); setUpperHz(undefined) }}>Use defaults</button>
+      <button type="submit" className="primary" disabled={!canApply}>Apply settings</button>
+    </div>
+  </form>
+}

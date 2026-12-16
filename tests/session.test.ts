@@ -1,0 +1,89 @@
+import { expect, test } from 'bun:test'
+import { parseBaseline } from '../src/baseline'
+import { at } from '../src/grid'
+import { focusDirection, guidedCount, preference, rangeDirection } from '../src/inference'
+import { correction, fresh, load, validRange } from '../src/session'
+
+test('a model with no starting EQ stays uncorrected on resume, without losing the previous curve', () => {
+  const name = 'Studio headphones'
+  const originalEQ = { name, base: focusDirection('mid', 3), startingTarget: 'Diamond' }
+  const saved = JSON.stringify({ ...fresh(), name, resume: 'Compare', originalEQ, startingTarget: 'Diamond' })
+  const restored = load({ getItem: () => saved })
+  expect(restored.name).toBe(name)
+  expect(restored.resume).toBe('Compare')
+  expect(restored.base).toEqual([])
+  expect(restored.startingTarget).toBeUndefined()
+  expect(restored.originalEQ).toEqual(originalEQ)
+})
+
+test('old AutoEq, Diamond and custom calibrations resume with the exact starting sound', () => {
+  const base = focusDirection('low', 1)
+  for (const startingTarget of ['AutoEq', 'Diamond', undefined]) {
+    const name = startingTarget ? 'Studio headphones' : 'custom.txt'
+    const saved = JSON.stringify({ ...fresh(), name, base, startingTarget, resume: 'Export' })
+    const restored = load({ getItem: () => saved })
+    expect(restored.resume).toBe('Export')
+    expect(restored.name).toBe(name)
+    expect(restored.base).toEqual(base)
+    expect(restored.startingTarget).toBe(startingTarget)
+  }
+})
+
+test('an older calibration resumes its manual adjustments without counting them as guided rounds', () => {
+  const range = { lowHz: 100, highHz: 300 }
+  const choices = [
+    { direction: focusDirection('high', 5), value: -0.5 },
+    { direction: rangeDirection(100, 300, 6), value: 0.6, range },
+    { direction: focusDirection('mid', 7), value: 0.25 },
+  ]
+  const saved = JSON.stringify({ ...fresh(), version: undefined, resume: 'Balance', choices, balanceEnd: 1 })
+  const restored = load({ getItem: name => name === 'overtone.session.v1' ? saved : null })
+  expect(restored.resume).toBe('Fine tune')
+  expect(guidedCount(restored.choices)).toBe(1)
+  expect(restored.choices[1].range).toEqual(range)
+  expect(preference(restored.choices)).toEqual(preference(choices))
+})
+
+test('old automatic finishes survive migration but do not finish resumed rounds again', () => {
+  const direction = focusDirection('low', 1)
+  for (const choices of [Array(2).fill({ direction, value: null }), Array(8).fill({ direction, value: 0.5 })]) {
+    const saved = JSON.stringify({ ...fresh(), version: undefined, choices })
+    const restored = load({ getItem: () => saved })
+    expect(restored.balanceEnd).toBe(choices.length)
+    const resumed = JSON.stringify({ ...restored, balanceEnd: undefined })
+    expect(load({ getItem: () => resumed }).balanceEnd).toBeUndefined()
+  }
+})
+
+test('undo after returning to Balance keeps earlier manual choices separate', () => {
+  const choices = [
+    { direction: focusDirection('mid', 4), value: 0.1, fineTune: true },
+    { direction: focusDirection('high', 8), value: -0.4 },
+  ]
+  const saved = JSON.stringify({ ...fresh(), choices, resume: 'Balance', balanceEnd: 2 })
+  const restored = load({ getItem: () => saved })
+  expect(guidedCount(restored.choices)).toBe(1)
+  expect(guidedCount(restored.choices.slice(0, -1))).toBe(0)
+})
+
+test('sweep range allows the full audible band but rejects out-of-range or too narrow intervals', () => {
+  expect(validRange(20, 20000)).toBe(true)
+  expect(validRange(19, 20000)).toBe(false)
+  expect(validRange(20, 20001)).toBe(false)
+  expect(validRange(14142, 20000)).toBe(true)
+  expect(validRange(14143, 20000)).toBe(false)
+  expect(validRange(20000, 1000)).toBe(false)
+  expect(validRange(1000, NaN)).toBe(false)
+})
+
+test('overlapping protection bridges the whole baseline notch regardless of mark order', () => {
+  const base = parseBaseline('7500,0\n7700,-9\n7900,0')
+  const a = { lo: 7450, hi: 7780, db: 5, excluded: true, pass: 1 }
+  const b = { ...a, lo: 7650, hi: 7950, pass: 2 }
+  const merged = correction(base, [{ ...a, hi: b.hi }])
+  for (const marks of [[a, b], [b, a]]) {
+    const result = correction(base, marks)
+    expect(Math.abs(at(result, 7700))).toBeLessThan(0.1)
+    expect(result).toEqual(merged)
+  }
+})

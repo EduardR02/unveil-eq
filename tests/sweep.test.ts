@@ -1,0 +1,189 @@
+import { expect, test } from 'bun:test'
+import { at, flat } from '../src/grid'
+import { center, correction, held, region, width, type Settings } from '../src/session'
+import { capture, context, guarded, move, nudge, observe, refine, reviewMark } from '../src/sweep-model'
+import { remember, undo, validUndo } from '../src/sweep-history'
+
+const settings: Settings = { low: 1000, high: 16000, delay: 250, pace: 5 }
+const peak = { ...region(4000, 0.25, settings), db: -3, pass: 1, excluded: false }
+
+test('delay compensation maps the same audible spot to the same interval in either direction', () => {
+  const lag = 2 ** (settings.delay / 1000 / settings.pace)
+  const up = held(3700 * lag, 4300 * lag, settings, false)
+  const down = held(4300 / lag, 3700 / lag, settings, true)
+  for (const mark of [up, down]) {
+    expect(mark.lo).toBeCloseTo(3700, 6)
+    expect(mark.hi).toBeCloseTo(4300, 6)
+  }
+})
+
+test('a tap follows the sound at press minus reaction time, not the speed of release', () => {
+  for (const reverse of [false, true]) {
+    for (const pace of [2, 6, 20]) {
+      const timing = { ...settings, pace }
+      const heard = 4000
+      const at = (seconds: number) => heard * 2 ** ((reverse ? -1 : 1) * seconds / pace)
+      const press = at(timing.delay / 1000)
+      const tap = { ...capture(press, press, timing, reverse), pass: 1 }
+      expect(center(tap)).toBeCloseTo(heard, 6)
+      expect(capture(press, at(timing.delay / 1000 + 0.2), timing, reverse)).toEqual({ lo: tap.lo, hi: tap.hi, db: 0, excluded: false })
+      const hold = { ...capture(press, at(timing.delay / 1000 + 0.9), timing, reverse), pass: 1 }
+      expect(hold[reverse ? 'hi' : 'lo']).toBeCloseTo(heard, 6)
+      expect(hold[reverse ? 'lo' : 'hi']).toBeCloseTo(at(0.9), 6)
+      expect(width(hold)).toBeGreaterThan(width(tap))
+    }
+  }
+})
+
+test('taps near either stop stay inside the range and inside their preview', () => {
+  for (const reverse of [false, true]) for (const f of [settings.low, settings.high]) {
+    const mark = { ...capture(f, f, settings, reverse), pass: 1 }
+    const loop = context(mark, settings)
+    expect(width(mark)).toBeCloseTo(0.25 / settings.pace, 6)
+    expect(mark.lo).toBeGreaterThanOrEqual(settings.low - 1e-6)
+    expect(mark.hi).toBeLessThanOrEqual(settings.high + 1e-6)
+    expect(loop.low).toBeGreaterThanOrEqual(settings.low - 1e-6)
+    expect(loop.high).toBeLessThanOrEqual(settings.high + 1e-6)
+    expect(loop.low).toBeLessThanOrEqual(mark.lo + 1e-6)
+    expect(loop.high).toBeGreaterThanOrEqual(mark.hi - 1e-6)
+  }
+})
+
+test('earlier follows the direction of playback and shifts only the mark until the loop needs to pan', () => {
+  for (const reverse of [false, true]) {
+    const earlier = nudge(peak, true, settings, reverse)
+    expect(Math.log2(center(earlier) / center(peak)) * settings.pace).toBeCloseTo(reverse ? 0.1 : -0.1, 6)
+    expect(context(earlier, settings, peak).low).toBeCloseTo(context(peak, settings).low, 6)
+    expect(center(nudge(earlier, false, settings, reverse))).toBeCloseTo(center(peak), 6)
+    const edge = move(peak, 'center', reverse ? 10 : -10, settings)
+    const last = nudge(edge, true, settings, reverse)
+    expect(center(last)).toBeCloseTo(center(edge), 6)
+    expect(width(last)).toBeCloseTo(width(peak), 6)
+    const loop = context(last, settings, peak)
+    expect(loop.low).toBeLessThanOrEqual(last.lo + 1e-6)
+    expect(loop.high).toBeGreaterThanOrEqual(last.hi - 1e-6)
+  }
+})
+
+test('resizing either edge keeps the frequency axis fixed until the loop needs more room', () => {
+  const view = context(peak, settings)
+  for (const edge of ['lo', 'hi'] as const) {
+    const sign = edge === 'lo' ? -1 : 1
+    const near = move(peak, edge, sign * 0.1, settings)
+    expect(context(near, settings, peak)).toEqual(view)
+    const wide = move(peak, edge, sign * 0.6, settings)
+    const loop = context(wide, settings, peak)
+    expect(loop.low).toBeLessThan(wide.lo)
+    expect(loop.high).toBeGreaterThan(wide.hi)
+  }
+})
+
+test('upper-limit marks stay inside a 20 kHz sweep in both directions and cannot amplify a fade', () => {
+  const timing = { ...settings, high: 20000 }
+  for (const reverse of [false, true]) {
+    const tap = { ...capture(20000, 20000, timing, reverse), pass: 1, db: 2.5 }
+    const loop = context(tap, timing)
+    expect(loop.high).toBeLessThanOrEqual(20000 + 1e-6)
+    expect(loop.high).toBeGreaterThanOrEqual(tap.hi - 1e-6)
+    expect(guarded(reviewMark(tap, 0), timing).excluded).toBe(true)
+  }
+})
+
+test('moving preserves bandwidth; crossing an edge never flips the region or moves its anchor', () => {
+  const moved = move(peak, 'center', -8, settings)
+  expect(moved.lo).toBeCloseTo(settings.low)
+  expect(width(moved)).toBeCloseTo(width(peak))
+  const pinched = move(peak, 'lo', 1, settings)
+  expect(pinched.hi).toBe(peak.hi)
+  expect(width(pinched)).toBeCloseTo(1 / 32)
+  const widened = move(peak, 'hi', 2, settings)
+  expect(widened.lo).toBe(peak.lo)
+  expect(width(widened)).toBeCloseTo(1)
+})
+
+test('severe peaks and dips near 7.7 kHz default to protection until explicitly overridden', () => {
+  const ear = { ...peak, ...region(7700, 0.15, settings) }
+  for (const db of [-5, 5]) {
+    const review = { ...reviewMark(ear, 0), mark: { ...ear, db } }
+    const protectedSpot = guarded(review, settings)
+    expect(protectedSpot.db).toBe(db)
+    expect(protectedSpot.excluded).toBe(true)
+    expect(at(correction(flat(), [protectedSpot]), 7700)).toBeCloseTo(0)
+    const allowed = guarded({ ...review, override: true }, settings)
+    expect(at(correction(flat(), [allowed]), 7700) * Math.sign(db)).toBeGreaterThan(1)
+  }
+})
+
+test('tapping at the top of the sweep cannot bypass fade protection even with maximum reaction delay', () => {
+  const timing = { ...settings, pace: 2, delay: 1000 }
+  for (const reverse of [false, true]) {
+    const tap = capture(timing.high, timing.high, timing, reverse)
+    const review = reviewMark({ ...tap, db: 2.5, pass: 1 }, 0)
+    expect(guarded({ ...review, override: true }, timing).excluded).toBe(true)
+  }
+})
+
+test('delay-compensated marks at the hearing limit cannot be boosted', () => {
+  const edge = { ...held(14600, 16000, settings, false), db: 2.5, pass: 1 }
+  const review = { ...reviewMark(edge, 0), override: true }
+  expect(guarded(review, settings).excluded).toBe(true)
+  expect(guarded({ ...review, mark: { ...edge, db: -2.5 } }, settings).excluded).toBe(false)
+})
+
+test('reversing a refinement shrinks the step and converges between estimates', () => {
+  const loud = refine(reviewMark(peak, 0), -1)
+  const quiet = refine(loud, 1)
+  const second = refine(quiet, -1)
+  expect(quiet.mark.db).toBeGreaterThan(loud.mark.db)
+  expect(quiet.mark.db).toBeLessThan(peak.db)
+  expect(second.mark.db).toBeGreaterThan(loud.mark.db)
+  expect(second.mark.db).toBeLessThan(quiet.mark.db)
+})
+
+test('later passes describe residuals; editing a prior mark recomputes rather than adding a patch', () => {
+  const first = [peak], f = center(peak)
+  const residual = { ...peak, db: -1, pass: 2 }
+  const repeat = observe(first, 1, residual)
+  const edited = observe(repeat, 0, { ...peak, db: -1 })
+  const original = at(correction(flat(), first), f)
+  const after = at(correction(flat(), repeat), f)
+  const revised = at(correction(flat(), edited), f)
+  expect(after).toBeLessThan(original)
+  expect(revised).toBeGreaterThan(original)
+  expect(revised).toBeLessThan(at(correction(flat(), [residual]), f))
+  expect(at(correction(flat(), repeat.slice(0, -1)), f)).toBeCloseTo(original)
+})
+
+test('undo after saving an older dip restores its strength without dropping a later peak', () => {
+  const dip = { ...peak, ...region(2089, 0.1, settings), db: 1 }
+  const later = { ...peak, ...region(7625, 0.1, settings), pass: 2 }
+  const first = remember({ marks: [] }, 0, [dip])
+  const both = remember(first, 1, [dip, later])
+  const edit = remember(both, 0, observe(both.marks, 0, { ...dip, db: 2.5 }))
+  const reloaded = JSON.parse(JSON.stringify(edit))
+  expect(validUndo(reloaded.marks, reloaded.sweepUndo)).toBe(true)
+  expect(undo(reloaded).marks).toEqual([dip, later])
+  expect(undo(undo(reloaded)).marks).toEqual([dip])
+})
+
+test('undo restores the original order through protection and deletion, even when no marks remain', () => {
+  const second = { ...peak, db: 2, pass: 2 }
+  const marks = [peak, second]
+  const protectedMark = { ...peak, excluded: true }
+  const protectedState = remember({ marks }, 0, observe(marks, 0, protectedMark))
+  const removed = remember(protectedState, 0, [second])
+  const empty = remember(removed, 0, [])
+  expect(validUndo(empty.marks, empty.sweepUndo)).toBe(true)
+  expect(undo(empty).marks).toEqual([second])
+  expect(undo(undo(empty)).marks).toEqual([protectedMark, second])
+  expect(undo(undo(undo(empty))).marks).toEqual(marks)
+})
+
+test('saving an unchanged mark does not mask the last change; stale history cannot undo into a reset session', () => {
+  const state = remember({ marks: [] }, 0, [peak])
+  const same = remember(state, 0, [{ ...peak }])
+  expect(undo(same).marks).toEqual([])
+  expect(validUndo([], state.sweepUndo)).toBe(false)
+  expect(validUndo([peak], [{ kind: 'edit', index: 0, mark: { ...peak, db: NaN } }])).toBe(false)
+  expect(validUndo([], [{ kind: 'delete', index: 1, mark: peak }])).toBe(false)
+})

@@ -1,0 +1,39 @@
+.starting-sound, .preset-search {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px;
+  min-width: 0; overflow-wrap: anywhere;
+}
+.starting-sound button { white-space: normal }
+.preset-search input[type='search'] { width: 100%; font-size: 16px }
+.preset-results {
+  max-height: clamp(130px, 32dvh, 300px); overflow-y: auto; overscroll-behavior: contain;
+  border-block: 1px solid var(--line); padding-block: 4px;
+}
+.preset-results button {
+  width: 100%; justify-content: space-between; text-align: left;
+  padding-inline: 10px; font-weight: 500; color: var(--fg);
+}
+.preset-results button:focus-visible { outline-offset: -2px }
+.preset-results small { flex: none; color: var(--step, var(--mint)) }
+.preset-model { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px }
+.preset-model h3 { outline: none }
+.preset-model .ghost { padding-inline: 8px; margin-right: -8px }
+.preset-options { border-block: 1px solid var(--line); padding-block: 6px }
+.preset-options label {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px;
+  padding-block: 11px; line-height: 20px; font-weight: 600;
+  touch-action: manipulation; cursor: pointer;
+}
+.preset-options input[type='radio'] { margin-top: 2px; accent-color: var(--step, var(--mint)) }
+.preset-options label:has(:disabled) { color: var(--muted); cursor: default }
+.preset-options small { display: block; margin-top: 2px; font-weight: 400 }
+.preset-about { margin-block: -8px }
+.preset-about[open] { margin-bottom: 0 }
+.preset-about summary {
+  cursor: pointer; color: var(--muted); font-size: 14px; line-height: 20px; padding-block: 11px;
+}
+.preset-about p { font-size: 14px }
+.preset-about p + p { margin-top: 10px }
+@media (hover: hover) {
+  .preset-about summary:hover { color: var(--fg) }
+  .preset-options label:has(:enabled:not(:checked)):hover { color: var(--step, var(--mint)) }
+}

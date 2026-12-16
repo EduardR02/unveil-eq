@@ -1,0 +1,121 @@
+.ft {
+  container: editor / inline-size;
+  --eq-height: clamp(174px, 100svh - 590px, 340px);
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;
+}
+.ft p { font-size: 14px }
+.ft-detail {
+  display: grid; align-items: center; gap: 8px 20px;
+  grid-template-columns: 224px auto minmax(0, 1fr) auto;
+}
+.ft-detail select { height: 42px; font-weight: 640 }
+.ft-detail p { text-wrap: balance; padding-left: 20px; border-left: 1px solid var(--line) }
+.ft-detail button { min-width: 166px }
+.ft-bounds, .ft-bounds label { display: flex; align-items: center }
+.ft-bounds { gap: 16px; color: var(--muted); font-size: 14px }
+.ft-bounds label { gap: 6px }
+.ft-bounds input[type='number'] {
+  appearance: textfield; padding: 8px; height: 42px; width: calc(5ch + 20px);
+  font: 400 16px/1.3 var(--mono); text-align: center;
+}
+.ft-bounds input::-webkit-inner-spin-button, .ft-bounds input::-webkit-outer-spin-button { appearance: none; margin: 0 }
+.ft-bounds input[aria-invalid='true'] { border-color: var(--amber) }
+.ft-warning { color: var(--amber) }
+
+.ft-layers { display: flex; align-items: center; gap: 8px 20px }
+.ft-layers .seg { flex: none }
+.ft-layers small { color: var(--muted) }
+.ft[data-layer='preference'] { --trace: var(--balance) }
+.ft[data-layer='correction'] { --trace: var(--mint) }
+.ft-layers .seg, .ft .eq-graph, .ft-info { --step: var(--trace, var(--fine)) }
+.ft .eq-graph { padding-top: 44px }
+.ft-track { touch-action: none; -webkit-tap-highlight-color: transparent; outline: none }
+.ft-track .eq-saved, .ft-guide, .ft-window { color: var(--step) }
+.ft-track .eq-before { color: var(--muted); opacity: .8 }
+.ft-track .eq-before polyline { stroke-width: 1.5; stroke-dasharray: 4 4 }
+.ft-track .eq-saved polyline { stroke-width: 2.5 }
+.ft-guide, .ft-window { position: absolute; inset-block: 0; pointer-events: none }
+.ft-guide[data-inspecting] { border-left: 1px dashed var(--muted) }
+.ft-guide i {
+  position: absolute; transform: translate(-50%, -50%); width: 10px; height: 10px;
+  border: 2px solid; border-radius: 50%; background: var(--bg);
+}
+.ft-window {
+  container: selection / inline-size;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.ft[data-solo] .ft-window { background: color-mix(in srgb, currentColor 17%, transparent) }
+.ft-window::before {
+  content: ''; position: absolute; inset: -22px 0 0;
+  border: 1px solid; border-bottom: 0;
+}
+
+/* The curve itself draws a new range. The three 44px targets stay separate
+   even when the selection shrinks to a sixth of an octave. */
+.ft-window [data-grip] {
+  pointer-events: auto; position: absolute; z-index: 1;
+  width: 44px; height: 44px; transform: translate(-50%, -50%);
+  display: grid; place-items: center; cursor: ew-resize; top: 78%;
+}
+.ft-window [data-grip='lowHz'] { left: 0 }
+.ft-window [data-grip='highHz'] { left: 100% }
+.ft-window [data-grip='band'] { left: 50%; top: -22px; cursor: grab }
+.ft-window [data-grip]::before, .ft-window [data-grip]::after {
+  content: ''; grid-area: 1 / 1; pointer-events: none;
+}
+.ft-window [data-grip]::before { width: 16px; height: 30px; border-radius: 4px; background: currentColor }
+.ft-window [data-grip]::after { width: 2px; height: 14px; background: var(--bg) }
+.ft-window [data-grip='band']::before { width: 38px; height: 20px }
+.ft-window [data-grip='band']::after { width: 6px; height: 10px; background: none; border-inline: 2px solid var(--bg) }
+.ft-window [data-grip]:is(:focus-visible, :hover, :active) { color: var(--fg) }
+.ft-window [data-grip]:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; border-radius: 6px }
+.ft-track:has([data-grip='band']:active), .ft-window [data-grip='band']:active { cursor: grabbing }
+@container selection (width < 44px) {
+  .ft-window [data-grip='lowHz'] { top: 28% }
+}
+
+.ft-caption, .ft-readout { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+.ft-key-hint, .ft:has([data-grip]:focus-visible) .ft-drag-hint { display: none }
+.ft:has([data-grip]:focus-visible) .ft-key-hint { display: inline }
+.ft-info { flex: none; display: grid; gap: 4px }
+.ft-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 13px }
+.ft-legend span { display: inline-flex; align-items: center; gap: 6px }
+.ft-legend span::before { content: ''; width: 15px; border-top: 2px solid var(--step) }
+.ft-legend .ft-legend-before::before { border-top: 1px dashed var(--muted) }
+.ft-readout { font-size: 14px; color: var(--muted); white-space: nowrap; flex-wrap: wrap }
+.ft-readout strong, .ft-readout b { font: 400 14px/1.5 var(--mono); color: var(--fg) }
+.ft-readout > b, .ft[data-solo] .ft-readout { color: var(--step) }
+
+@media (min-width: 800px) and (max-height: 820px) {
+  .ft { gap: 6px }
+  .ft .eq-graph { padding-bottom: 26px }
+}
+@container editor (width < 1020px) {
+  .ft-detail { grid-template-columns: 224px 1fr auto }
+  .ft-detail p { grid-column: 1 / -1; grid-row: 2; padding-left: 0; border-left: 0 }
+}
+@container editor (width < 730px) {
+  .ft-layers { flex-direction: column; align-items: stretch }
+  .ft-layers small { min-height: 2lh }
+  .ft-caption { flex-direction: column; align-items: stretch; gap: 8px }
+  .ft-readout { justify-content: flex-start }
+  .ft-readout:not(:has(.ft-change)) strong { margin-left: auto }
+}
+@container editor (width < 796px) {
+  .ft-detail { grid-template-columns: 1fr auto; gap: 12px }
+  .ft-detail button { grid-column: 2; grid-row: 2 }
+  .ft-detail p { grid-column: 1 }
+}
+@container editor (width < 570px) {
+  .ft-detail { grid-template-columns: minmax(0, 1fr); gap: 12px }
+  .ft-detail button, .ft-detail p { grid-area: auto }
+  .ft-detail select { font-size: 16px; width: 100% }
+  .ft-bounds { grid-column: 1 / -1; justify-content: space-between; gap: 8px; font-size: 13px }
+  .ft-bounds label { gap: 4px }
+  .ft-readout { gap: 8px }
+  .ft-readout, .ft-readout strong, .ft-readout b { font-size: 13px }
+}
+@container editor (width < 380px) {
+  .ft-layers .seg button { padding-inline: 5px }
+  .ft-detail p { min-height: 2lh }
+}

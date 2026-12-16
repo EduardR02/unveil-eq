@@ -1,0 +1,258 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { add, N, type Curve, type Filter } from './grid'
+import { ResponsePlot } from './EQPlot'
+import { presetFor, scopes, type Compiled, type Scope } from './peq'
+import { db, number, saveFile, type Session, type Stage } from './session'
+import { useResearch } from './Research'
+import { Icon, UpperLimit, validUpperLimit } from './ui'
+import { CompareEQ, type LoadEQ } from './CompareEQ'
+import './export.css'
+
+type Props = {
+  session: Session
+  title: string; correction: Curve; preference: Curve; compiled: Compiled | null; failed: boolean
+  rate: number; tolerance: number; configure: (rate: number, tolerance: number) => void
+  go: (stage: Stage) => void; onImport: LoadEQ | null
+  scope: Scope; setScope: (scope: Scope) => void
+  upperHz?: number; setUpperHz: (upperHz?: number) => void
+}
+type Trace = { label: string; tone: 'fit' | 'target' | 'correction' | 'preference' | 'error'; curve: Curve }
+
+const rates = [44100, 48000, 88200, 96000, 192000]
+const tolerances = [
+  { value: 0.15, label: 'Precision' },
+  { value: 0.25, label: 'Balanced' },
+  { value: 0.5, label: 'Compact' },
+]
+
+function CompareFile({ onImport, flat = false }: { onImport: LoadEQ; flat?: boolean }) {
+  return <details>
+    <summary>Compare an EQ file with {flat ? 'the original track' : 'your tuning'}<Icon name="chevron" /></summary>
+    <CompareEQ onImport={onImport} />
+  </details>
+}
+
+const types = { PK: 'Peak', LSC: 'Low shelf', HSC: 'High shelf' }
+function FilterRows({ filters, label, offset }: { filters: Filter[]; label: string; offset: number }) {
+  if (!filters.length) return null
+  return <tbody>
+    <tr><th colSpan={5} scope="rowgroup"><span className={`eq-${label.toLowerCase()}`}>{label}</span></th></tr>
+    {filters.map((filter, i) => <tr key={i}>
+      <td>{offset + i + 1}</td>
+      <td><span>{types[filter.type]}</span><abbr title={types[filter.type]}>{filter.type}</abbr></td>
+      <td>{filter.freq}</td><td>{filter.gain > 0 ? '+' : ''}{filter.gain}</td><td>{filter.q}</td>
+    </tr>)}
+  </tbody>
+}
+
+function LimitForm({ upperHz, setUpperHz }: Pick<Props, 'upperHz' | 'setUpperHz'>) {
+  const [draft, setDraft] = useState(upperHz)
+  const canApply = draft !== upperHz && validUpperLimit(draft)
+  return <form onSubmit={event => {
+    event.preventDefault()
+    if (canApply) setUpperHz(draft)
+  }}>
+    <UpperLimit value={draft} change={setDraft}>
+      <button type="submit" disabled={!canApply}>Apply limit</button>
+    </UpperLimit>
+  </form>
+}
+
+export function Export({ session, title, correction, preference, compiled, failed, rate, tolerance, configure, go, onImport, scope, setScope, upperHz, setUpperHz }: Props) {
+  const [showLayers, setShowLayers] = useState(false)
+  const guide = useRef<HTMLDetailsElement>(null)
+  const filters = useRef<HTMLDetailsElement>(null)
+  const [errorView, setErrorView] = useState(false)
+  const [raw, setRaw] = useState(false)
+  const [clipboard, setClipboard] = useState<{ text: string; copied: boolean } | null>(null)
+  const output = useRef<HTMLTextAreaElement>(null)
+  const hasCorrection = correction.some(Boolean), hasPreference = preference.some(Boolean)
+  const flat = !hasCorrection && !hasPreference
+  const research = useResearch(session, correction, preference, scope === 'both' && !flat)
+  const canShowLayers = scope === 'both' && hasCorrection && hasPreference
+  const quality = tolerances.find(t => t.value === tolerance)?.label
+  const target = useMemo(() => {
+    if (scope === 'correction') return correction
+    if (scope === 'preference') return preference
+    return !hasPreference ? correction : !hasCorrection ? preference : add(correction, preference)
+  }, [scope, correction, preference, hasCorrection, hasPreference])
+
+  const preset = useMemo(() => compiled && presetFor(compiled, scope), [compiled, scope])
+  const errors = useMemo(() => {
+    if (!errorView || !preset) return null
+    let sum = 0, peak = 0
+    const curve = preset.gain.map((gain, i) => {
+      const delta = gain - target[i]
+      sum += delta * delta
+      peak = Math.max(peak, Math.abs(delta))
+      return delta
+    })
+    return { curve, peak, rms: Math.sqrt(sum / N) }
+  }, [errorView, preset, target])
+  const traces = useMemo(() => {
+    const label = scope === 'both' ? 'Tuning' : scope === 'correction' ? 'Correction' : 'Preference'
+    if (errors) return [{ label: `File − ${label.toLowerCase()}`, tone: 'error', curve: errors.curve }] satisfies Trace[]
+    const lines: Trace[] = []
+    if (preset) lines.push({ label: 'File', tone: 'fit', curve: preset.gain })
+    lines.push({ label, tone: 'target', curve: target })
+    if (canShowLayers && showLayers) {
+      lines.push({ label: 'Correction', tone: 'correction', curve: correction },
+        { label: 'Preference', tone: 'preference', curve: preference })
+    }
+    return lines
+  }, [errors, canShowLayers, showLayers, correction, preference, preset, scope, target])
+
+  const count = preset ? preset.correction.length + preset.preference.length : 0
+  const text = preset?.text ?? ''
+  const copied = clipboard?.text === text && clipboard.copied
+  useEffect(() => {
+    if (!clipboard) return
+    if (clipboard.copied) {
+      const timer = setTimeout(() => setClipboard(null), 2000)
+      return () => clearTimeout(timer)
+    }
+    if (clipboard.text === text && filters.current) {
+      filters.current.open = true
+      output.current?.focus()
+      output.current?.select()
+    }
+  }, [clipboard, text])
+  function exported() {
+    if (guide.current) guide.current.open = true
+    research?.onExport()
+  }
+  function download() {
+    const safeTitle = title.replace(/[^\p{L}\p{N} -]/gu, '_').trim() || 'Unveil EQ'
+    saveFile(`${safeTitle}-${scope === 'both' ? 'full' : scope}-${rate}.txt`, text)
+    exported()
+  }
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch {
+      setRaw(true)
+      setClipboard({ text, copied: false })
+      return
+    }
+    setClipboard({ text, copied: true })
+    exported()
+  }
+
+  return <div className="ex">
+    <div className="stage-head ex-head">
+      <div>
+        <h1>{flat ? 'No changes to export' : 'Export EQ'}</h1>
+        <p>{!flat ? 'Equalizer APO format · works with Peace, EasyEffects, Poweramp EQ and more' : upperHz !== undefined
+          ? 'Try turning off the upper EQ limit or adjust your tuning.'
+          : 'Use Sweep to even out loud notes or Balance to adjust the music by ear.'}</p>
+      </div>
+      <div className="ex-actions">
+        {flat ? <>
+          <button className="primary" data-step="Sweep" onClick={() => go('Sweep')}><Icon name="wave" />Start Sweep</button>
+          <button data-step="Balance" onClick={() => go('Balance')}><Icon name="music" />Try Balance</button>
+        </> : <>
+          <button className="ghost" aria-label="Back to Compare" onClick={() => go('Compare')}><Icon name="back" /><span>Compare</span></button>
+          <button disabled={!text} onClick={copy} aria-live="polite"><Icon name={copied ? 'check' : 'copy'} />{copied ? 'Copied' : 'Copy text'}</button>
+          <button className="primary" disabled={!text} onClick={download}><Icon name="download" />Download .txt</button>
+        </>}
+      </div>
+      {research && <div className="ex-sharing">{research.control}</div>}
+      {!flat && <aside className="ex-support" aria-label="Support Unveil EQ">
+        <p><strong>We spend hundreds, sometimes thousands, chasing better sound.</strong>
+          If you’re enjoying your headphones more now, I’d appreciate your support.</p>
+        <a className="button" href="https://ko-fi.com/eduardsstudio" target="_blank" rel="noopener noreferrer">
+          Support on Ko-fi <Icon name="next" size={16} />
+        </a>
+      </aside>}
+    </div>
+    {!flat && !text && !failed && <div className="ex-status row wrap" role="status">
+      {!compiled ? 'Preparing EQ…' : <>
+        <p>The changes are too small for these settings.</p>
+        {scope !== 'both' ? <button onClick={() => setScope('both')}>Use full preset</button>
+          : tolerance > 0.15 ? <button onClick={() => configure(rate, 0.15)}>Try Precision</button>
+          : <button data-step="Balance" onClick={() => go('Balance')}>Tune with Balance</button>}
+      </>}
+    </div>}
+
+    <section className="ex-response" aria-label="Frequency response">
+      <div className="ex-toolbar row wrap">
+        <div className="ex-key row wrap">
+          <div className="ex-legend">{traces.map(t => <span className={`eq-${t.tone}`} key={t.tone}>{t.label}</span>)}</div>
+          {errors && <dl className="ex-metrics">
+            <div><dt>RMS</dt><dd>{errors.rms.toFixed(2)} dB</dd></div>
+            <div><dt>Peak</dt><dd>{errors.peak.toFixed(2)} dB</dd></div>
+          </dl>}
+        </div>
+        {(preset || canShowLayers) && <div className="ex-tools row wrap">
+          {!errors && canShowLayers && <label className="ex-layers">
+            <input type="checkbox" checked={showLayers} onChange={e => setShowLayers(e.target.checked)} />Show layers
+          </label>}
+          {preset && <div className="seg" role="group" aria-label="Response display">
+            <button aria-pressed={!errorView} onClick={() => setErrorView(false)}>Response</button>
+            <button aria-pressed={errorView} onClick={() => setErrorView(true)}>Difference</button>
+          </div>}
+        </div>}
+      </div>
+      <ResponsePlot traces={traces} precise={!!errors} className="ex-plot" />
+    </section>
+
+    <details className="ex-options">
+      <summary>
+        <span className="ex-options-title"><Icon name="settings" size={17} />{flat ? 'EQ settings' : 'EQ & file settings'}</span>
+        <small className="ex-settings-summary">
+          {!flat && <span>{scopes[scope]} · {rate / 1000} kHz · {quality}</span>}
+          <span>Upper limit: {upperHz === undefined ? 'Off' : `${number(upperHz)} Hz`}</span>
+        </small>
+        <Icon name="chevron" />
+      </summary>
+      {!flat && <div className="ex-settings">
+        <label>Layers<select value={scope} onChange={e => setScope(e.target.value as Scope)}>
+          <option value="both">{scopes.both}</option>
+          <option value="correction" disabled={!hasCorrection}>{scopes.correction}</option>
+          <option value="preference" disabled={!hasPreference}>{scopes.preference}</option>
+        </select><small>Correction includes your starting EQ and Sweep. Preference includes Balance and Fine tune.</small></label>
+        <label>Sample rate<select value={rate} onChange={e => configure(+e.target.value, tolerance)}>
+          {rates.map(r => <option value={r} key={r}>{r / 1000} kHz</option>)}
+        </select><small>Match the sample rate in Windows Sound settings.</small></label>
+        <label>Fit tolerance<select value={tolerance} onChange={e => configure(rate, +e.target.value)}>
+          {tolerances.map(t => <option key={t.value} value={t.value}>{t.label} · {t.value.toFixed(2)} dB</option>)}
+        </select><small>Precision follows your tuning more closely. Compact can use fewer filters.</small></label>
+      </div>}
+      <LimitForm key={upperHz} upperHz={upperHz} setUpperHz={setUpperHz} />
+    </details>
+
+    {!flat && <details ref={guide} className="ex-guide-steps">
+      <summary>Apply the EQ on Windows<Icon name="chevron" /></summary>
+      <p className="ex-peace">Using Peace GUI? Click <strong>Import</strong> and open the downloaded <code>.txt</code> file.</p>
+      <ol>
+        <li>Install <a href="https://sourceforge.net/projects/equalizerapo/" target="_blank" rel="noreferrer">Equalizer APO</a>. Select your headphones during setup and restart if prompted.</li>
+        <li>Use <strong>Copy text</strong> above or copy the contents of the downloaded file.</li>
+        <li>Back up <code>C:\Program Files\EqualizerAPO\config\config.txt</code>. Open the original in Notepad, replace its contents with the copied text and save.</li>
+      </ol>
+      <p>The file includes a preamp. Turn off other EQs and apply this file only once. Restore your backup to undo.</p>
+    </details>}
+    {preset && <details ref={filters}>
+      <summary>Filter details<small>{count} {count === 1 ? 'filter' : 'filters'} · Preamp {db(preset.headroom)}</small><Icon name="chevron" /></summary>
+      <div className="ex-output stack">
+        <div className="row wrap">
+          <div className="seg" role="group" aria-label="Filter format">
+            <button aria-pressed={!raw} onClick={() => setRaw(false)}>Table</button>
+            <button aria-pressed={raw} onClick={() => setRaw(true)}>APO text</button>
+          </div>
+          <p>{scope !== 'both' ? 'Use the full preset for both layers instead of combining files.' : 'The preamp leaves room for boosts.'}</p>
+        </div>
+        {raw ? <>
+          {clipboard?.text === text && !copied && <p role="alert">Clipboard unavailable. Copy the selected text manually.</p>}
+          <textarea aria-label="Equalizer APO configuration" ref={output} readOnly wrap="off" value={text} onFocus={e => e.currentTarget.select()} />
+        </> : <div className="ex-table">
+          <table aria-label="Parametric EQ filters">
+            <thead><tr><th>#</th><th>Type</th><th>Freq (Hz)</th><th>Gain (dB)</th><th>Q</th></tr></thead>
+            <FilterRows filters={preset.correction} label="Correction" offset={0} />
+            <FilterRows filters={preset.preference} label="Preference" offset={preset.correction.length} />
+          </table>
+        </div>}
+      </div>
+    </details>}
+    {onImport && <CompareFile onImport={onImport} flat={flat} />}
+  </div>
+}

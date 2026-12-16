@@ -1,0 +1,93 @@
+import { models } from './baseline'
+import { at, flat, index, N, type Curve } from './grid'
+import { autoEqRepository, catalogFingerprint } from './measurementCatalog'
+import { alphabet, codes, fingerprint, fixtures, revision } from './measurementIndex'
+
+export type Measurement = { source: string; url: string; curve: Curve }
+let catalog: Promise<string[]> | undefined
+
+async function fixtureFor(name: string) {
+  if (!name) return null
+  catalog ??= models().then(names => {
+    if (names.length !== codes.length || catalogFingerprint(names) !== fingerprint)
+      throw new Error('AutoEq measurement index and catalog differ.')
+    return names
+  })
+  const row = (await catalog).indexOf(name)
+  if (row < 0 || codes[row] === '.') return null
+  return fixtures[alphabet.indexOf(codes[row])]
+}
+
+// Local lookup only: the exact source/fixture key from results/README.md.
+export async function measurementSource(name: string): Promise<string | null> {
+  const fixture = await fixtureFor(name)
+  return fixture ? fixture[1] : null
+}
+
+const cell = (value: string) => value.trim().replace(/^"(.*)"$/, '$1').trim()
+const invalid = 'Invalid AutoEq measurement CSV.'
+
+// Both AutoEq measurements and results have frequency/raw columns. Never use
+// the results' correction, error, target or equalized response as a measurement.
+export function parseMeasurement(text: string): Curve {
+  const lines = text.trim().split(/\r?\n/)
+  const header = lines[0].split(',').map(value => cell(value).toLowerCase())
+  const frequency = header.indexOf('frequency'), raw = header.indexOf('raw')
+  if (frequency < 0 || raw < 0 || header.lastIndexOf('frequency') !== frequency || header.lastIndexOf('raw') !== raw)
+    throw new Error(invalid)
+
+  const curve = flat()
+  let previous: number | undefined, lastDb = 0, i = 0, count = 0
+  for (let row = 1; row < lines.length; row++) {
+    if (!lines[row].trim()) continue
+    const values = lines[row].split(',')
+    if (values.length !== header.length) throw new Error(invalid)
+    const bin = index(Number(cell(values[frequency]))), gain = cell(values[raw]), db = Number(gain)
+    if (!Number.isFinite(bin) || !gain || !Number.isFinite(db) || (previous !== undefined && bin <= previous))
+      throw new Error(invalid)
+
+    while (i < N && i <= bin) {
+      curve[i] = previous === undefined ? db : lastDb + (db - lastDb) * (i - previous) / (bin - previous)
+      i++
+    }
+    previous = bin
+    lastDb = db
+    count++
+  }
+  if (count < 2) throw new Error(invalid)
+  curve.fill(lastDb, i)
+  const reference = at(curve, 1000)
+  for (let i = 0; i < N; i++) {
+    curve[i] -= reference
+    if (!Number.isFinite(curve[i])) throw new Error(invalid)
+  }
+  return curve
+}
+
+// Only successful, completed requests are shared between the graph and Diamond.
+// Callers can cancel their own fetch without poisoning another session or retry.
+const loaded = new Map<string, Measurement>()
+export async function loadMeasurement(name: string, signal?: AbortSignal): Promise<Measurement> {
+  signal?.throwIfAborted()
+  const cached = loaded.get(name)
+  if (cached) return cached
+  const fixture = await fixtureFor(name)
+  if (!fixture) throw new Error('No published AutoEq measurement for this model.')
+  signal?.throwIfAborted()
+  const [directory, key] = fixture
+  const path = directory.split('/').map(encodeURIComponent).join('/')
+  const file = encodeURIComponent(name)
+  const suffix = directory.startsWith('results/') ? `${file}/${file}.csv` : `${file}.csv`
+  const url = `https://raw.githubusercontent.com/${autoEqRepository}/${revision}/${path}/${suffix}`
+  const timeout = AbortSignal.timeout(15000)
+  const response = await fetch(url, {
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
+  })
+  if (!response.ok) throw new Error(`AutoEq measurement: HTTP ${response.status}`)
+  const text = await response.text()
+  signal?.throwIfAborted()
+  const data = { source: key.replace('/', ' · '), url, curve: parseMeasurement(text) }
+  loaded.set(name, data)
+  return data
+}

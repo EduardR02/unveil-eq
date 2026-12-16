@@ -1,0 +1,5 @@
+.eq-invite { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-width: 0; overflow-wrap: anywhere }
+.eq-invite summary { width: fit-content; padding-block: 10px; cursor: pointer; color: var(--muted); font-size: 14px; font-weight: 600 }
+.eq-invite summary:hover { color: var(--fg) }
+.eq-invite details[open], .eq-invite > [role] { flex-basis: 100% }
+.eq-invite details small { display: block; max-width: 65ch }

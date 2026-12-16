@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.cloud/
+.wrangler/
+.dev.vars*
+.env*
+wrangler.jsonc
+.samples/
+*.ogg
+*.flac
+*.mp3
+*.wav
+*.m4a
+*.opus
+*.sqlite*
+*.pem
+*.key

@@ -1,0 +1,577 @@
+import { clamp } from './grid'
+import type { Curve } from './grid'
+import { MusicFilter, musicTrimDb, outputGain, renderSweep, soloSections, spliceLoop, type Spectrum } from './playback-dsp'
+import { passagePower, type PassageIndex } from './passage'
+import { matchLoop, playbackTrim, type Match } from './loudness'
+import { LIVE_SILENCE_RMS, LiveSpectrum, type LiveState } from './liveMatch'
+import { LiveRecorder } from './liveRing'
+
+const FADE = 0.009
+const EQ_FADE = 0.022
+export const initialVolume = 40
+
+type Voice = { source: AudioBufferSourceNode; gate: GainNode; started: number; fadeEnd: number; duration: number }
+type Sweep = Voice & { kind: 'sweep'; from: number; ratio: number }
+type Solo = { lowHz: number; highHz: number }
+type Frames = { first: number; last: number }
+type Window = Frames & { eq: MusicFilter }
+type Excerpt = Window & { loop: AudioBuffer; power: Match['power'] }
+type Setting = { curve: Curve; right?: Curve }
+type Branch = Setting & { filter: ConvolverNode; mix: GainNode; trim: GainNode; bakedDb: number; trimDb: number }
+type Signal = {
+  input: GainNode; eq: MusicFilter; bank: EQBank; monitor: Monitor
+  changing: boolean; pending?: Setting & { alternate?: Setting }
+}
+type Playhead = { from: number; duration: number; offset: number; started: number }
+type Music = Voice & Playhead & { kind: 'music'; signal: Signal }
+type Live = {
+  kind: 'live'
+  stream: MediaStream
+  source: MediaStreamAudioSourceNode
+  gate: GainNode
+  splitter: ChannelSplitterNode
+  left: AnalyserNode
+  right: AnalyserNode
+  meter: LiveSpectrum
+  signal: Signal
+  comparison: object
+  onState?: (state: LiveState) => void
+  timer: number
+}
+
+export function sweepEndpoint(hz: number, rate: number) {
+  if (hz >= rate / 2) {
+    throw new RangeError(`This output runs at ${rate / 1000} kHz. Set the sweep end below ${rate / 2000} kHz or switch to a 44.1 kHz or higher output.`)
+  }
+  return Math.max(20, hz)
+}
+
+// A fractional start makes Chromium interpolate every sample, even at unity
+// playback rate. At 44.1 kHz a plain 4 ms delay loses 12 dB at 20 kHz.
+export function playbackStart({ currentTime, sampleRate }: Pick<BaseAudioContext, 'currentTime' | 'sampleRate'>) {
+  return (Math.round(currentTime * sampleRate) + Math.ceil(0.004 * sampleRate)) / sampleRate
+}
+
+// Keep seeks and the handoff clock on the PCM lattice too. Wrap in whole
+// frames so rounding a floating-point remainder can't lose a loop boundary.
+export function musicOffset({ first, last }: Frames, rate: number, when: number, seek: number | Playhead | null) {
+  if (seek === null) return 0
+  if (typeof seek === 'number') return Math.max(0, Math.round(seek * rate) - first) % (last - first) / rate
+  const head = Math.round((seek.offset + when - seek.started) * rate) % Math.round(seek.duration * rate)
+  const frame = Math.round(seek.from * rate) + head
+  return frame >= first && frame < last ? (frame - first) / rate : 0
+}
+
+export type Recording = Pick<AudioBuffer, 'sampleRate' | 'length' | 'numberOfChannels' | 'getChannelData'> & {
+  power: Spectrum; passages: PassageIndex
+}
+
+// Only the splice changes; the full-song spectra and FFT scratch survive.
+export function musicWindow(buffer: Pick<Recording, 'sampleRate' | 'length' | 'power'>, start: number, end: number, previous?: Window): Window {
+  const first = clamp(Math.round(start * buffer.sampleRate), 0, buffer.length - 1)
+  const last = clamp(Math.round(end * buffer.sampleRate), first + 1, buffer.length)
+  if (previous?.first === first && previous.last === last) return previous
+  const eq = previous?.eq ?? new MusicFilter(buffer.power)
+  return { first, last, eq }
+}
+
+// Feed both Compare filters from the first source frame. A newly connected
+// convolver lacks the preceding bass cycles, even with a short warm-up.
+class EQBank {
+  readonly mix: GainNode
+  active: Branch
+  private alternate?: Branch
+  private fadeEnd = 0
+
+  constructor(private readonly input: GainNode, output: GainNode, private readonly eq: MusicFilter,
+    public match: Match, gain: number, curve: Curve, right?: Curve, alternate?: Setting) {
+    if (alternate) {
+      this.mix = input.context.createGain()
+      this.active = this.branch(this.mix, 1, curve, right)
+      this.alternate = this.branch(this.mix, 0, alternate.curve, alternate.right)
+      this.mix.gain.value = gain
+      this.mix.connect(output)
+    } else {
+      this.active = this.branch(output, gain, curve, right)
+      this.mix = this.active.mix
+    }
+  }
+
+  private branch(output: GainNode, gain: number, curve: Curve, right?: Curve): Branch {
+    const { input, eq, match } = this, ctx = input.context
+    const filter = ctx.createConvolver(), mix = ctx.createGain()
+    // A mono impulse filters each input independently. Two impulses map to
+    // L and R, with Web Audio feeding a mono source to both.
+    const stereo = right && right !== curve
+    const impulse = ctx.createBuffer(stereo ? 2 : 1, eq.size, ctx.sampleRate)
+    const bakedDb = eq.impulse(curve, impulse.getChannelData(0),
+      stereo ? { curve: right, out: impulse.getChannelData(1) } : undefined, match.power)
+    filter.normalize = false
+    filter.buffer = impulse
+    const trim = ctx.createGain(), trimDb = playbackTrim(match, bakedDb)
+    trim.gain.value = 10 ** ((trimDb - bakedDb) / 20)
+    mix.gain.value = gain
+    input.connect(filter).connect(trim).connect(mix).connect(output)
+    return { filter, mix, trim, bakedDb, trimDb, curve, right }
+  }
+
+  // A new loop changes only relative gain. Keep the live convolvers (and
+  // their bass history) intact, independently of any A/B crossfade.
+  rematch(match: Match) {
+    if (match === this.match) return
+    this.match = match
+    this.level(this.active)
+    if (this.alternate) this.level(this.alternate)
+  }
+
+  private level(branch: Branch) {
+    const db = playbackTrim(this.match, musicTrimDb(this.match.power, branch.curve, branch.right))
+    if (Math.abs(db - branch.trimDb) < 1e-8) return
+    branch.trimDb = db
+    const now = this.input.context.currentTime
+    const gain = 10 ** ((db - branch.bakedDb) / 20)
+    if (branch !== this.active && now >= this.fadeEnd) {
+      branch.trim.gain.cancelScheduledValues(now).setValueAtTime(gain, now)
+    } else {
+      branch.trim.gain.setTargetAtTime(gain, now, 0.012)
+    }
+  }
+
+  select(curve: Curve, right?: Curve, alternate?: Setting) {
+    const { active, alternate: other } = this
+    const same = active.curve === curve && active.right === right
+    if (!other || !alternate) return same && !other && !alternate
+    if (same && other.curve === alternate.curve && other.right === alternate.right) return true
+    const now = this.input.context.currentTime
+    if (same && now >= this.fadeEnd) {
+      // Only the silent profile changed. Preserve the playing filter's history.
+      this.alternate = this.branch(this.mix, 0, alternate.curve, alternate.right)
+      this.disconnect(other)
+      return true
+    }
+    if (other.curve !== curve || other.right !== right ||
+        active.curve !== alternate.curve || active.right !== alternate.right) return false
+
+    // The target rises at a fixed rate, so the remaining time gives the
+    // other side's current gain, including a reversal partway through a fade.
+    const incoming = clamp((this.fadeEnd - now) / EQ_FADE, 0, 1)
+    this.fadeEnd = now + (1 - incoming) * EQ_FADE
+    active.mix.gain.cancelScheduledValues(now).setValueAtTime(1 - incoming, now).linearRampToValueAtTime(0, this.fadeEnd)
+    other.mix.gain.cancelScheduledValues(now).setValueAtTime(incoming, now).linearRampToValueAtTime(1, this.fadeEnd)
+    this.active = other
+    this.alternate = active
+    return true
+  }
+
+  private disconnect(branch: Branch) {
+    this.input.disconnect(branch.filter)
+    branch.filter.disconnect()
+    branch.trim.disconnect()
+    branch.mix.disconnect()
+  }
+
+  close() {
+    this.disconnect(this.active)
+    if (this.alternate) {
+      this.disconnect(this.alternate)
+      this.mix.disconnect()
+    }
+  }
+}
+
+// Solo lives after the two crossfading EQ branches. Sliding an edge glides
+// the existing poles in cents instead of swapping in a cold resonant filter.
+class Monitor {
+  readonly input: GainNode
+  private readonly dry: GainNode
+  private readonly output: GainNode
+  private wet?: { filters: BiquadFilterNode[]; mix: GainNode }
+  private release?: number
+
+  constructor(private readonly ctx: AudioContext, master: GainNode, range: Solo | null) {
+    this.input = ctx.createGain()
+    this.dry = ctx.createGain()
+    this.output = ctx.createGain()
+    this.input.connect(this.dry).connect(this.output).connect(master)
+    if (range) this.set(range, true)
+  }
+
+  set(range: Solo | null, initial = false) {
+    const { ctx } = this
+    const now = ctx.currentTime
+    if (range) {
+      if (this.wet) {
+        for (let i = 0; i < this.wet.filters.length; i++) {
+          const filter = this.wet.filters[i], hz = range[soloSections[i].edge]
+          filter.detune.setTargetAtTime(1200 * Math.log2(hz / filter.frequency.value), now, 0.025)
+        }
+        if (this.release === undefined) return
+        window.clearTimeout(this.release)
+        this.release = undefined
+      } else {
+        let tail: AudioNode = this.input
+        const filters = soloSections.map(({ type, edge, qDb }) => {
+          const filter = ctx.createBiquadFilter()
+          filter.type = type
+          filter.Q.value = qDb
+          filter.frequency.value = range[edge]
+          tail = tail.connect(filter)
+          return filter
+        })
+        const mix = ctx.createGain()
+        mix.gain.value = 0
+        tail.connect(mix).connect(this.output)
+        this.wet = { filters, mix }
+      }
+    } else if (this.wet) {
+      // Retain the warm chain if the listener toggles back during the fade.
+      const wet = this.wet
+      const retire = () => {
+        const remaining = now + 0.07 - ctx.currentTime
+        if (remaining > 0) { this.release = window.setTimeout(retire, Math.ceil(remaining * 1000)); return }
+        this.input.disconnect(wet.filters[0])
+        wet.mix.disconnect()
+        this.wet = undefined
+        this.release = undefined
+      }
+      this.release = window.setTimeout(retire, 70)
+    }
+    if (!this.wet) return
+    if (initial) {
+      this.dry.gain.value = 0
+      this.wet.mix.gain.value = 1
+    } else {
+      this.dry.gain.setTargetAtTime(range ? 0 : 1, now, 0.006)
+      this.wet.mix.gain.setTargetAtTime(range ? 1 : 0, now, 0.006)
+    }
+  }
+
+  close(source: AudioBufferSourceNode | null, when: number, onDone?: () => void) {
+    window.clearTimeout(this.release)
+    // Mute both the EQ and solo tails on stop, seek or restart.
+    this.output.gain.setValueAtTime(1, when).linearRampToValueAtTime(0, when + FADE)
+    if (source) {
+      source.addEventListener('ended', () => this.output.disconnect())
+    } else {
+      const delay = Math.max(0, Math.ceil((when + FADE - this.ctx.currentTime) * 1000)) + 15
+      window.setTimeout(() => {
+        this.output.disconnect()
+        onDone?.()
+      }, delay)
+    }
+  }
+}
+
+// A linear path up to -2 dBFS, soft ceiling for unusually large transients.
+// The master feeds this at 1/4 scale so overs don't hit the shaper's input rail.
+function ceiling(ctx: AudioContext) {
+  const node = ctx.createWaveShaper()
+  const transfer = new Float32Array(4097)
+  for (let i = 0; i < transfer.length; i++) {
+    const x = i / 512 - 4
+    transfer[i] = Math.abs(x) <= 0.8 ? x : Math.sign(x) * (0.8 + 0.2 * Math.tanh((Math.abs(x) - 0.8) * 5))
+  }
+  node.curve = transfer
+  return node
+}
+
+export class Player {
+  private audio?: AudioContext
+  private master!: GainNode
+  private volume = outputGain(initialVolume / 100)
+  private current?: Sweep | Music | Live
+  private pausedAt = 0
+  private clock = 0
+  private excerpts = new WeakMap<Recording, Excerpt>()
+  private solo: Solo | null = null
+  private liveTap?: { stream: MediaStream; source: MediaStreamAudioSourceNode; recorder: LiveRecorder }
+
+  setSolo(range: Solo | null): void {
+    if (range?.lowHz === this.solo?.lowHz && range?.highHz === this.solo?.highHz) return
+    this.solo = range
+    if (this.current?.kind === 'music' || this.current?.kind === 'live') this.current.signal.monitor.set(range)
+  }
+
+  private get context(): AudioContext {
+    if (!this.audio) {
+      const ctx = this.audio = new AudioContext({ latencyHint: 'interactive' })
+      this.master = ctx.createGain()
+      this.master.gain.value = this.volume / 4
+      this.master.connect(ceiling(ctx)).connect(ctx.destination)
+    }
+    return this.audio
+  }
+
+  // Decode directly to the output rate. A mismatched AudioBuffer would be
+  // linearly resampled again by the source during every pass of the loop.
+  decodeAudioData(data: ArrayBuffer) {
+    return this.context.decodeAudioData(data)
+  }
+
+  attachLiveBuffer(stream: MediaStream, onSeconds: (seconds: number) => void): LiveRecorder {
+    this.detachLiveBuffer()
+    const ctx = this.context
+    const source = ctx.createMediaStreamSource(stream)
+    const recorder = new LiveRecorder(ctx, source, onSeconds)
+    this.liveTap = { stream, source, recorder }
+    return recorder
+  }
+
+  detachLiveBuffer(): void {
+    if (!this.liveTap) return
+    this.liveTap.recorder.detach()
+    this.liveTap.source.disconnect()
+    this.liveTap = undefined
+  }
+
+  async unlock(): Promise<void> {
+    const ctx = this.context
+    if (ctx.state !== 'running') await ctx.resume()
+  }
+
+  setVolume(value: number): void {
+    this.volume = outputGain(value)
+    if (this.audio) this.master.gain.setTargetAtTime(this.volume / 4, this.audio.currentTime, 0.006)
+  }
+
+  // Use the device's output clock, not the render head, which may be many
+  // frames ahead on wireless devices. Extrapolate between render quanta.
+  private elapsed(voice: Voice) {
+    const ctx = this.context
+    const stamp = ctx.getOutputTimestamp?.()
+    const audible = stamp?.performanceTime && stamp.contextTime !== undefined && ctx.state === 'running'
+      ? stamp.contextTime + (performance.now() - stamp.performanceTime) / 1000
+      : ctx.currentTime - (ctx.baseLatency || 0) - (ctx.outputLatency || 0)
+    this.clock = clamp(audible, this.clock, ctx.currentTime)
+    return Math.max(0, this.clock - voice.started)
+  }
+
+  get frequency(): number {
+    const voice = this.current
+    if (voice?.kind !== 'sweep') return 0
+    const time = this.elapsed(voice)
+    if (!voice.source.loop && time >= voice.duration) {
+      this.current = undefined
+      return 0
+    }
+    return voice.from * voice.ratio ** ((time % voice.duration) / voice.duration)
+  }
+
+  get playingLive(): boolean { return this.current?.kind === 'live' }
+
+  get playingMusic(): boolean { return this.current?.kind === 'music' || this.current?.kind === 'live' }
+
+  get position(): number {
+    const voice = this.current
+    if (voice?.kind !== 'music') return this.pausedAt
+    return voice.from + (voice.offset + this.elapsed(voice)) % voice.duration
+  }
+
+  stop(): void {
+    const voice = this.current
+    if (!voice) return
+    if (voice.kind === 'music') this.pausedAt = this.position
+    this.current = undefined
+    this.fadeOut(voice, this.context.currentTime)
+  }
+
+  private fadeOut(voice: Sweep | Music | Live, when: number, keep?: Signal, end = when + FADE) {
+    if (voice.kind === 'live') {
+      window.clearInterval(voice.timer)
+      voice.signal.monitor.close(null, when, () => {
+        try { voice.source.disconnect(voice.splitter) } catch { /* already disconnected */ }
+        try { voice.source.disconnect(voice.gate) } catch { /* already disconnected */ }
+        voice.splitter.disconnect()
+        voice.left.disconnect()
+        voice.right.disconnect()
+        voice.gate.disconnect()
+        voice.signal.bank.close()
+      })
+      return
+    }
+    if (voice.kind === 'music' && voice.signal !== keep) {
+      // Close after the filters. Cancel an unstarted voice rather than
+      // letting it briefly start during the monitor's final fade.
+      if (when <= voice.started) voice.gate.disconnect()
+      voice.signal.monitor.close(voice.source, when)
+    } else {
+      const gain = voice.gate.gain
+      gain.cancelScheduledValues(when)
+      if (when > voice.started && when <= voice.fadeEnd) {
+        gain.linearRampToValueAtTime((when - voice.started) / (voice.fadeEnd - voice.started), when)
+      } else gain.setValueAtTime(when <= voice.started ? 0 : 1, when)
+      gain.linearRampToValueAtTime(0, end)
+    }
+    voice.source.stop(end)
+  }
+
+  private start(source: AudioBufferSourceNode, gate: GainNode, offset: number, started = playbackStart(this.context),
+    output = this.master, fadeEnd = started + FADE): Voice {
+    gate.connect(output)
+    source.onended = () => { source.disconnect(); gate.disconnect() }
+    gate.gain.setValueAtTime(0, started)
+    gate.gain.linearRampToValueAtTime(1, fadeEnd)
+    source.start(started, offset)
+    return { source, gate, started, fadeEnd, duration: source.buffer!.duration }
+  }
+
+  sweep(fromHz: number, toHz: number, seconds: number, curve: Curve, repeat: boolean, ceilingPeak?: number): void {
+    this.stop()
+    const ctx = this.context, rate = ctx.sampleRate
+    const from = sweepEndpoint(fromHz, rate), to = sweepEndpoint(toHz, rate)
+    const buffer = ctx.createBuffer(1, Math.max(1, Math.round(seconds * rate)), rate)
+    renderSweep(buffer.getChannelData(0), rate, from, to, curve, ceilingPeak)
+    const source = ctx.createBufferSource(), gate = ctx.createGain()
+    source.buffer = buffer
+    source.loop = repeat
+    source.connect(gate)
+    this.current = { ...this.start(source, gate, 0), kind: 'sweep', from, ratio: to / from }
+  }
+
+  private excerpt(buffer: Recording, start: number, end: number): Excerpt {
+    const cached = this.excerpts.get(buffer)
+    const window = musicWindow(buffer, start, end, cached)
+    if (cached === window) return cached
+    const loop = this.context.createBuffer(buffer.numberOfChannels, window.last - window.first, buffer.sampleRate)
+    for (let i = 0; i < buffer.numberOfChannels; i++) {
+      spliceLoop(buffer.getChannelData(i), window.first, loop.getChannelData(i), buffer.sampleRate)
+    }
+    const power = window.first === 0 && window.last === buffer.length ? buffer.power
+      : passagePower(buffer.passages, window.first / buffer.sampleRate, window.last / buffer.sampleRate)
+    const excerpt = { ...window, loop, power }
+    this.excerpts.set(buffer, excerpt)
+    return excerpt
+  }
+
+  play(buffer: Recording, startSeconds: number, endSeconds: number, offsetSeconds: number | null,
+    curve: Curve, right: Curve | undefined, comparison: object, alternate?: Setting): void {
+    // Prepare everything while the old loop still plays. The audio clock
+    // schedules both fades together, with no deferred JS restart to cancel.
+    const excerpt = this.excerpt(buffer, startSeconds, endSeconds)
+    const old = this.current, from = excerpt.first / buffer.sampleRate
+    const follow = offsetSeconds === null && old?.kind === 'music'
+    const sameSong = old?.kind === 'music' && old.signal.eq === excerpt.eq
+    const continuing = follow && sameSong
+    const match = matchLoop(excerpt.power, comparison, sameSong ? old.signal.bank : undefined)
+    if (continuing && old.source.buffer === excerpt.loop) {
+      // A new comparison can keep the same manually selected passage.
+      old.signal.bank.rematch(match)
+      this.tune(curve, right, alternate)
+      return
+    }
+    const source = this.context.createBufferSource(), gate = this.context.createGain()
+    source.buffer = excerpt.loop
+    source.loop = true
+    source.connect(gate)
+    let when = playbackStart(this.context)
+    let offset = continuing ? musicOffset(excerpt, buffer.sampleRate, when, old) : 0
+    let signal: Signal
+    if (continuing && offset > 0) {
+      // Crossfade aligned PCM *before* EQ. Even long bass corrections and
+      // the solo poles keep their history as either loop edge moves.
+      signal = old.signal
+      signal.bank.rematch(match)
+    } else {
+      const input = this.context.createGain()
+      const monitor = new Monitor(this.context, this.master, this.solo)
+      const bank = new EQBank(input, monitor.input, excerpt.eq, match, 1, curve, right, alternate)
+      signal = { input, eq: excerpt.eq, bank, monitor, changing: false }
+      when = playbackStart(this.context)
+      // An encoding switch needs a new EQ bank but follows the same song clock.
+      offset = musicOffset(excerpt, buffer.sampleRate, when, follow ? old : offsetSeconds)
+    }
+    // A third overlapping splice has to finish with the first two, or the
+    // sum of the three gains would dip below unity during rapid edits.
+    const end = old?.kind === 'music' && signal === old.signal && old.fadeEnd > when ? old.fadeEnd : when + FADE
+    const voice = this.start(source, gate, offset, when, signal.input, end)
+    if (old) this.fadeOut(old, when, signal, end)
+    this.current = { ...voice, kind: 'music', signal, from, offset }
+    if (continuing && signal === old.signal) this.tune(curve, right, alternate)
+  }
+
+  playLive(stream: MediaStream, curve: Curve, right: Curve | undefined, comparison: object,
+    alternate?: Setting, onState?: (state: LiveState) => void): void {
+    if (this.current?.kind === 'live' && this.current.stream === stream) {
+      this.current.onState = onState
+      if (this.current.comparison !== comparison) {
+        this.current.comparison = comparison
+        this.current.signal.bank.rematch(matchLoop(this.current.meter.power, comparison, this.current.signal.bank))
+      }
+      this.tune(curve, right, alternate)
+      return
+    }
+    this.stop()
+    const ctx = this.context
+    const source = this.liveTap?.stream === stream ? this.liveTap.source : ctx.createMediaStreamSource(stream)
+    const gate = ctx.createGain()
+    const now = ctx.currentTime
+    gate.gain.setValueAtTime(0, now)
+    gate.gain.linearRampToValueAtTime(1, now + FADE)
+    const splitter = ctx.createChannelSplitter(2)
+    const left = ctx.createAnalyser(), rightAnalyser = ctx.createAnalyser()
+    left.fftSize = rightAnalyser.fftSize = 4096
+    source.connect(splitter)
+    splitter.connect(left, 0)
+    splitter.connect(rightAnalyser, 1)
+    const meter = new LiveSpectrum(ctx.sampleRate)
+    const eq = new MusicFilter(meter.base)
+    const input = ctx.createGain()
+    const monitor = new Monitor(ctx, this.master, this.solo)
+    const bank = new EQBank(input, monitor.input, eq, matchLoop(meter.power, comparison), 1, curve, right, alternate)
+    const signal: Signal = { input, eq, bank, monitor, changing: false }
+    source.connect(gate).connect(input)
+
+    const bufL = new Float32Array(left.fftSize)
+    const bufR = new Float32Array(rightAnalyser.fftSize)
+    let silentMs = 0, ticks = 0, dirty = false
+    const voice: Live = {
+      kind: 'live', stream, source, gate, splitter, left, right: rightAnalyser,
+      meter, signal, comparison, onState, timer: 0,
+    }
+    voice.timer = window.setInterval(() => {
+      if (this.current !== voice) return
+      left.getFloatTimeDomainData(bufL)
+      rightAnalyser.getFloatTimeDomainData(bufR)
+      const { rms, updated } = meter.push(bufL, bufR, 0.2)
+      const active = rms >= LIVE_SILENCE_RMS
+      silentMs = active ? 0 : silentMs + 200
+      voice.onState?.({ active, level: Math.min(1, rms * 4), silentMs })
+      if (updated) dirty = true
+      ticks++
+      if (ticks % 3 === 0 && dirty) {
+        dirty = false
+        signal.bank.rematch(matchLoop(meter.power, voice.comparison, signal.bank))
+      }
+    }, 200)
+    this.current = voice
+  }
+
+  tune(curve: Curve, right?: Curve, alternate?: Setting): void {
+    if (this.current?.kind !== 'music' && this.current?.kind !== 'live') return
+    const music = this.current.signal, old = music.bank
+    if (old.select(curve, right, alternate)) {
+      music.pending = undefined
+      return
+    }
+    // A different profile needs a fresh filter. Bound rapid
+    // edits to two banks, retaining only the latest outstanding request.
+    if (music.changing) { music.pending = { curve, right, alternate }; return }
+    const next = new EQBank(music.input, music.monitor.input, music.eq, old.match, 0, curve, right, alternate)
+    music.bank = next
+    music.changing = true
+    const start = this.context.currentTime + 0.01, end = start + EQ_FADE
+    old.mix.gain.setValueAtTime(1, start).linearRampToValueAtTime(0, end)
+    next.mix.gain.setValueAtTime(0, start).linearRampToValueAtTime(1, end)
+    const finish = () => {
+      if ((this.current?.kind !== 'music' && this.current?.kind !== 'live') || this.current.signal !== music) return
+      const remaining = end - this.context.currentTime
+      if (remaining > 0) { setTimeout(finish, Math.ceil(remaining * 1000)); return }
+      old.close()
+      music.changing = false
+      const pending = music.pending
+      music.pending = undefined
+      if (pending) this.tune(pending.curve, pending.right, pending.alternate)
+    }
+    setTimeout(finish, 32)
+  }
+}

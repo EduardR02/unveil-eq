@@ -1,0 +1,84 @@
+import { expect, spyOn, test } from 'bun:test'
+import { at } from '../src/grid'
+import { loadMeasurement, measurementSource, parseMeasurement } from '../src/measurement'
+
+test('measurement uses signed raw dB, not a result correction, with logarithmic interpolation and a 1 kHz reference', () => {
+  const curve = parseMeasurement(`\uFEFFfrequency,equalization,raw,equalized_raw,target
+40,8,77,85,85
+160,-8,85,77,77
+500,4,82,86,86
+2000,3,82,85,85`)
+  expect(at(curve, 20)).toBe(-5)
+  expect(at(curve, 80)).toBe(-1)
+  expect(at(curve, 160)).toBe(3)
+  expect(at(curve, 1000)).toBe(0)
+  expect(at(curve, 20000)).toBe(0)
+})
+
+test('invalid measurements never produce a fabricated response', () => {
+  for (const csv of [
+    'frequency,equalization\n20,3\n20000,0', 'frequency,equalized_raw\n20,3\n20000,0',
+    'frequency,raw,raw\n20,3,1\n20000,0,2', 'frequency,raw\n20,1',
+    'frequency,raw\n20,3\n20,0', 'frequency,raw\n200,3\n20,0',
+    'frequency,raw\n0,1\n20000,0', 'frequency,raw\n20,3\n20000, ',
+    'frequency,raw\n20,NaN\n20000,0', 'frequency,raw\n20,0\n20000,1,2',
+  ]) expect(() => parseMeasurement(csv)).toThrow()
+})
+
+test('catalog lookups stay local, private filenames and models without raw data never reach GitHub', async () => {
+  const requests: string[] = []
+  const fetch = spyOn(globalThis, 'fetch').mockImplementation(async input => {
+    if (input === './autoeq.txt') return new Response(Bun.file(new URL('../public/autoeq.txt', import.meta.url)))
+    requests.push(String(input))
+    return new Response(null, { status: 404 })
+  })
+  try {
+    for (const unknown of ['', 'family recording.wav', '1Custom SA02']) {
+      expect(await measurementSource(unknown)).toBeNull()
+      await expect(loadMeasurement(unknown)).rejects.toThrow()
+    }
+    expect(await measurementSource('1MORE Aero (ANC Off)')).toBe('HypetheSonics/GRAS RA0045 in-ear')
+    expect(await measurementSource('Apple AirPods (3rd generation)')).toBe('Rtings/Bruel & Kjaer 5128 earbud')
+    expect(requests).toEqual([])
+  } finally { fetch.mockRestore() }
+})
+
+test('requested CSV matches the fixture and filename casing; network and CSV errors allow a fresh opt-in', async () => {
+  const model = 'Apple AirPods (3rd generation)'
+  const requests: string[] = []
+  const fetch = spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    if (input === './autoeq.txt') return new Response(Bun.file(new URL('../public/autoeq.txt', import.meta.url)))
+    requests.push(String(input))
+    expect(init?.credentials).toBe('omit')
+    expect(init?.referrerPolicy).toBe('no-referrer')
+    if (requests.length === 1) return new Response(null, { status: 503 })
+    if (requests.length === 2) return new Response('frequency,equalization\n20,-4\n20000,4')
+    return new Response('frequency,raw\r\n20,4\r\n1000,1\r\n20000,1\r\n')
+  })
+  try {
+    await expect(loadMeasurement(model, AbortSignal.abort())).rejects.toThrow()
+    expect(requests).toEqual([])
+    await expect(loadMeasurement(model)).rejects.toThrow('503')
+    await expect(loadMeasurement(model)).rejects.toThrow('CSV')
+    const result = await loadMeasurement(model)
+    expect(result.url).toEndWith('/measurements/rtings/data/earbud/Bruel%20%26%20Kjaer%205128/Apple%20AirPods%20(3rd%20generation).csv')
+    expect(result.source).toContain('Bruel & Kjaer 5128')
+    expect(at(result.curve, 20)).toBeCloseTo(3, 2)
+    await loadMeasurement(model)
+    expect(requests).toEqual([result.url, result.url, result.url])
+  } finally { fetch.mockRestore() }
+})
+
+test('standalone CSV missing: only the same recommended fixture’s results CSV can supply raw values', async () => {
+  const model = 'AKG K712 (Dekoni sheepskin earpads)'
+  const fetch = spyOn(globalThis, 'fetch').mockImplementation(async input => {
+    if (input === './autoeq.txt') return new Response(Bun.file(new URL('../public/autoeq.txt', import.meta.url)))
+    return new Response('frequency,raw,equalization\n20,-3,3\n500,0,0\n20000,0,0')
+  })
+  try {
+    const result = await loadMeasurement(model)
+    const name = encodeURIComponent(model)
+    expect(result.url).toEndWith(`/results/oratory1990/over-ear/${name}/${name}.csv`)
+    expect(result.curve[0]).toBe(-3)
+  } finally { fetch.mockRestore() }
+})

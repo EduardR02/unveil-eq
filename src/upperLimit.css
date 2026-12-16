@@ -1,0 +1,10 @@
+.upperLimit { display: grid; gap: 8px }
+.settingsForm .upperLimit { border-top: 1px solid var(--line); padding-top: 16px }
+.upperLimit > .row { gap: 2px 20px }
+.upperLimit label.upperToggle, .upperLimit label.upperFrequency {
+  display: flex; align-items: center; gap: 8px; min-height: 42px; font-size: 14px; font-weight: 660;
+}
+.upperToggle { cursor: pointer }
+.upperFrequency { color: var(--muted) }
+.upperFrequency input[type='number'] { width: 104px; font: 400 16px var(--mono); color: var(--fg) }
+.upperLimit button { flex: none; padding-inline: 12px }

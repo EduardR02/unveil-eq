@@ -141,13 +141,56 @@ dialog::backdrop { background: #000a }
 .dialogBody h3 + p { margin-top: -10px }
 .dialogBody .notice { margin: 0 }
 .dialogBody .danger { color: #ffb1a7; background: #3a2322; border-color: #774440 }
-.settingsForm label { display: grid; gap: 4px; font-size: 14px; font-weight: 660; min-width: 0 }
-.settingsForm .readout { font: 400 13px var(--mono); color: var(--mint) }
-.settingsForm small { font-weight: 500 }
-.stats { border-top: 1px solid var(--line); padding-top: 18px }
-.stats summary { width: fit-content; cursor: pointer; color: var(--muted); font-size: 14px }
-.stats > .research, .stats > label { margin-top: 16px }
-.stats > .research + p { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px }
+
+.settingsRange { display: grid; gap: 8px }
+.settingsForm small { font-weight: 500; line-height: 1.5 }
+.settingsValue { display: inline-flex; align-items: baseline; gap: 6px; color: var(--muted); font-size: 13px; font-weight: 500 }
+.settingsValue span { color: var(--fg); font: 400 15px var(--mono) }
+.settingsLimits label { flex: 1; color: var(--muted); font-size: 13px; font-weight: 660; gap: 5px }
+.settingsLimits input { width: 100%; font: 400 16px var(--mono) }
+.settingsForm input[type='number'] { background: var(--bg); border-color: #505659 }
+.settingsForm input[type='number'][aria-invalid='true'] { border-color: var(--amber) }
+.settingsSlider { display: grid; font-size: 15px; font-weight: 680 }
+.settingsSlider .settingsValue span { color: var(--mint); font-size: 16px }
+.settingsScale {
+  display: grid; grid-template-columns: 2ch minmax(0, 1fr) 4ch; gap: 10px; align-items: center;
+  font: 400 12px var(--mono); color: var(--muted);
+}
+.settingsScale span:last-child { text-align: right }
+.settingsScale input[type='range'] { height: 36px; border-radius: 4px; outline-offset: 0 }
+@media (forced-colors: none) {
+  .settingsScale input[type='range'] {
+    appearance: none;
+    background: linear-gradient(to right, var(--mint) var(--fill), #626a6c var(--fill)) center / 100% 4px no-repeat;
+  }
+  .settingsScale input::-webkit-slider-thumb {
+    appearance: none; width: 16px; height: 16px; background: var(--mint); border-radius: 50%;
+  }
+  .settingsScale input::-moz-range-thumb { width: 16px; height: 16px; border: 0; background: var(--mint); border-radius: 50% }
+}
+.settingsForm .upperLimit small { padding-left: 25px }
+.settingsForm .upperLimit label.upperToggle { font-size: 15px; font-weight: 680 }
+.settingsForm .upperLimit > .row { column-gap: 8px }
+.settingsActions { margin-top: 4px }
+@media (max-width: 380px) {
+  .settingsForm .upperFrequency input[type='number'] { width: 90px; padding-inline: 8px }
+  .settingsActions { gap: 8px }
+  .settingsActions button { flex: 1 0 max-content; padding-inline: 8px }
+}
+@media (max-width: 325px) {
+  .settingsForm .upperLimit > .row { display: grid }
+  .settingsForm .upperLimit .row > .row { padding-left: 25px }
+}
+
+.stats { border-top: 1px solid var(--line); padding-top: 6px }
+.stats summary { min-height: 42px; cursor: pointer; color: var(--muted); font-size: 14px; font-weight: 680; list-style: none }
+.stats summary::-webkit-details-marker { display: none }
+.stats[open] summary { color: var(--fg) }
+.stats[open] summary svg { transform: rotate(180deg) }
+.stats > .research { margin-top: 8px }
+.stats .siteStats { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 16px }
+.stats .siteStats label { font-size: 15px; margin-bottom: 4px }
+.stats .siteStats label ~ p { margin-left: 27px }
 .stats label, .research label {
   display: flex; align-items: flex-start; gap: 10px; width: fit-content; min-height: 24px;
   font-size: 14px; font-weight: 680; cursor: pointer;
@@ -163,8 +206,6 @@ dialog::backdrop { background: #000a }
 @media (hover: hover) {
   .stats summary:hover { color: var(--step) }
 }
-.settingsLimits label { flex: 1; color: var(--muted); gap: 6px }
-.settingsLimits input { width: 100%; font: 400 16px var(--mono) }
 
 @media (hover: hover) {
   :where(button, .button):not(:disabled):hover { background-color: #303537; border-color: #505659 }

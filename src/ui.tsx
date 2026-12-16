@@ -132,6 +132,25 @@ export function UpperLimit({ value, change, children }: {
   </div>
 }
 
+function SettingsSlider({ label, min, max, step, value, unit, valueText, change, hint }: {
+  label: string; min: number; max: number; step: number; value: number; unit: string
+  valueText: string; change: (value: number) => void; hint?: string
+}) {
+  const hintId = useId()
+  const fill = (value - min) / (max - min) * 100
+  return <label className="settingsSlider">
+    <span className="row">{label}<span className="settingsValue" aria-hidden><span>{value}</span> {unit}</span></span>
+    <span className="settingsScale">
+      <span aria-hidden>{min}</span>
+      <input type="range" min={min} max={max} step={step} value={value} aria-label={label} aria-valuetext={valueText}
+        aria-describedby={hint ? hintId : undefined} style={{ '--fill': `${fill}%` } as React.CSSProperties}
+        onChange={event => change(event.target.valueAsNumber)} />
+      <span aria-hidden>{max}</span>
+    </span>
+    {hint && <small id={hintId}>{hint}</small>}
+  </label>
+}
+
 export function SettingsForm({ session, update, close }: {
   session: Session; update: Update; close: () => void
 }) {
@@ -149,23 +168,22 @@ export function SettingsForm({ session, update, close }: {
     update({ settings: draft, upperHz })
     close()
   }}>
-    <div className="row"><h3>Sweep range</h3><span className="readout">{valid ? clock(Math.round(pace * Math.log2(high / low))) : '—'}</span></div>
-    <RangeFields low={low} high={high} change={change} />
-    <small>The highest frequency we can hear tends to drop with age. If you know yours, set <strong>High</strong> to that value to shorten the sweep without changing your EQ.</small>
-    <label>
-      <span className="row">Sweep speed <span className="readout">{pace} s / octave</span></span>
-      <input type="range" min={2} max={20} step={0.5} value={pace} aria-valuetext={`${pace} seconds per octave`}
-        onChange={event => change('pace', event.target.valueAsNumber)} />
-    </label>
-    <label>
-      <span className="row">Reaction time <span className="readout">{delay} ms</span></span>
-      <input type="range" min={0} max={1000} step={10} value={delay} aria-valuetext={`${delay} milliseconds`}
-        onChange={event => change('delay', event.target.valueAsNumber)} />
-      <small>Moves new marks earlier to account for the time it takes to react.</small>
-    </label>
+    <div className="settingsRange">
+      <div className="row">
+        <h3>Sweep range</h3>
+        <span className="settingsValue">Duration <span>{valid ? clock(Math.round(pace * Math.log2(high / low))) : '—'}</span></span>
+      </div>
+      <RangeFields low={low} high={high} change={change} />
+      <small>Set <strong>High</strong> to the highest frequency you can hear to shorten the sweep without changing your EQ.</small>
+    </div>
+    <SettingsSlider label="Sweep speed" min={2} max={20} step={0.5} value={pace} unit="s / octave"
+      valueText={`${pace} seconds per octave`} change={value => change('pace', value)} />
+    <SettingsSlider label="Reaction time" min={0} max={1000} step={10} value={delay} unit="ms"
+      valueText={`${delay} milliseconds`} change={value => change('delay', value)}
+      hint="Moves new marks earlier to account for your reaction time." />
     <UpperLimit value={upperHz} change={setUpperHz} />
-    <div className="row wrap">
-      <button type="button" className="ghost" onClick={() => { setDraft(defaults); setUpperHz(undefined) }}>Use defaults</button>
+    <div className="row wrap settingsActions">
+      <button type="button" onClick={() => { setDraft(defaults); setUpperHz(undefined) }}>Use defaults</button>
       <button type="submit" className="primary" disabled={!canApply}>Apply settings</button>
     </div>
   </form>

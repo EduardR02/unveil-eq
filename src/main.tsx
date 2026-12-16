@@ -317,13 +317,15 @@ function App({ store }: { store: SessionStore }) {
       {dialog === 'headphones' && <Headphones key={device} {...{ session, update, close, changeDevice, switchStartingEQ }} />}
       {dialog === 'settings' && <SettingsForm {...{ session, update, close }} />}
       {cloud && dialog === 'settings' && <details className="stats">
-        <summary>Privacy and sharing</summary>
+        <summary className="row">Privacy and sharing <Icon name="chevron" size={16} /></summary>
         <ResearchSetting checked={researchEnabled} />
-        <p>We count visits, page views, steps reached and time with this tab visible, grouped by day and country. To estimate daily listeners, this browser remembers the last visit date. No user ID or IP address is saved in our statistics.</p>
-        <p>We also count music selections, playback by source and clicks on our featured tracks and playlist. These daily totals aren’t linked to your tuning. We don’t collect file names, tab titles or browsing history.</p>
-        <p>Loading a headphone measurement requests it from GitHub.</p>
-        {stats.privacySignal ? <p>Site statistics are off because of your browser’s privacy settings.</p>
-          : <label><input type="checkbox" checked={stats.enabled} onChange={stats.toggle} />Include my visits and music activity in site statistics</label>}
+        <div className="siteStats">
+          {stats.privacySignal ? <p>Site statistics are off because of your browser’s privacy settings.</p>
+            : <label><input type="checkbox" checked={stats.enabled} onChange={stats.toggle} />Include my visits and music activity in site statistics</label>}
+          <p>We count visits, page views, steps reached and time with this tab visible, grouped by day and country. To estimate daily listeners, this browser remembers the last visit date. No user ID or IP address is saved in our statistics.</p>
+          <p>We also count music selections, playback by source and clicks on our featured tracks and playlist. These daily totals aren’t linked to your tuning. We don’t collect file names, tab titles or browsing history.</p>
+          <p>Loading a headphone measurement requests it from GitHub.</p>
+        </div>
       </details>}
       {dialog === 'sessions' && <Sessions {...{ library, apply, pending, warning }} damaged={store.damaged}
         headphones={() => setDialog('headphones')} />}

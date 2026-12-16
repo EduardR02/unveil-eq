@@ -19,12 +19,21 @@ export function initialLibrary(session: Session): Library {
   return { active: { id: 1, title, session, legacyModel: missingModel(session) }, others: [] }
 }
 
-function entry({ active, others }: Library, session: Session, title: string, legacyModel?: string): Entry {
-  const id = others.reduce((max, item) => Math.max(max, item.id), active.id) + 1
+function nextId({ active, others }: Library) {
+  return others.reduce((max, item) => Math.max(max, item.id), active.id) + 1
+}
+
+export function nextSessionTitle(library: Library, title = '', id = nextId(library)) {
+  const { active, others } = library
   const name = title.trim() || `Session ${id}`
   let unique = name
   for (let n = 2; active.title === unique || others.some(item => item.title === unique); n++) unique = `${name} (${n})`
-  return { id, title: unique, session, legacyModel }
+  return unique
+}
+
+function entry(library: Library, session: Session, title: string, legacyModel?: string): Entry {
+  const id = nextId(library)
+  return { id, title: nextSessionTitle(library, title, id), session, legacyModel }
 }
 
 function add(library: Library, session: Session, title: string, legacyModel?: string): Library {

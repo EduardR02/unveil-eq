@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { focusDirection, preference } from '../src/inference'
 import { fresh, key, load, type Session } from '../src/session'
-import { changeModel, changeStartingEQ, deleteActive, duplicate, editSession, importSession, initialLibrary, newSession, recover, sessionJSON, switchSession } from '../src/sessions'
+import { changeModel, changeStartingEQ, deleteActive, duplicate, editSession, importSession, initialLibrary, newSession, nextSessionTitle, recover, sessionJSON, switchSession } from '../src/sessions'
 import { stale, writer } from '../src/sessionStore'
 import { modelPreset, replaceStartingEQ } from '../src/startingEQ'
 import { undo } from '../src/sweep-history'
@@ -16,6 +16,13 @@ function tuned(): Session {
       { direction: focusDirection('mid', 2), value: 0.25, fineTune: true }],
   }
 }
+
+test('the suggested session name avoids collisions with both active and saved names', () => {
+  const library = newSession(initialLibrary({ ...fresh(), name: 'Session 3' }), 'Session 3 (2)')
+  const suggested = nextSessionTitle(library)
+  expect(suggested).toBe('Session 3 (3)')
+  expect(newSession(library, suggested).active.title).toBe(suggested)
+})
 
 test('Retry Balance starts from the same Sweep with independent undo and no guided or manual choices', () => {
   const source = tuned()

@@ -41,7 +41,8 @@
 .song-choice[data-drop] .is-files .button, .dk-player[data-drop] {
   outline: 2px solid var(--step); outline-offset: 3px;
 }
-.song-skip { justify-self: start; padding-inline: 8px; margin-left: -8px; min-height: 36px; font-size: 14px }
+.song-skip, .song-back { justify-self: start; padding-inline: 8px; margin-left: -8px; min-height: 36px; font-size: 14px }
+.song-back { color: var(--step); margin-block: -8px -10px }
 
 .song-aside {
   padding-left: clamp(24px, 4vw, 44px); border-left: 1px solid var(--line);

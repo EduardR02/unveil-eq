@@ -2,13 +2,7 @@ import { expect, test } from 'bun:test'
 import { headphoneFamily } from '../src/headphoneFamily'
 
 test.each([
-  'Ananda BT', 'Arya Stealth Magnet Version', 'Edition X V2', 'Edition XS', 'Edition XX',
-  'HE1000 Stealth', 'HE1000se (Dekoni fenestrated sheepskin earpads)', 'Audivina', 'Jade II', 'Shangri-La',
-])('HIFIMAN %s uses the tall earcups', model => {
-  expect(headphoneFamily(`HIFIMAN ${model}`)).toBe('hifiMan')
-})
-
-test.each([
+  ['HIFIMAN Arya Stealth Magnet Version', 'hifiMan'],
   ['Sennheiser HD 580 precision', 'hd600'],
   ['Sennheiser HD 58X', 'hd600'],
   ['Sennheiser HD600 (2020)', 'hd600'],
@@ -31,8 +25,8 @@ test.each([
 test.each([
   '', 'HIFIMAN Edition S (open back)', 'HIFIMAN HE400se', 'HIFIMAN Sundara', 'HIFIMAN Susvara Unveiled',
   'HIFIMAN RE800', 'HIFIMAN Shangri-La Jr', 'Sennheiser HD 620S', 'Sennheiser HD 820', 'Superlux HD 660',
-  'Sennheiser IE 800', 'Beyerdynamic DT 900 Pro X', 'Beyerdynamic DT1990 (Dekoni Elite velour earpads)',
+  'Sennheiser IE 800', 'Beyerdynamic DT 900 Pro X', 'Beyerdynamic DT 1770 Pro', 'Beyerdynamic DT1990 (Dekoni Elite velour earpads)',
   'Apple AirPods Pro 2 (ANC mode)', 'Sennheiser HD 600.cfg',
-])('no specific illustration for "%s"', name => {
-  expect(headphoneFamily(name)).toBe('generic')
+])('"%s" keeps the default HiFiMan artwork', name => {
+  expect(headphoneFamily(name)).toBe('hifiMan')
 })

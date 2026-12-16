@@ -46,36 +46,60 @@ export function Headphones({ session, update, changeDevice, switchStartingEQ, cl
 }) {
   return <StartingSound session={session} update={update} dialog={{ changeDevice, switchStartingEQ, close }} />
 }
+
+const guidePeak = 6
+const guideExamples = [
+  ['Reference', 0],
+  ['Much louder', guidePeak], ['Much quieter', -guidePeak],
+  ['Slightly louder', 2], ['Slightly quieter', -2],
+] as const
+
 export function Guide() {
-  const [playing, setPlaying] = useState('')
+  const [playing, setPlaying] = useState<number | null>(null)
   const [error, setError] = useState('')
   const token = useRef(0)
   useLayoutEffect(() => () => { token.current++; player.stop() }, [])
-  async function example(key: string, gain: number) {
+
+  async function example(gain: number) {
     const id = ++token.current
     player.stop()
     setError('')
-    setPlaying('')
-    if (playing === key) return
+    if (playing === gain) { setPlaying(null); return }
+    setPlaying(gain)
     try {
       await player.unlock()
       if (id !== token.current || document.hidden) return
       const curve = flat()
-      if (gain) for (let i = 0; i < curve.length; i++) curve[i] = gain * Math.exp(-((Math.log2(hz(i) / 4000) / 0.07) ** 2) / 2)
-      player.sweep(2500, 6400, 2.4, curve, true)
-      setPlaying(key)
-    } catch { setError('Can’t play audio. Allow sound for this site and try again.') }
+      if (gain) {
+        for (let i = 0; i < curve.length; i++) {
+          const distance = Math.log2(hz(i) / 800) / 0.055
+          curve[i] = gain * Math.exp(-0.5 * distance * distance)
+        }
+      }
+      // 800 Hz is halfway through this log sweep. Keep the same headroom for every loop.
+      player.sweep(640, 1000, 4.5, curve, true, guidePeak)
+    } catch {
+      if (id !== token.current) return
+      setPlaying(null)
+      setError('Can’t play audio. Allow sound for this site and try again.')
+    }
   }
-  return <><p>Start with the volume low and set a comfortable level on Original before comparing Louder and Quieter.</p>
-    <h3>Try a short sweep</h3>
-    <p>Play Original first. Listen for a jump or dip in volume halfway through the other examples. Tap again to stop the loop.</p>
-    <div className="seg">{(['Original','Louder','Quieter'] as const).map((label,i)=><button key={label} aria-pressed={playing===label} onClick={()=>example(label,[0,4,-5][i])}><Icon name={playing===label?'pause':'play'} size={14}/>{label}</button>)}</div>
+
+  return <>
+    <p>Play the unchanged reference first. Keep the volume low and comfortable. Listen for a jump or dip halfway through each example.</p>
+    <div className="guideExamples">
+      {guideExamples.map(([label, gain]) => <button key={label} aria-pressed={playing === gain} onClick={() => example(gain)}>
+        <Icon name={playing === gain ? 'pause' : 'play'} size={14} />{label}
+      </button>)}
+      <small>The first pair exaggerates the change. The second is closer to what you might hear. Tap again to stop the loop.</small>
+    </div>
     {error && <p role="alert">{error}</p>}
     <h3>What to mark</h3>
-    <p>The tone often gets louder as it approaches 2–3 kHz. Let a gradual rise pass. Listen for a spot that sounds louder or quieter than <em>both</em> sides.</p>
-    <p>Tap <strong>Mark spot</strong><span className="sw-shortcut"> or press <kbd>Space</kbd></span> to replay it. Hold for a longer stretch. You can skip a spot if you’re unsure.</p>
+    <p>Listen for a spot that stands out from <em>both</em> sides. A gradual rise near 2–3 kHz is normal. Skip any spot you’re unsure about.</p>
+    <p>Tap <strong>Mark spot</strong><span className="sw-shortcut"> or press <kbd>Space</kbd></span> to replay it. Hold for a longer stretch.</p>
     <p>Compare <strong>Before</strong> and <strong>Preview</strong>. Choose <strong>Just right</strong> when the spot blends in.</p>
-    <small className="sw-shortcut">Use the left and right arrows to move a mark. Esc pauses the sweep.</small></>
+    <small className="sw-shortcut">Use the left and right arrows to move a mark. Esc pauses the sweep.</small>
+  </>
 }
 
 export function RangeFields({ low, high, change }: {

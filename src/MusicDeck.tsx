@@ -204,7 +204,7 @@ const Waveform = memo(function Waveform({ track, loop, head, elapsed, select, se
 export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve, focus: ArrayLike<number>, comparison: Comparison, right?: Curve,
   selection: ChoiceRange | null = null, alternate?: MusicProfile, firstBalance = false) {
   const [songs, setSongs] = useState<readonly Source[]>(tracks)
-  const [useBuiltIns, setUseBuiltIns] = useState(false)
+  const [musicView, setMusicView] = useState<'initial' | 'player' | 'guide'>('initial')
   const [live, setLive] = useState<LiveSource | null>(null)
   const [frozen, setFrozen] = useState<FrozenClip | null>(null)
   const [bufferedSec, setBufferedSec] = useState(0)
@@ -223,7 +223,11 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
   const capturing = useRef(false)
   const tabSupported = useMemo(() => canCaptureTab(), [])
   const liveMode = !!live && !frozen
-  const choosing = firstBalance && !useBuiltIns && songs === tracks && !live && !frozen
+  const guide = stage === 'Balance' && musicView === 'guide'
+  const choosing = guide || (firstBalance && musicView === 'initial')
+  useLayoutEffect(() => {
+    if (stage !== 'Balance' && musicView === 'guide') setMusicView('player')
+  }, [stage, musicView])
   const active = enabled && !choosing
   const [index, setIndex] = useState(0)
   const [expanded, setExpanded] = useState(false)
@@ -386,6 +390,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
         if (!mounted.current) { releaseStream(captured.stream); return }
         recorderRef.current = player.attachLiveBuffer(captured.stream, setBufferedSec)
         setLive(captured)
+        setMusicView('player')
         setLiveError('Tab connected, but audio couldn’t start. Check your output device and press Play.')
         return
       }
@@ -394,6 +399,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
       const id = ++playId.current
       intent.current = 'play'
       setLive(captured)
+      setMusicView('player')
       setRun(id)
     } catch (err) {
       const name = err instanceof DOMException || err instanceof Error ? err.name : ''
@@ -502,7 +508,6 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
   function useFiles() {
     stop()
     clearTabState()
-    setUseBuiltIns(true)
   }
 
   function choose(next: number) {
@@ -522,6 +527,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
     }
     setSongs([...songs, ...added])
     choose(songs.length)
+    setMusicView('player')
   }
 
   // Warm only the first compressed excerpt. Other tracks, especially FLAC,
@@ -665,9 +671,10 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
     : bufferedSec >= LIVE_CLIP_SECONDS - 0.5 ? `Loop last ${LIVE_CLIP_SECONDS}s`
     : bufferedSec >= MIN_LIVE_CLIP_SECONDS ? `Loop last ${freezeSeconds}s` : 'Loop clip'
   const frozenTrimmed = !!frozen && !!activeLoop && (activeLoop.start > 0.05 || activeLoop.end < frozen.track.buffer.duration - 0.05)
-  const panel = choosing ? <SongChoice add={addSongs} skip={() => {
+  const back = guide ? () => setMusicView('player') : undefined
+  const panel = choosing ? <SongChoice add={addSongs} back={back} skip={() => {
     countMusic('choose:builtIn')
-    setLiveError(''); setLiveNotice(''); setUseBuiltIns(true)
+    setLiveError(''); setLiveNotice(''); setMusicView('player')
   }}
     captureTab={() => void startTabCapture()} liveError={liveError} liveNotice={liveNotice} /> : frozen ? <SongArea add={addSongs} live>
     <div className="dk-head dk-head-live">
@@ -851,6 +858,6 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
       </div>
     </div>
   </SongArea>
-  return { panel, choosing, live: liveMode, playing, audible, heardTrack,
+  return { panel, choosing, openGuide: () => setMusicView('guide'), back, live: liveMode, playing, audible, heardTrack,
     stop, start, toggle, skip, ready, solo: monitoring, setSolo }
 }

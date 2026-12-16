@@ -138,6 +138,7 @@ export function Music({ session, update, correction, rawPreference, preferred, c
   const question = useRef<HTMLHeadingElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const wasAdjusting = useRef(false)
+  const wasChoosing = useRef(false)
   const [stronger, setStronger] = useState(false)
   const [value, setValue] = useState(0)
   // Never audition a pending choice on a different stage, even before effect cleanup.
@@ -227,6 +228,13 @@ export function Music({ session, update, correction, rawPreference, preferred, c
     setProbe(current => (onBalance || fine) && current?.fineTune === fine ? current : null)
     setValue(0); setStronger(false)
   }, [fine, onBalance])
+  useLayoutEffect(() => {
+    if (onBalance && wasChoosing.current && !deck.choosing) {
+      heading.current?.focus({ preventScroll: true })
+      window.scrollTo(0, 0)
+    }
+    wasChoosing.current = deck.choosing
+  }, [onBalance, deck.choosing])
   useLayoutEffect(() => { preview(null) }, [session.base])
   useLayoutEffect(() => { if (outside) preview(null) }, [outside])
   useLayoutEffect(() => {
@@ -328,6 +336,10 @@ export function Music({ session, update, correction, rawPreference, preferred, c
     const target = e.target as HTMLElement
     const key = e.key.toLowerCase()
     if (document.querySelector('dialog[open], .mu-wave[data-dragging], input[type=range]:active')) return
+    if (deck.choosing) {
+      if (key === 'escape' && !e.repeat) deck.back?.()
+      return
+    }
     const clearPointerFocus = () => {
       if (pointerButton.current && pointerButton.current === document.activeElement) {
         pointerButton.current.blur()
@@ -352,10 +364,10 @@ export function Music({ session, update, correction, rawPreference, preferred, c
     }
   })
   useEffect(() => {
-    if (!active || empty || deck.choosing) return
+    if (!active || empty) return
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [active, empty, deck.choosing])
+  }, [active, empty])
 
   if (deck.choosing) return deck.panel
 
@@ -378,14 +390,19 @@ export function Music({ session, update, correction, rawPreference, preferred, c
   return <div className="mu" onBlurCapture={() => { pointerButton.current = null }}
     onClickCapture={e => { pointerButton.current = e.detail ? (e.target as Element).closest('button') : null }}>
     <header className="stage-head">
-      <h1 ref={heading} tabIndex={-1}>{compare ? 'Compare' : fine ? 'Fine tune' : 'Balance'}</h1>
+      <div className="row wrap mu-title">
+        <h1 ref={heading} tabIndex={-1}>{compare ? 'Compare' : fine ? 'Fine tune' : 'Balance'}</h1>
+        {onBalance && <span className="mu-progress" role="status">
+          {complete ? <><Icon name="check" size={17} />{rounds ? `${rounds} ${rounds === 1 ? 'round' : 'rounds'} saved` : 'Guided rounds paused'}</>
+            : <>Round {rounds + 1} <small>· {roundLimit} max</small></>}
+        </span>}
+      </div>
+      {onBalance && <button className="ghost mu-exit" onClick={deck.openGuide} title="Music guide, top picks and YouTube playlist">
+        <Icon name="music" size={17} /> Music &amp; playlist
+      </button>}
       {exploring && <button className="ghost mu-exit" onClick={compareSaved}>
         {choices.some(choice => choice.fineTune && choice.value) ? 'Finish fine tuning' : 'Skip fine tuning'} <Icon name="next" size={16} />
       </button>}
-      {onBalance && <span className="mu-progress" role="status">
-        {complete ? <><Icon name="check" size={17} />{rounds ? `${rounds} ${rounds === 1 ? 'round' : 'rounds'} saved` : 'Guided rounds paused'}</>
-          : <>Round {rounds + 1} <small>· {roundLimit} max</small></>}
-      </span>}
       {fine && !exploring && <span className="mu-progress">{adjustmentLabel} <small>Full mix</small></span>}
       {compare && !unchanged && <button onClick={() => go('Export')}>Export tuning <Icon name="next" /></button>}
     </header>

@@ -12,22 +12,9 @@ main[data-step='Start'] {
   font-size: clamp(32px, 3.6vw, 44px); letter-spacing: -.045em; overflow-wrap: anywhere;
   margin-bottom: calc(14px - var(--spacing));
 }
-.start h1 span { display: block; color: var(--mint); white-space: nowrap }
-.start-intro { display: grid; gap: 16px; font-size: clamp(16px, 1.4vw, 17px) }
+.start h1 span { color: var(--mint); white-space: nowrap }
+.start-intro { display: grid; gap: 10px; font-size: clamp(16px, 1.4vw, 17px) }
 .start-intro p { color: #cdd3d2 }
-.start-steps {
-  list-style: none; counter-reset: start-step; margin: 0; padding: 0;
-  display: grid; gap: 10px; font-size: 15px; color: var(--muted);
-}
-.start-steps li {
-  counter-increment: start-step; position: relative; padding-left: 24px;
-  line-height: 1.5; text-wrap: pretty;
-}
-.start-steps li::before {
-  content: counter(start-step) '.'; position: absolute; left: 0; top: 2px;
-  font: 400 13px/1.5 var(--mono); color: var(--step);
-}
-.start-steps strong { color: var(--fg) }
 .start-progress { display: flex; flex-wrap: wrap; gap: 6px 20px; font-variant-numeric: tabular-nums }
 .start-progress strong { font-size: 18px; color: var(--step) }
 .start-model { gap: 12px; min-height: 50px; text-align: left; font-size: 15px }
@@ -36,8 +23,6 @@ main[data-step='Start'] {
 #start-model-detail { display: block; margin-top: 2px }
 .start-model svg:first-child { color: var(--mint) }
 .start-model svg:last-child { color: var(--muted) }
-.start-prep strong { color: var(--fg) }
-.start-prep p + p { margin-top: 12px }
 .start-action { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px }
 .start-action .primary { min-height: 48px; padding-inline: 20px; gap: 14px; font-size: 15px }
 .start-art { justify-self: center; width: min(100%, 480px) }
@@ -54,7 +39,7 @@ main[data-step='Start'] {
 }
 @media (max-width: 480px) {
   .start-intro, .start-model { font-size: 15px }
-  .start-action { flex-direction: column; align-items: stretch }
+  .start-action { flex-direction: column; align-items: stretch; text-align: center }
 }
 @media (max-width: 359px) {
   .start { grid-template-columns: minmax(0, 1fr) }

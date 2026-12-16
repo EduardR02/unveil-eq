@@ -85,13 +85,15 @@ export function SongArea({ add, children, intro = false, live = false }: {
   </section>
 }
 
-export function SongChoice({ add, skip, captureTab, liveError, liveNotice }: {
-  add: AddSongs; skip: () => void; captureTab?: () => void; liveError?: string; liveNotice?: string
+export function SongChoice({ add, skip, back, captureTab, liveError, liveNotice }: {
+  add: AddSongs; skip: () => void; back?: () => void; captureTab?: () => void; liveError?: string; liveNotice?: string
 }) {
   const tabCapture = !!captureTab && canCaptureTab()
   return <SongArea add={add} intro>
     <div className="song-start">
-      <p className="eyebrow">Step 2 · Balance</p>
+      {back ? <button className="ghost song-back" autoFocus onClick={back}>
+        <Icon name="back" size={16} /> Back to Balance
+      </button> : <p className="eyebrow">Step 2 · Balance</p>}
       <h1>Choose music <span>you know well</span></h1>
       <p className="song-lead">You’ll blend between two EQ settings on the same song. {tabCapture
         ? 'Try a favorite from your music library or YouTube, or start with one of our top picks.'
@@ -121,9 +123,9 @@ export function SongChoice({ add, skip, captureTab, liveError, liveNotice }: {
         {!tabCapture && <p className="song-note">To listen from a browser tab, open Unveil EQ in Chrome or Edge on a computer.</p>}
         {liveError && <p className="song-alert" role="alert">{liveError}</p>}
         {!liveError && liveNotice && <p className="song-status" role="status">{liveNotice}</p>}
-        <button className="ghost song-skip" onClick={skip}>
+        {!back && <button className="ghost song-skip" onClick={skip}>
           Use built-in tracks (not recommended) <Icon name="next" size={16} />
-        </button>
+        </button>}
       </div>
     </div>
     <Recommendations tabCapture={tabCapture} />

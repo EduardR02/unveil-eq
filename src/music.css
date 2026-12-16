@@ -7,6 +7,7 @@
 }
 .mu-progress small, .mu-areas small { font-weight: 500 }
 .mu .stage-head { min-height: 42px; column-gap: 12px }
+.mu-title { justify-content: flex-start; gap: 4px 18px }
 .mu-preference { display: block; color: var(--step); font-weight: 650 }
 .mu-slider-cue { color: var(--fine); font-weight: 680 }
 .mu-explore { display: grid; grid-template-columns: minmax(0, 1fr) }
@@ -118,6 +119,10 @@
   .mu-result .row { margin-left: -8px }
 }
 @media (max-width: 540px) {
+  .mu-title { flex-direction: column; align-items: flex-start }
+  .mu-title .mu-progress { font-size: 13px; gap: 5px }
+  .mu-title:has(.mu-progress) { flex: 1 }
+  .mu-title:has(.mu-progress) + .mu-exit { font-size: 13px; gap: 6px }
   .mu-listen { gap: 16px }
   .mu-mode .seg { width: 100% }
   .mu-mode > span { line-height: 1.5 }

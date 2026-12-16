@@ -330,7 +330,7 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
       </div>
     </Modal>}
     {active && warnContinue && <Modal title={adjusted ? 'Done with Sweep already?' : 'Skip the tone sweep?'} close={() => setWarnContinue(false)}>
-      <p>We know this part is tedious, but don’t rush past it. It’s normal to mark several spots, even ones that seem minor at first.</p>
+      <p>We know this part is tedious, but don’t rush past it. It’s normal to mark several spots.</p>
       <p>Balance only shapes broad bass, mids and treble—narrow peaks and dips you leave behind can’t be fixed cleanly in the music step.</p>
       <div className="row wrap">
         <button className="primary" onClick={() => setWarnContinue(false)}>Keep sweeping</button>

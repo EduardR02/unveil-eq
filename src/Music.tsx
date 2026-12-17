@@ -106,18 +106,25 @@ function CenterRail({ position }: { position: number }) {
   return <span aria-hidden="true"><i style={{ left: `${50 + Math.min(offset, 0)}%`, width: `${Math.abs(offset)}%` }} /></span>
 }
 
-function BalanceSlider({ value, move, ready }: { value: number; move: (t: number) => void; ready: boolean }) {
+function useSliderWheel(change: (value: number) => void, steps = 1) {
   const slider = useRef<HTMLInputElement>(null)
   const wheel = useEffectEvent((event: WheelEvent) => {
-    if (!ready || !event.deltaY || event.ctrlKey || slider.current?.matches(':active')) return
+    const input = slider.current!
+    if (input.disabled || !event.deltaY || event.ctrlKey || event.metaKey || input.matches(':active')) return
     event.preventDefault()
-    move(value - Math.sign(event.deltaY) * (event.shiftKey ? 0.01 : 0.04))
+    input.stepUp(-Math.sign(event.deltaY) * (event.shiftKey ? 1 : steps))
+    change(input.valueAsNumber)
   })
   useEffect(() => {
     const input = slider.current!
     input.addEventListener('wheel', wheel, { passive: false })
     return () => input.removeEventListener('wheel', wheel)
   }, [])
+  return slider
+}
+
+function BalanceSlider({ value, move, ready }: { value: number; move: (t: number) => void; ready: boolean }) {
+  const slider = useSliderWheel(move, 4)
   return <div className="row mu-slide" data-toward={value < 0 ? 'A' : value > 0 ? 'B' : undefined}>
     <button data-side="A" disabled={!ready} aria-pressed={value === -1} aria-label="Play A" onClick={() => move(-1)}>A</button>
     <div className="mu-track">
@@ -131,6 +138,7 @@ function BalanceSlider({ value, move, ready }: { value: number; move: (t: number
 }
 
 function ManualLevel({ value, change }: { value: number; change: (db: number) => void }) {
+  const slider = useSliderWheel(change)
   const limit = 12
   const reduced = value < 0 ? 'B' : 'A'
   const db = Math.abs(value).toFixed(1)
@@ -144,7 +152,8 @@ function ManualLevel({ value, change }: { value: number; change: (db: number) =>
       <span data-side="A" aria-hidden="true">A louder</span>
       <div className="mu-track">
         <CenterRail position={value / limit} />
-        <input id="mu-trim-level" type="range" min={-limit} max={limit} step={0.1} value={value}
+        <input ref={slider} id="mu-trim-level" type="range" min={-limit} max={limit} step={0.1} value={value}
+          title="Scroll to adjust by 0.1 dB"
           aria-label="Relative A/B level" aria-valuetext={value ? `${reduced} lowered by ${db} dB` : 'No adjustment'}
           aria-describedby="mu-match-help" onChange={e => change(e.target.valueAsNumber)} />
       </div>

@@ -29,7 +29,6 @@
 #mu-presets { margin-top: 16px }
 .ft .mu-preset-bar { margin-top: 4px }
 .mu > .mu-explore + .ft { margin-top: 18px }
-.mu > .ft + .mu-presets { margin-top: 20px }
 .mu-exit { padding-inline: 8px; margin-right: -8px }
 .mu-result { justify-content: flex-start; gap: 2px 20px }
 .mu-result .row { gap: 4px }

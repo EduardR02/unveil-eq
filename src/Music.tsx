@@ -433,8 +433,8 @@ export function Music({ session, update, correction, rawPreference, preferred, c
       <FineTune curve={graphCurve} before={beforeFineTune} range={selection} upperHz={upperHz} onRangeChange={setSelection}
         layer={layer} setLayer={hasCorrection || filters.length ? setGraphLayer : undefined} hasBase={!!session.base.length}
         {...{ filters, onFilters, manualOpen, setManualOpen, withoutManual, hasCorrection }}
-        solo={deck.solo} onSoloChange={deck.setSolo} ready={deck.ready} onTry={() => tryRange(selection)} />
-      <BroadPresets onChoose={tryPair} />
+        solo={deck.solo} onSoloChange={deck.setSolo} ready={deck.ready} onTry={() => tryRange(selection)}
+        presets={<BroadPresets onChoose={tryPair} />} />
     </> : complete ? <section className="mu-complete">
       <div className="row mu-decide">
         <div>

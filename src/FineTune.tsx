@@ -159,9 +159,10 @@ function FrequencyPlot({ curve, before, layer, range, onRangeChange, solo, onSol
   </>
 }
 
-export function FineTune({ onRangeChange, onTry, upperHz, setLayer, hasBase, hasCorrection,
+export function FineTune({ onRangeChange, onTry, upperHz, setLayer, hasBase, hasCorrection, presets,
   filters, onFilters, manualOpen, setManualOpen, withoutManual, ...plot }: PlotProps & ManualProps & {
   onTry: () => void; upperHz?: number; setLayer?: (layer: Scope) => void; hasBase: boolean; hasCorrection: boolean
+  presets: React.ReactNode
 }) {
   const [selected, select] = useState(0)
   const { range, ready, solo, layer } = plot
@@ -240,6 +241,7 @@ export function FineTune({ onRangeChange, onTry, upperHz, setLayer, hasBase, has
     <FrequencyPlot {...plot} onRangeChange={change}
       before={manualReference ? withoutManual : plot.before} manualReference={manualReference}
       minTop={filters.length && editable ? 10 : 0} editor={manualOpen && editable ? editor : undefined} />
+    {presets}
     <ManualFilters {...editor} manualOpen={manualOpen} upperHz={upperHz} setManualOpen={open => {
       if (open && !editable) setLayer?.('both')
       setManualOpen(open)

@@ -75,11 +75,11 @@
   padding: 22px 0;
 }
 .sw-actions .sw-play { min-width: 156px }
-.sw-mark { min-width: 190px; touch-action: none; -webkit-touch-callout: none }
-.sw-mark.primary kbd { background: transparent; border-color: currentColor }
+.sw-mark { min-width: 218px; touch-action: none; -webkit-touch-callout: none }
+.sw-mark.primary kbd { background: transparent; border-color: color-mix(in srgb, currentColor 50%, transparent); white-space: nowrap }
 .sw-mark.is-marking, .sw-reverse[aria-pressed=true] { color: var(--mint) }
 .sw-cue { font-size: 14px; color: var(--muted); text-wrap: pretty }
-.sw-cue :is(kbd, strong) { color: var(--fg) }
+.sw-cue strong { color: var(--fg) }
 .sw-direction-controls { grid-column: 3; gap: 4px; justify-self: end }
 .sw-options {
   justify-content: space-between; flex-wrap: wrap; gap: 8px 24px;

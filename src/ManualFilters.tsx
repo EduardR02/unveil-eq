@@ -1,5 +1,5 @@
-import { useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { EQPlot, position } from './EQPlot'
+import { useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { position } from './EQPlot'
 import { at, clamp, index, N, OCT, type Curve } from './grid'
 import { manualLimits, maxManualFilters, type ManualFilter } from './manual'
 import { number } from './session'
@@ -10,11 +10,13 @@ export type ManualProps = {
   manualOpen: boolean; setManualOpen: (open: boolean) => void; withoutManual: Curve
 }
 
+export type Editor = Pick<ManualProps, 'filters' | 'onFilters'> & { selected: number; select: (i: number) => void }
+
 type Kind = ManualFilter['type']
 const kinds = [
-  { type: 'PK', name: 'Peak', freq: 1000, q: 1 },
-  { type: 'LSC', name: 'Low shelf', freq: 120, q: .7071 },
-  { type: 'HSC', name: 'High shelf', freq: 6000, q: .7071 },
+  { type: 'PK', name: 'Peak', freq: 1000, q: 1, shape: 'M1 14C8 14 7 3 12 3S16 14 23 14' },
+  { type: 'LSC', name: 'Low shelf', freq: 120, q: .7071, shape: 'M1 4H7C14 4 10 14 17 14H23' },
+  { type: 'HSC', name: 'High shelf', freq: 6000, q: .7071, shape: 'M1 14H7C14 14 10 4 17 4H23' },
 ] as const
 const fields = [
   { key: 'freq', label: 'Frequency · Hz', digits: 3 },
@@ -45,14 +47,8 @@ type Drag = {
   original?: ManualFilter[]; last?: ManualFilter[]
 }
 
-function ManualPlot({ curve, withoutManual, filters, onFilters, selected, select }: Pick<ManualProps, 'filters' | 'withoutManual' | 'onFilters'> & {
-  curve: Curve; selected: number; select: (i: number) => void
-}) {
-  const traces = useMemo(() => [{ curve: withoutManual, tone: 'before' }, { curve, tone: 'saved' }], [withoutManual, curve])
-  const plot = useRef<HTMLDivElement>(null)
+export function ManualPoints({ curve, top, filters, onFilters, selected, select }: Editor & { curve: Curve; top: number }) {
   const drag = useRef<Drag | null>(null)
-  const hint = useId()
-  const current = filters[selected]
 
   function cancel() {
     const active = drag.current
@@ -65,12 +61,13 @@ function ManualPlot({ curve, withoutManual, filters, onFilters, selected, select
     return () => { window.removeEventListener('blur', interrupt); interrupt() }
   }, [])
 
-  function start(e: PointerEvent<HTMLButtonElement>, i: number, top: number) {
+  function start(e: PointerEvent<HTMLButtonElement>, i: number) {
+    e.stopPropagation()
     if (!e.isPrimary || e.button !== 0 || drag.current) return
     e.preventDefault()
     e.currentTarget.focus({ preventScroll: true })
     e.currentTarget.setPointerCapture(e.pointerId)
-    const { width, height } = plot.current!.getBoundingClientRect()
+    const { width, height } = e.currentTarget.parentElement!.getBoundingClientRect()
     // Use deltas from the initial grab, never the summed gain under the pointer.
     // At its corner a shelf contributes half its gain, unlike a peak.
     drag.current = { id: e.pointerId, i, x: e.clientX, y: e.clientY,
@@ -110,25 +107,13 @@ function ManualPlot({ curve, withoutManual, filters, onFilters, selected, select
     if (drag.current?.id === e.pointerId) cancel()
   }
 
-  return <>
-    <EQPlot ref={plot} traces={traces} minTop={gain.max} className="ft-track mf-plot" role="group" aria-label="Manual filter points">
-      {top => filters.map((f, i) => f.enabled && <button key={i} className="mf-point" aria-pressed={i === selected}
-        style={{ left: position(index(f.freq)), top: `${50 - at(curve, f.freq) * 50 / top}%` }}
-        aria-label={`Filter ${i + 1}, ${f.type}, ${f.freq} Hz, ${f.gain} dB`} aria-describedby={hint}
-        onFocus={() => select(i)} onClick={() => select(i)} onKeyDown={e => key(e, i)} onBlur={cancel}
-        onPointerDown={e => start(e, i, top)} onPointerMove={move} onPointerUp={move}
-        onPointerCancel={lost} onLostPointerCapture={lost}><span>{i + 1}</span></button>)}
-    </EQPlot>
-    <div className="ft-caption">
-      <div className="ft-legend"><span className="ft-legend-before">Without manual filters</span><span>Full EQ</span></div>
-      {current && <div className="ft-readout">Filter {selected + 1} <strong>{current.freq} Hz</strong>
-        <b>{current.enabled ? `${current.gain > 0 ? '+' : ''}${current.gain} dB` : 'Off'}</b></div>}
-    </div>
-    <p id={hint}>{!filters.length ? 'Add a peak or shelf, then drag its point or enter exact values.'
-      : !filters.some(f => f.enabled) ? 'Turn on a filter to hear it and move its point.'
-      : <><span className="ft-drag-hint">Drag a point to change frequency and gain, or enter exact values below.</span>
-        <span className="ft-key-hint">Use left and right for frequency, up and down for gain. Hold Shift for larger steps.</span></>}</p>
-  </>
+  return filters.map((f, i) => f.enabled && <button key={i} className="mf-point" aria-pressed={i === selected}
+    style={{ left: position(index(f.freq)), top: `${50 - at(curve, f.freq) * 50 / top}%` }}
+    aria-label={`Filter ${i + 1}, ${f.type}, ${f.freq} Hz, ${f.gain} dB`}
+    title="Drag or use the arrow keys to change frequency and gain"
+    onFocus={() => select(i)} onClick={() => select(i)} onKeyDown={e => key(e, i)} onBlur={cancel}
+    onPointerDown={e => start(e, i)} onPointerMove={move} onPointerUp={move}
+    onPointerCancel={lost} onLostPointerCapture={lost}><span>{i + 1}</span></button>)
 }
 
 function FilterRow({ filter, i, selected, select, update, remove }: {
@@ -142,10 +127,10 @@ function FilterRow({ filter, i, selected, select, update, remove }: {
     <span className="mf-index" aria-hidden>{i + 1}</span>
     <label><span>Type</span>
       <select value={filter.type} aria-label={`${name} type`} onChange={e => update({ type: e.currentTarget.value as Kind })}>
-        {kinds.map(({ type, name }) => <option key={type} value={type}>{name} · {type}</option>)}
+        {kinds.map(({ type, name }) => <option key={type} value={type}>{name}</option>)}
       </select>
     </label>
-    <button className="mf-power" role="switch" aria-checked={filter.enabled} aria-label={name}
+    <button className="ghost mf-power" role="switch" aria-checked={filter.enabled} aria-label={name}
       onClick={() => update({ enabled: !filter.enabled })}>{filter.enabled ? 'On' : 'Off'}</button>
     <div className="mf-values">
       {fields.map(({ key, label, digits }) => {
@@ -175,29 +160,34 @@ function FilterRow({ filter, i, selected, select, update, remove }: {
   </div>
 }
 
-export function ManualFilters({ filters, onFilters, manualOpen, setManualOpen, curve, withoutManual, upperHz }:
-  ManualProps & { curve: Curve; upperHz?: number }) {
+export function ManualFilters({ filters, onFilters, manualOpen, setManualOpen, selected, select, upperHz }:
+  Editor & Pick<ManualProps, 'manualOpen' | 'setManualOpen'> & { upperHz?: number }) {
   const panel = useId()
-  const [selected, select] = useState(0)
   const enabled = filters.reduce((count, f) => count + Number(f.enabled), 0)
   const full = filters.length >= maxManualFilters
   return <>
-    {manualOpen && <ManualPlot {...{ filters, onFilters, curve, withoutManual, selected, select }} />}
     <div className="mu-preset-bar">
       <button className="mu-preset-toggle" aria-expanded={manualOpen} aria-controls={`${panel}-add ${panel}`} onClick={() => setManualOpen(!manualOpen)}>
         Manual filters <Icon name="chevron" size={16} />
       </button>
       {filters.length > 0 && <small>{enabled} of {filters.length} on</small>}
-      {!manualOpen && !filters.length && <small>Set frequency, gain and Q directly.</small>}
-      <div className="mf-add" id={`${panel}-add`} hidden={!manualOpen} role="group" aria-label="Add filter">
-        {kinds.map(({ type, name, freq, q }) => <button key={type} disabled={full} aria-label={`Add ${name.toLowerCase()}`}
+      {!filters.length && <small className="mf-advice">Not recommended unless you know which filter settings you want.</small>}
+    </div>
+    <div className="mf-tools" hidden={!manualOpen} id={`${panel}-add`}>
+      <div className="mf-add" role="group" aria-label="Add filter">
+        <span>Add</span>
+        {kinds.map(({ type, name, freq, q, shape }) => <button key={type} className="ghost" disabled={full} aria-label={`Add ${name.toLowerCase()}`}
           onClick={() => {
             select(filters.length)
             onFilters([...filters, { type, freq: place(filters, freq), gain: 0, q, enabled: true }])
-          }}><Icon name="plus" size={15} />{name}</button>)}
+          }}>
+            <svg width="24" height="18" viewBox="0 0 24 18" aria-hidden="true">
+              <path d={shape} stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" fill="none" />
+            </svg>{name}
+          </button>)}
       </div>
+      {!!filters.length && <small>Drag a point on the graph or edit its values here.</small>}
     </div>
-    {upperHz !== undefined && enabled > 0 && <small>Manual filters can extend above the {number(upperHz)} Hz upper EQ limit.</small>}
     <div id={panel} className="mf-list" hidden={!manualOpen || !filters.length}>
       {manualOpen && filters.map((filter, i) => <FilterRow key={i} filter={filter} i={i} selected={i === selected}
         select={() => select(i)} update={patch => onFilters(replace(filters, i, patch))}
@@ -206,6 +196,7 @@ export function ManualFilters({ filters, onFilters, manualOpen, setManualOpen, c
           onFilters(filters.filter((_, n) => n !== i))
         }} />)}
       {full && <small>All {maxManualFilters} filters are in use.</small>}
+      {upperHz !== undefined && enabled > 0 && <small>Manual filters can extend above the {number(upperHz)} Hz upper EQ limit.</small>}
     </div>
   </>
 }

@@ -158,15 +158,15 @@ export function Music({ session, update, correction, rawPreference, preferred, c
   const [manualOpen, setManualOpen] = useState(false)
   const hasCorrection = useMemo(() => active && exploring && correction.some(gain => Math.abs(gain) >= 1e-6),
     [active, exploring, correction])
-  const layer = manualOpen || (!hasCorrection && !manual) || (graphLayer === 'manual' && !manual) ||
+  const layer = (!hasCorrection && !filters.length) || (graphLayer === 'manual' && !filters.length) ||
     (graphLayer === 'correction' && !hasCorrection) ? 'both' : graphLayer
   const graphCurve = layer === 'preference' ? preferred : layer === 'correction' ? correction :
-    layer === 'manual' && manual ? manual : total
+    layer === 'manual' ? manual ?? idCurve : total
   const priorPreference = useMemo(() => {
-    if (!active || !exploring || manualOpen || !last?.fineTune || !last.value) return
+    if (!active || !exploring || !last?.fineTune || !last.value) return
     const before = limitEQ(preference(choices.slice(0, -1)), upperHz)
     return before.some((gain, i) => Math.abs(gain - preferred[i]) >= 1e-6) ? before : undefined
-  }, [active, exploring, manualOpen, last, choices, preferred, upperHz])
+  }, [active, exploring, last, choices, preferred, upperHz])
   const beforeFineTune = useMemo(() => {
     if (!priorPreference || layer === 'correction' || layer === 'manual') return
     if (layer === 'preference') return priorPreference
@@ -215,7 +215,7 @@ export function Music({ session, update, correction, rawPreference, preferred, c
   // Keep the same excerpt when moving from solo to a full-mix adjustment.
   const focus = compare ? diff?.focus : onBalance ? direction : undefined
   const deck = useDeck(active && !!curve && !empty, resume, curve ?? idCurve, focus ?? idCurve, match, selected?.right,
-    exploring && !manualOpen ? selection : null, alternate, firstRound && !complete && !last && !manual)
+    exploring ? selection : null, alternate, firstRound && !complete && !last && !manual)
   const abx = trial?.mode === 'Match X', answered = trial && trial.vote !== null
   const unchanged = !profiles[1].curve
   const position = !value ? 'Center' : Math.abs(value) === 1 ? value < 0 ? 'A' : 'B'
@@ -303,6 +303,7 @@ export function Music({ session, update, correction, rawPreference, preferred, c
     const music = sharing && roundMusic.size ? [...roundMusic] : undefined
     const choice = fine ? { direction, value: t, range, fineTune: true, music } : { direction, value: t, music }
     // Fine tune edits Preference. Show the change even if the user was inspecting Correction.
+    if (fine) setManualOpen(false)
     if (fine && (graphLayer === 'correction' || graphLayer === 'manual')) setGraphLayer('preference')
     update({ choices: [...choices, choice], balanceEnd: fine ? balanceEnd ?? choices.length : undefined })
     preview(null)
@@ -414,7 +415,7 @@ export function Music({ session, update, correction, rawPreference, preferred, c
     </header>
     {empty ? <p>Your tuning matches the original. Add an EQ file or try a round in Balance.</p> : deck.panel}
     {exploring ? active && <>
-      {!manualOpen && <div className="mu-explore">
+      <div className="mu-explore">
         {last?.fineTune
           ? <div className="row wrap mu-result">
             <span role="status"><Icon name="check" size={16} />{last.value ? 'Saved' : 'No change'} · {adjustmentLabel}</span>
@@ -426,14 +427,14 @@ export function Music({ session, update, correction, rawPreference, preferred, c
           </div>
           : <div className="mu-range-hint">
             <h2>Does anything still sound off?</h2>
-            <p>Drag across the graph to hear one range on its own, then compare A and B to adjust it in the full mix.</p>
+            <p>Drag across the graph to hear a range on its own. Then choose <strong>Adjust</strong> to compare two versions in the full mix.</p>
           </div>}
-      </div>}
+      </div>
       <FineTune curve={graphCurve} before={beforeFineTune} range={selection} upperHz={upperHz} onRangeChange={setSelection}
-        layer={layer} setLayer={hasCorrection || manual ? setGraphLayer : undefined} hasBase={!!session.base.length}
+        layer={layer} setLayer={hasCorrection || filters.length ? setGraphLayer : undefined} hasBase={!!session.base.length}
         {...{ filters, onFilters, manualOpen, setManualOpen, withoutManual, hasCorrection }}
         solo={deck.solo} onSoloChange={deck.setSolo} ready={deck.ready} onTry={() => tryRange(selection)} />
-      {!manualOpen && <BroadPresets onChoose={tryPair} />}
+      <BroadPresets onChoose={tryPair} />
     </> : complete ? <section className="mu-complete">
       <div className="row mu-decide">
         <div>

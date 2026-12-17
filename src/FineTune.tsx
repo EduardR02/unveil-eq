@@ -3,7 +3,8 @@ import { EQPlot, position } from './EQPlot'
 import { ceilingHz, drawRange, floorHz, frequencyAt, minRatio, moveRange, type Grip } from './fine-range'
 import { at, index, N, OCT, type Curve } from './grid'
 import type { ChoiceRange } from './inference'
-import { ManualFilters, type ManualProps } from './ManualFilters'
+import { ManualFilters, ManualPoints, type Editor, type ManualProps } from './ManualFilters'
+import { Icon } from './ui'
 import type { Scope } from './peq'
 import { db, number } from './session'
 import './fineTune.css'
@@ -29,12 +30,16 @@ const sounds = [
 
 const layerNames = { both: 'Full EQ', preference: 'Preference', correction: 'Correction', manual: 'Manual' }
 
-function FrequencyPlot({ curve, before, layer, range, onRangeChange, solo, onSoloChange, ready }: PlotProps) {
+function FrequencyPlot({ curve, before, layer, range, onRangeChange, solo, onSoloChange, ready,
+  editor, manualReference, minTop }: PlotProps & {
+  manualReference: boolean; minTop: number; editor?: Editor
+}) {
   const { lowHz, highHz } = range
   const low = index(lowHz), high = index(highHz)
   const traces = useMemo(() => before ? [{ curve: before, tone: 'before' }, { curve, tone: 'saved' }]
     : [{ curve, tone: 'saved' }], [before, curve])
   const [cursor, setCursor] = useState<number | null>(null)
+  const [listened, setListened] = useState(false)
   const frequency = cursor ?? Math.round(Math.sqrt(lowHz * highHz))
   const gain = at(curve, frequency)
   const delta = before && !solo ? gain - at(before, frequency) : undefined
@@ -44,6 +49,7 @@ function FrequencyPlot({ curve, before, layer, range, onRangeChange, solo, onSol
   const finish = useCallback(() => {
     if (!gesture.current) return
     gesture.current = null
+    setListened(true)
     onSoloChange(false)
   }, [onSoloChange])
   useLayoutEffect(() => {
@@ -115,7 +121,7 @@ function FrequencyPlot({ curve, before, layer, range, onRangeChange, solo, onSol
   }
 
   return <>
-    <EQPlot traces={traces} className="ft-track" role="group" aria-label={`${layerNames[layer]}: select a frequency range`}
+    <EQPlot traces={traces} minTop={minTop} className="ft-track" role="group" aria-label={`${layerNames[layer]}: select a frequency range`}
       tabIndex={-1} aria-describedby={hint} onPointerDown={start} onPointerMove={pointer}
       onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} onPointerLeave={() => setCursor(null)}
       onBlur={finish} onKeyDown={e => {
@@ -132,16 +138,16 @@ function FrequencyPlot({ curve, before, layer, range, onRangeChange, solo, onSol
         </div>
         {!solo && <div className="ft-guide" aria-hidden data-inspecting={cursor !== null || undefined}
           style={{ left: position(index(frequency)) }}><i style={{ top: `${50 - gain / top * 50}%` }} /></div>}
+        {editor && <ManualPoints {...editor} curve={curve} top={top} />}
       </>}
     </EQPlot>
     <div className="ft-caption">
-      <p id={hint}>
-        <span className="ft-drag-hint">Hold the top handle to hear just this range as you slide it left or right.</span>
-        <span className="ft-key-hint">Use the arrow keys to adjust. Hold Shift for larger steps.</span>
-      </p>
+      <p id={hint}>{solo ? 'Release to hear the full mix again.' : listened
+        ? <>Choose <strong>Adjust</strong> above the graph to hear more or less of this range.</>
+        : 'Drag the top handle to move the range without changing its width.'}</p>
       <div className="ft-info">
         {before && <div className="ft-legend">
-          <span className="ft-legend-before">Before last change</span><span>Current</span>
+          <span className="ft-legend-before">{manualReference ? 'Without manual filters' : 'Before last change'}</span><span>Current</span>
         </div>}
         <div className="ft-readout" id={readout}>
           {solo ? <>Range only <strong>{number(lowHz)}–{number(highHz)} Hz</strong></>
@@ -157,8 +163,11 @@ export function FineTune({ onRangeChange, onTry, upperHz, setLayer, hasBase, has
   filters, onFilters, manualOpen, setManualOpen, withoutManual, ...plot }: PlotProps & ManualProps & {
   onTry: () => void; upperHz?: number; setLayer?: (layer: Scope) => void; hasBase: boolean; hasCorrection: boolean
 }) {
-  const hasManual = filters.some(f => f.enabled && f.gain !== 0)
+  const [selected, select] = useState(0)
   const { range, ready, solo, layer } = plot
+  const editable = layer === 'both' || layer === 'manual'
+  const manualReference = (manualOpen || !plot.before) && layer === 'both' && filters.some(f => f.enabled && f.gain !== 0)
+  const editor = { filters, onFilters, selected, select }
   const hint = useId()
   const [draft, setDraft] = useState<{ lowHz: string; highHz: string } | null>(null)
   const low = Number(draft?.lowHz ?? range.lowHz), high = Number(draft?.highHz ?? range.highHz)
@@ -192,8 +201,8 @@ export function FineTune({ onRangeChange, onTry, upperHz, setLayer, hasBase, has
     </label>
   }
 
-  return <section className="ft" aria-label="Fine tune" data-layer={manualOpen ? 'both' : layer} data-solo={solo || undefined}>
-    {!manualOpen && <div className="ft-detail">
+  return <section className="ft" aria-label="Fine tune" data-layer={layer} data-solo={solo || undefined}>
+    <div className="ft-detail">
       <select aria-label="Choose an example sound" aria-describedby={hint} value={example?.name ?? ''} onChange={e => {
         const { lowHz, highHz } = sounds.find(s => s.name === e.currentTarget.value)!
         change({ lowHz, highHz })
@@ -210,21 +219,30 @@ export function FineTune({ onRangeChange, onTry, upperHz, setLayer, hasBase, has
         : outside ? <>Start below {number(upperHz)} Hz or raise the upper EQ limit in Settings.</>
         : solo ? 'Solo is quieter—don’t turn up the volume.'
         : <>Listen for {sound.cue}</>}</p>
-      <button className="primary" disabled={!ready || !!warning || outside} onClick={onTry}>Compare A and B</button>
-    </div>}
-    {!manualOpen && setLayer && <div className="ft-layers">
+      <button className="primary ft-adjust" disabled={!ready || !!warning || outside} onClick={onTry}>
+        Adjust {number(range.lowHz)}–{number(range.highHz)} Hz <Icon name="next" size={16} />
+      </button>
+    </div>
+    {setLayer && <div className="ft-layers">
       <div className="seg" role="group" aria-label="Graph view">
         {(['both', 'preference', 'correction', 'manual'] as const).map(key =>
-          (key !== 'correction' || hasCorrection) && (key !== 'manual' || hasManual) &&
-          <button key={key} aria-pressed={layer === key} onClick={() => setLayer(key)}>{layerNames[key]}</button>)}
+          (key !== 'correction' || hasCorrection) && (key !== 'manual' || filters.length > 0) &&
+          <button key={key} aria-pressed={layer === key} onClick={() => {
+            if (manualOpen && (key === 'preference' || key === 'correction')) setManualOpen(false)
+            setLayer(key)
+          }}>{layerNames[key]}</button>)}
       </div>
       <small>{layer === 'both' ? 'You’ll hear the full EQ in every view.'
         : layer === 'preference' ? 'This shows your Balance and Fine tune changes. You still hear the full EQ.'
         : layer === 'manual' ? 'Manual filters only. A/B changes Preference, not these filters.'
         : `${hasBase ? 'Starting EQ and Sweep' : 'Sweep'} only. Fine tune changes Preference, not this curve.`}</small>
     </div>}
-    {!manualOpen && <FrequencyPlot {...plot} onRangeChange={change} />}
-    <ManualFilters filters={filters} onFilters={onFilters} manualOpen={manualOpen} setManualOpen={setManualOpen}
-      curve={plot.curve} withoutManual={withoutManual} upperHz={upperHz} />
+    <FrequencyPlot {...plot} onRangeChange={change}
+      before={manualReference ? withoutManual : plot.before} manualReference={manualReference}
+      minTop={filters.length && editable ? 10 : 0} editor={manualOpen && editable ? editor : undefined} />
+    <ManualFilters {...editor} manualOpen={manualOpen} upperHz={upperHz} setManualOpen={open => {
+      if (open && !editable) setLayer?.('both')
+      setManualOpen(open)
+    }} />
   </section>
 }

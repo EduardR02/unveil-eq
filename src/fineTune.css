@@ -10,7 +10,8 @@
 }
 .ft-detail select { height: 42px; font-weight: 640 }
 .ft-detail p { text-wrap: balance; padding-left: 20px; border-left: 1px solid var(--line) }
-.ft-detail button { min-width: 166px }
+.mu-range-hint strong, .ft-caption strong { color: var(--fine) }
+.ft-adjust { min-width: 218px; justify-content: space-between; font-variant-numeric: tabular-nums }
 .ft-bounds, .ft-bounds label { display: flex; align-items: center }
 .ft-bounds { gap: 16px; color: var(--muted); font-size: 14px }
 .ft-bounds label { gap: 6px }
@@ -75,8 +76,7 @@
 }
 
 .ft-caption, .ft-readout { display: flex; align-items: center; justify-content: space-between; gap: 12px }
-.ft-key-hint, .ft:has(.ft-track :focus-visible) .ft-drag-hint { display: none }
-.ft:has(.ft-track :focus-visible) .ft-key-hint { display: inline }
+.ft-caption { min-height: 46px }
 .ft-info { flex: none; display: grid; gap: 4px }
 .ft-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 13px }
 .ft-legend span { display: inline-flex; align-items: center; gap: 6px }
@@ -86,10 +86,7 @@
 .ft-readout strong, .ft-readout b { font: 400 14px/1.5 var(--mono); color: var(--fg) }
 .ft-readout > b, .ft[data-solo] .ft-readout { color: var(--step) }
 
-/* Only the numbered points capture touches. The rest of the plot can scroll. */
-.ft .eq-graph:has(.mf-plot) { padding-top: 16px }
-.mf-plot { touch-action: pan-y pinch-zoom; cursor: default }
-.mf-plot .mf-point {
+.ft-track .mf-point {
   position: absolute; transform: translate(-50%, -50%); touch-action: none;
   padding: 0; width: 44px; height: 44px; border: 0; border-radius: 50%;
   color: var(--step); background: transparent; cursor: grab; outline-offset: -6px;
@@ -99,24 +96,34 @@
   font: 400 13px/1 var(--mono); background: var(--bg);
 }
 .mf-point span { border: 1.5px solid var(--step); box-shadow: 0 0 0 2px var(--bg) }
-.mf-point:is([aria-pressed='true'], :focus-visible, :hover) { z-index: 1 }
+.mf-point { z-index: 2 }
+.mf-point:is([aria-pressed='true'], :focus-visible, :hover) { z-index: 3 }
 .mf-point:is([aria-pressed='true'], :focus-visible, :hover) span,
 .mf-row[data-selected] .mf-index { color: var(--bg); background: var(--step) }
 .mf-point:active { cursor: grabbing }
-.mf-add { display: flex; align-items: center; flex-wrap: wrap; margin-left: auto; gap: 8px }
-.mf-add button { padding-inline: 12px; gap: 5px }
+.mf-tools, .mf-add { display: flex; align-items: center }
+.mf-tools { flex-wrap: wrap; justify-content: space-between; gap: 4px 16px }
+.mf-add { gap: 8px }
+.mf-add > span { color: var(--muted); font-size: 14px; margin-right: 4px }
+.mf-add button { padding-inline: 10px; color: var(--fg); white-space: nowrap }
 .mf-add svg { color: var(--step) }
 .mf-list, .mf-row, .mf-values, .mf-row label { display: grid; min-width: 0 }
-.mf-list { gap: 8px }
+.mf-list { gap: 6px }
 .mf-row {
-  grid-template-columns: 24px minmax(160px, 1fr) 64px minmax(0, 2.8fr) 42px;
-  align-items: end; gap: 8px 12px;
+  grid-template-columns: 24px minmax(128px, 1fr) 58px minmax(0, 3fr) 42px;
+  align-items: end; gap: 8px clamp(12px, 2cqi, 24px);
 }
 .mf-index { margin-block: 9px; color: var(--muted); background: var(--panel) }
-.mf-row label { gap: 4px; color: var(--muted); font-size: 13px; font-weight: 650 }
-.mf-values { grid-template-columns: minmax(0, 1.25fr) repeat(2, minmax(0, 1fr)); gap: 12px }
-.mf-row input[type='number'], .mf-row select { width: 100%; height: 42px }
+.mf-row label { color: var(--muted); font-size: 13px }
+.mf-values { grid-template-columns: minmax(0, 1.25fr) repeat(2, minmax(0, 1fr)); gap: clamp(12px, 2cqi, 24px) }
+.mf-row input[type='number'], .mf-row select {
+  width: 100%; height: 42px; padding-inline: 0; border: 0; border-bottom: 1px solid var(--line);
+  border-radius: 0; background: transparent;
+}
+.mf-row select option { background: var(--panel) }
 .mf-row input[type='number'] { appearance: textfield; font: 400 16px/1.3 var(--mono) }
+.mf-row :is(input[type='number'], select):is(:hover, :focus) { border-color: var(--step) }
+.mf-row input[type='number'][aria-invalid='true'] { border-color: var(--amber) }
 .mf-row small { grid-column: 1 / -1 }
 .mf-power { background: transparent; padding-inline: 6px; gap: 6px; color: var(--muted) }
 .mf-power::before { content: ''; width: 8px; height: 8px; border-radius: 50%; border: 1px solid }
@@ -127,20 +134,20 @@
   .mf-row:not(:first-child) label span { display: none }
 }
 @container editor (width < 700px) {
-  .mf-add { width: 100%; gap: 6px }
-  .mf-add button { flex: auto; padding-inline: 4px; font-size: 13px; gap: 4px }
+  .mf-add { width: 100%; gap: 0; justify-content: space-between }
+  .mf-add button { padding-inline: 2px; font-size: 13px; gap: 4px }
+  .mf-add svg { width: 20px }
   .mf-row { grid-template-columns: 24px minmax(0, 1fr) 60px 42px; gap: 8px }
-  .mf-row + .mf-row { border-top: 1px solid var(--line); padding-top: 8px }
-  .mf-row select { font-size: 16px; padding-inline: 6px }
-  .mf-values { grid-column: 1 / -1; gap: 6px }
-  .mf-row input[type='number'] { padding-inline: 6px }
+  .mf-row + .mf-row { padding-top: 12px }
+  .mf-row select { font-size: 16px }
+  .mf-values { grid-column: 1 / -1; gap: 10px }
   .mf-delete { grid-area: 1 / 4 }
 }
 @container editor (width < 355px) {
   .mf-values label { font-size: 12px }
   .mf-add button { font-size: 12px; gap: 2px }
   .mf-row { column-gap: 4px }
-  .mf-row input[type='number'] { padding-inline: 3px }
+  .mf-add > span { font-size: 12px; margin-right: 0 }
   .ft-layers .seg { flex-wrap: wrap }
   .ft-layers .seg button { flex: 1 1 40% }
 }
@@ -149,25 +156,27 @@
   .ft { gap: 6px }
   .ft .eq-graph { padding-bottom: 26px }
 }
-@container editor (width < 1020px) {
-  .ft-detail { grid-template-columns: 224px 1fr auto }
-  .ft-detail p { grid-column: 1 / -1; grid-row: 2; padding-left: 0; border-left: 0 }
-}
 @container editor (width < 730px) {
   .ft-layers { flex-direction: column; align-items: stretch }
   .ft-layers small { min-height: 2lh }
   .ft-caption { flex-direction: column; align-items: stretch; gap: 8px }
+  .ft-caption p { min-height: 2lh }
   .ft-readout { justify-content: flex-start }
   .ft-readout:not(:has(.ft-change)) strong { margin-left: auto }
 }
-@container editor (width < 796px) {
+@container editor (width < 1050px) {
+  .ft-detail { grid-template-columns: 224px 1fr auto }
+  .ft-detail p { grid-column: 1 / -1; grid-row: 2; padding-left: 0; border-left: 0 }
+}
+@container editor (width < 820px) {
   .ft-detail { grid-template-columns: 1fr auto; gap: 12px }
-  .ft-detail button { grid-column: 2; grid-row: 2 }
   .ft-detail p { grid-column: 1 }
+  .ft-adjust { grid-column: 2; grid-row: 2 }
 }
 @container editor (width < 570px) {
   .ft-detail { grid-template-columns: minmax(0, 1fr); gap: 12px }
-  .ft-detail button, .ft-detail p { grid-area: auto }
+  .ft-detail p, .ft-adjust { grid-area: auto }
+  .ft-adjust { justify-content: center }
   .ft-detail select { font-size: 16px; width: 100% }
   .ft-bounds { grid-column: 1 / -1; justify-content: space-between; gap: 8px; font-size: 13px }
   .ft-bounds label { gap: 4px }
@@ -175,6 +184,7 @@
   .ft-readout, .ft-readout strong, .ft-readout b { font-size: 13px }
 }
 @container editor (width < 380px) {
+  .ft .mu-preset-bar .mf-advice { min-width: 100% }
   .ft-layers .seg button { padding-inline: 5px }
   .ft-detail p { min-height: 2lh }
 }

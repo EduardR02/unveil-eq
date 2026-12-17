@@ -582,13 +582,14 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
                 if (f) replay(f, f)
               }}
               onContextMenu={e => e.preventDefault()}>
-              <Icon name="flag" />{holding ? 'Release' : 'Mark spot'}<kbd>Space</kbd>
+              <Icon name="flag" />{holding ? 'Marking…' : <>Mark spot<kbd>Hold Space</kbd></>}
             </button>}
           </div>
           {!complete && <div className="sw-cue" id="sw-cue">
-            {holding ? 'Release to loop the marked section.' : !playing && cursor !== start
+            {holding ? 'Release when the spot ends to hear it again.' : !playing && cursor !== start
               ? 'Drag across the graph to listen, then mark the exact spot.'
-              : <>Hold <span className="sw-shortcut"><kbd>Space</kbd> or </span><strong>Mark spot</strong> through a jump or dip. Release to replay it.{!playing && ' You can also drag across the graph to listen.'}</>}
+              : playing ? 'Hold the button until the jump or dip ends. Release to replay it.'
+              : <>Hold <span className="sw-shortcut"><strong>Space</strong> or </span><strong>Mark spot</strong> until the jump or dip ends. You can also drag across the graph to listen.</>}
           </div>}
           <div className="sw-direction-controls">
             {(playing || cursor !== start) && <button className="ghost icon" title="Back to start" aria-label="Back to start" disabled={!!holding || pending} onClick={() => seek(start)}><Icon name="rewind" size={21} /></button>}

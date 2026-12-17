@@ -89,7 +89,10 @@ export function decodeSession(value: unknown): Session {
       clean.range = { lowHz: range.lowHz, highHz: range.highHz }
     }
     if (choice.fineTune === true) clean.fineTune = true
-    if (Array.isArray(choice.music) && choice.music.length <= 32 && choice.music.every(isTrackKey)) clean.music = [...choice.music]
+    if (Array.isArray(choice.music) && choice.music.length <= 32) {
+      const music = choice.music.filter(isTrackKey)
+      if (music.length) clean.music = music
+    }
     return clean
   })
   let resume = session.resume

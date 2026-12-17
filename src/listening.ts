@@ -6,17 +6,15 @@ export const picks = [
 ]
 
 export const musicEvents = new Set([
-  'choose:builtIn', 'add:files', 'connect:tab', 'click:playlist', ...picks.map(p => `click:${p.id}`),
-  'play:bugablue', 'play:marriage-of-figaro', 'play:file', 'play:tab',
+  'add:files', 'connect:tab', 'click:playlist', ...picks.map(p => `click:${p.id}`),
+  'play:file', 'play:tab',
 ])
 
-// Only the two public assets have names. File numbers are local to a tuning;
-// a shared tab is a source, never evidence of a particular song or song count.
-export type TrackKey = 'bugablue' | 'marriage-of-figaro' | 'tab' | number
+// File numbers are local to a tuning. A shared tab is a source, not a song count.
+export type TrackKey = 'tab' | number
 type Round = { music?: TrackKey[] }
 export function isTrackKey(value: unknown): value is TrackKey {
-  return value === 'bugablue' || value === 'marriage-of-figaro' || value === 'tab'
-    || typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+  return value === 'tab' || typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 }
 
 export function fileNumbers(history: Round[]) {
@@ -37,7 +35,7 @@ export function fileNumbers(history: Round[]) {
   }
 }
 
-export type ListeningSummary = { rounds: number; builtIns: number; files: number; tab: boolean }
+export type ListeningSummary = { rounds: number; files: number; tab: boolean }
 
 export function listeningSummary(choices: Round[]): ListeningSummary | null {
   const heard = new Set<TrackKey>()
@@ -49,7 +47,5 @@ export function listeningSummary(choices: Round[]): ListeningSummary | null {
   }
   if (!rounds) return null
   const tab = heard.delete('tab')
-  let files = 0
-  for (const key of heard) if (typeof key === 'number') files++
-  return { rounds, builtIns: heard.size - files, files, tab }
+  return { rounds, files: heard.size, tab }
 }

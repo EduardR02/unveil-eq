@@ -138,22 +138,35 @@ test('reject free text, invalid ranges, unwanted properties, cross-site and over
 test('music actions accumulate separately from plays, rejecting unlisted videos, URLs and personal data', async () => {
   const { db, send } = setup()
   try {
-    const actions = ['choose:builtIn', 'add:files', 'connect:tab', 'click:playlist', ...picks.map(p => `click:${p.id}`)]
+    const actions = ['add:files', 'connect:tab', 'click:playlist', ...picks.map(p => `click:${p.id}`)]
     for (const action of actions) expect(await send('music', action)).toBe(204)
     expect(db.query("SELECT count(*) AS n FROM music_usage WHERE event LIKE 'play:%'").get()).toEqual({ n: 0 })
-    for (const play of ['play:file', 'play:tab', 'play:bugablue', 'play:marriage-of-figaro']) {
-      expect(await send('music', play)).toBe(204)
-    }
+    const plays = ['play:file', 'play:tab']
+    for (const play of plays) expect(await send('music', play)).toBe(204)
     expect(await send('music', 'click:playlist')).toBe(204)
-    for (const bad of ['click:unlisted123', 'https://example.com', 'play:private.mp3', { name: 'click:playlist' }, ['play:tab']]) {
+    for (const bad of ['choose:builtIn', 'play:bugablue', 'play:marriage-of-figaro',
+      'click:unlisted123', 'https://example.com', 'play:private.mp3', { name: 'click:playlist' }, ['play:tab']]) {
       expect(await send('music', bad)).toBe(400)
     }
     expect(await send('music', 'play:tab', 'https://other.invalid')).toBe(403)
     expect(await send('music', 'a'.repeat(65))).toBe(413)
     expect(db.query('SELECT event, total FROM music_usage WHERE total > 1').all()).toEqual([{ event: 'click:playlist', total: 2 }])
-    expect(db.query('SELECT sum(total) AS n FROM music_usage').get()).toEqual({ n: actions.length + 5 })
+    expect(db.query('SELECT sum(total) AS n FROM music_usage').get()).toEqual({ n: actions.length + plays.length + 1 })
     expect(db.query('SELECT * FROM traffic').all()).toEqual([])
   } finally { db.close() }
+})
+
+test('resuming a tuning ignores retired recordings without dropping choices or other sources', () => {
+  const restored = decodeSession({ ...session, choices: [
+    { ...session.choices[0], music: ['bugablue'] },
+    { ...session.choices[1], music: ['marriage-of-figaro', 4, 'tab'] },
+    { ...session.choices[2], music: [4, 'bugablue'] },
+  ] })
+  expect(restored.choices).toEqual([
+    session.choices[0], { ...session.choices[1], music: [4, 'tab'] }, { ...session.choices[2], music: [4] },
+  ])
+  expect(listeningSummary(restored.choices)).toEqual({ rounds: 2, files: 1, tab: true })
+  expect(listeningSummary(restored.choices.slice(0, 1))).toBeNull()
 })
 
 test('shared listening counts deduplicate auditions, follow undo and never identify files or infer songs from a tab', async () => {
@@ -163,20 +176,20 @@ test('shared listening counts deduplicate auditions, follow undo and never ident
     const key = fileNumbers([])
     const first = key(file('private.mp3'))
     const saved: Session = { ...session, choices: [
-      { ...session.choices[0], music: [first, 'bugablue', 'tab'] },
-      { ...session.choices[1], music: ['tab', key(file('private.mp3')), 'bugablue'] },
-      { ...session.choices[2], music: [key(file('different.mp3')), 'marriage-of-figaro'] },
+      { ...session.choices[0], music: [first, 'tab'] },
+      { ...session.choices[1], music: ['tab', key(file('private.mp3'))] },
+      { ...session.choices[2], music: [key(file('different.mp3'))] },
     ] }
-    expect(listeningSummary(saved.choices.slice(0, -1))).toEqual({ rounds: 2, tab: true, files: 1, builtIns: 1 })
+    expect(listeningSummary(saved.choices.slice(0, -1))).toEqual({ rounds: 2, tab: true, files: 1 })
     expect(fileNumbers(saved.choices)(file('third.mp3'))).toBeGreaterThan(2)
-    expect(listeningSummary([{ music: ['tab'] }, {}])).toEqual({ rounds: 1, tab: true, files: 0, builtIns: 0 })
+    expect(listeningSummary([{ music: ['tab'] }, {}])).toEqual({ rounds: 1, tab: true, files: 0 })
     expect(data.listening).toBeNull()
     const body = tuningPayload(saved, flat(), preference(saved.choices), models, tuningRef)!
     expect(body.choices).toEqual(data.choices)
-    expect(body.listening).toEqual({ rounds: 3, tab: true, files: 2, builtIns: 2 })
+    expect(body.listening).toEqual({ rounds: 3, tab: true, files: 2 })
     expect(await send('tuning', body)).toBe(204)
-    for (const invalid of [{ files: -1 }, { builtIns: 3 }, { rounds: 0 }, { rounds: 4 }, { tab: 'title' }, { file: 'private.mp3' },
-      { rounds: 1, builtIns: 0, files: 0, tab: false }]) {
+    for (const invalid of [{ files: -1 }, { builtIns: 0 }, { rounds: 0 }, { rounds: 4 }, { tab: 'title' }, { file: 'private.mp3' },
+      { rounds: 1, files: 0, tab: false }]) {
       expect(await send('tuning', { ...body, listening: { ...body.listening, ...invalid } })).toBe(400)
     }
     const decoded = decodeSession(structuredClone(saved))

@@ -355,7 +355,7 @@ export function Music({ session, update, correction, rawPreference, preferred, c
     }
     if (key === 'escape') { clearPointerFocus(); deck.stop(); return }
     if (target.closest('select,textarea,input:not([type=range]),[contenteditable]')) return
-    if (key === ' ' && (!target.closest('button,label,summary') || target === pointerButton.current)) {
+    if (key === ' ' && deck.hasSource && (!target.closest('button,label,summary') || target === pointerButton.current)) {
       e.preventDefault(); clearPointerFocus(); if (!e.repeat) deck.toggle()
     } else if (target.closest('[role=slider]')) return
     else if (key === 'a' || key === 'b' || (compare && abx && key === 'x')) {
@@ -391,7 +391,7 @@ export function Music({ session, update, correction, rawPreference, preferred, c
   const undoButton = last && (!fine || last.fineTune) && <button className="ghost" onClick={undo}>
     <Icon name="undo" size={15}/> {last.fineTune && !fine ? 'Undo fine tune' : 'Undo last'}
   </button>
-  const keys = <span className="mu-keys"><kbd>Space</kbd> {deck.live ? 'Mute' : 'Play'} <kbd data-side="A">A</kbd><kbd data-side="B">B</kbd>{abx && <kbd>X</kbd>} Switch</span>
+  const keys = deck.hasSource && <span className="mu-keys"><kbd>Space</kbd> {deck.live ? 'Mute' : 'Play'} <kbd data-side="A">A</kbd><kbd data-side="B">B</kbd>{abx && <kbd>X</kbd>} Switch</span>
   const heardAll = heard === (abx ? 7 : 3)
   // Space controls playback after a pointer click, but activates a button reached by Tab.
   return <div className="mu" onBlurCapture={() => { pointerButton.current = null }}
@@ -427,7 +427,9 @@ export function Music({ session, update, correction, rawPreference, preferred, c
           </div>
           : <div className="mu-range-hint">
             <h2>Does anything still sound off?</h2>
-            <p>Drag across the graph to hear a range on its own. Then choose <strong>Adjust</strong> to compare two versions in the full mix.</p>
+            <p>{deck.hasSource
+              ? <>Drag across the graph to hear a range on its own. Then choose <strong>Adjust</strong> to compare two versions in the full mix.</>
+              : 'Choose music above to hear a range on its own and compare adjustments.'}</p>
           </div>}
       </div>
       <FineTune curve={graphCurve} before={beforeFineTune} range={selection} upperHz={upperHz} onRangeChange={setSelection}

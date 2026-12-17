@@ -37,12 +37,27 @@
   background: transparent; color: var(--step); border-color: color-mix(in srgb, var(--step) 50%, var(--line));
 }
 .song-methods .is-tab + .is-files .button:hover { background: color-mix(in srgb, var(--step) 9%, var(--bg)) }
-.song-alert, .song-status, .song-note { font-size: 14px }
+.song-alert, .song-note { font-size: 14px }
 .song-choice[data-drop] .is-files .button, .dk-player[data-drop] {
   outline: 2px solid var(--step); outline-offset: 3px;
 }
-.song-skip, .song-back { justify-self: start; padding-inline: 8px; margin-left: -8px; min-height: 36px; font-size: 14px }
-.song-back { color: var(--step); margin-block: -8px -10px }
+.song-back {
+  justify-self: start; padding-inline: 8px; margin: -8px 0 -10px -8px;
+  min-height: 36px; font-size: 14px; color: var(--step);
+}
+
+.song-prompt {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px 18px;
+}
+.song-prompt small { display: block }
+.song-prompt .song-playlist {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 36px;
+  font-size: 14px; color: var(--mint); text-decoration: none;
+}
+.song-prompt .song-playlist svg { transform: rotate(-45deg) }
+.song-prompt .song-methods { gap: 8px }
+.song-prompt .song-method { flex-basis: auto }
+.song-prompt .song-method > :first-child { min-height: 42px; padding-inline: 12px; font-size: 14px }
 
 .song-aside {
   padding-left: clamp(24px, 4vw, 44px); border-left: 1px solid var(--line);
@@ -64,7 +79,7 @@
 .song-meta small { display: block; margin-top: 3px; line-height: 1.4; font-size: 13px }
 .song-genre { color: var(--step); font-size: 13px }
 .song-aside .song-playlist { color: var(--mint); padding-block: 18px }
-.song-playlist strong { grid-column: 2 / 4 }
+.song-aside .song-playlist strong { grid-column: 2 / 4 }
 .song-list a:is(:hover, :focus-visible) :is(strong, .song-num),
 .song-aside a:is(:hover, :focus-visible) > svg:last-child { color: var(--mint) }
 .song-playlist:is(:hover, :focus-visible) strong { color: var(--fg) }
@@ -74,6 +89,10 @@
   .song-choice { grid-template-columns: minmax(0, 1fr); margin: 0 auto; max-width: 640px; padding-top: 0; gap: 26px }
   .song-start { gap: 16px }
   .song-aside { padding-left: 0; border-left: 0; padding-top: 22px; border-top: 1px solid var(--line) }
+}
+@media (max-width: 760px) {
+  .song-prompt { grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px }
+  .song-prompt .song-methods { grid-column: 1 / -1 }
 }
 @media (max-width: 540px) {
   .song-traits { gap: 12px }

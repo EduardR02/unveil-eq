@@ -19,6 +19,17 @@ function trackLink(key: string) {
   return { onClick: count, onAuxClick: (event: React.MouseEvent) => { if (event.button === 1) count() } }
 }
 
+function PlaylistLink({ compact = false }: { compact?: boolean }) {
+  return <a className="song-playlist" {...trackLink('playlist')} href={`https://www.youtube.com/playlist?list=${playlist}`} target="_blank" rel="noopener noreferrer">
+    {!compact && <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M2 5h19M2 11h10M2 17h7" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+      <path d="M15 10.5v10l8-5z" fill="currentColor" stroke="currentColor" strokeLinejoin="round" />
+    </svg>}
+    <strong>{compact ? 'Playlist' : 'Full Unveil EQ playlist'}</strong>
+    <Icon name="next" size={16} />
+  </a>
+}
+
 function Recommendations({ tabCapture }: { tabCapture: boolean }) {
   return <aside className="song-aside">
     <p className="eyebrow">YouTube</p>
@@ -36,24 +47,20 @@ function Recommendations({ tabCapture }: { tabCapture: boolean }) {
         </a>
       </li>)}
     </ol>
-    <a className="song-playlist" {...trackLink('playlist')} href={`https://www.youtube.com/playlist?list=${playlist}`} target="_blank" rel="noopener noreferrer">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path d="M2 5h19M2 11h10M2 17h7" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-        <path d="M15 10.5v10l8-5z" fill="currentColor" stroke="currentColor" strokeLinejoin="round" />
-      </svg>
-      <strong>Full Unveil EQ playlist</strong>
-      <Icon name="next" size={16} />
-    </a>
+    <PlaylistLink />
   </aside>
 }
 
 type AddSongs = (files: File[]) => void
 const formats = 'audio/*,.wav,.mp3,.flac,.m4a,.aac,.ogg,.opus'
 
-export function SongPicker({ add, primary = false, label }: { add: AddSongs; primary?: boolean; label?: string }) {
-  const text = label ?? (primary ? 'Choose music files' : 'Add song')
-  return <label className={`button ${primary ? 'primary' : 'ghost dk-upload'}`} title="Add one or more songs · files stay on this device">
-    <Icon name={primary ? 'music' : 'plus'} /><span>{text}</span>
+export function SongPicker({ add, primary = false, compact = false, label }: {
+  add: AddSongs; primary?: boolean; compact?: boolean; label?: string
+}) {
+  const text = label ?? (compact ? 'Use files' : primary ? 'Choose music files' : 'Add song')
+  const style = compact ? 'ghost dk-live-btn' : primary ? 'primary' : 'ghost dk-upload'
+  return <label className={`button ${style}`} title="Add one or more songs · files stay on this device">
+    <Icon name={primary || compact ? 'music' : 'plus'} size={compact ? 15 : undefined} /><span>{text}</span>
     <input aria-label={text} type="file" accept={formats} multiple onChange={e => {
       const files = Array.from(e.target.files ?? [])
       e.target.value = ''
@@ -85,10 +92,48 @@ export function SongArea({ add, children, intro = false, live = false }: {
   </section>
 }
 
-export function SongChoice({ add, skip, back, captureTab, liveError, liveNotice }: {
-  add: AddSongs; skip: () => void; back?: () => void; captureTab?: () => void; liveError?: string; liveNotice?: string
+const tabGuidance = 'To listen from a tab, use Chrome or Edge on a computer.'
+
+function SongMethods({ add, captureTab, resumeFiles, intro = false }: {
+  add: AddSongs; captureTab?: () => void; resumeFiles?: () => void; intro?: boolean
 }) {
-  const tabCapture = !!captureTab && canCaptureTab()
+  return <div className="song-methods">
+    {captureTab && <div className="song-method is-tab">
+      <button className="primary" onClick={captureTab}>
+        <Icon name="tab" /> Listen from a tab
+      </button>
+      {intro && <small>Select the tab playing your music and leave <strong>Share tab audio</strong> on.</small>}
+    </div>}
+    <div className="song-method is-files">
+      {resumeFiles ? <button className="button primary" onClick={resumeFiles}>
+        <Icon name="music" /> Return to files
+      </button> : <SongPicker add={add} primary />}
+      {intro && <small><span>Drop files here to </span><span className="song-touch">You can </span>loop the same passage for a closer comparison.</small>}
+    </div>
+  </div>
+}
+
+export function MusicPrompt({ add, captureTab, resumeFiles, ended, liveError }: {
+  add: AddSongs; captureTab: () => void; resumeFiles?: () => void; ended: boolean; liveError: string
+}) {
+  const tabCapture = canCaptureTab() ? captureTab : undefined
+  return <SongArea add={add} live>
+    <div className="song-prompt">
+      <div>
+        <strong role="status">{ended ? 'Tab sharing ended' : 'Add music to continue'}</strong>
+        {!tabCapture && <small>{tabGuidance}</small>}
+      </div>
+      <PlaylistLink compact />
+      <SongMethods add={add} captureTab={tabCapture} resumeFiles={resumeFiles} />
+    </div>
+    {liveError && <p className="dk-error" role="alert">{liveError}</p>}
+  </SongArea>
+}
+
+export function SongChoice({ add, back, captureTab, liveError }: {
+  add: AddSongs; back?: () => void; captureTab?: () => void; liveError?: string
+}) {
+  const tabCapture = captureTab && canCaptureTab() ? captureTab : undefined
   return <SongArea add={add} intro>
     <div className="song-start">
       {back ? <button className="ghost song-back" autoFocus onClick={back}>
@@ -108,26 +153,11 @@ export function SongChoice({ add, skip, back, captureTab, liveError, liveNotice 
         </ul>
       </div>
       <div className="song-actions">
-        <div className="song-methods">
-          {tabCapture && <div className="song-method is-tab">
-            <button className="primary" onClick={captureTab}>
-              <Icon name="tab" /> Listen from a tab
-            </button>
-            <small>Select the tab playing your music and leave <strong>Share tab audio</strong> on.</small>
-          </div>}
-          <div className="song-method is-files">
-            <SongPicker add={add} primary />
-            <small><span>Drop files here to </span><span className="song-touch">You can </span>loop the same passage for a closer comparison.</small>
-          </div>
-        </div>
-        {!tabCapture && <p className="song-note">To listen from a browser tab, open Unveil EQ in Chrome or Edge on a computer.</p>}
+        <SongMethods add={add} captureTab={tabCapture} intro />
+        {!tabCapture && <p className="song-note">{tabGuidance}</p>}
         {liveError && <p className="song-alert" role="alert">{liveError}</p>}
-        {!liveError && liveNotice && <p className="song-status" role="status">{liveNotice}</p>}
-        {!back && <button className="ghost song-skip" onClick={skip}>
-          Use built-in tracks (not recommended) <Icon name="next" size={16} />
-        </button>}
       </div>
     </div>
-    <Recommendations tabCapture={tabCapture} />
+    <Recommendations tabCapture={!!tabCapture} />
   </SongArea>
 }

@@ -123,10 +123,9 @@ export function validTuning(data: unknown): data is Tuning {
   const { model, target, settings, pass, upperHz, marks, balanceEnd, balanceComplete, choices, correction } = data
   if (data.version !== 1 || data.catalog !== fingerprint || !(model === null || integer(model, 0, codes.length - 1))) return false
   const usage = data.listening
-  if (usage !== null && !(fields(usage, ['rounds', 'builtIns', 'files', 'tab'])
+  if (usage !== null && !(fields(usage, ['rounds', 'files', 'tab'])
     && Array.isArray(choices) && integer(usage.rounds, 1, choices.length)
-    && integer(usage.builtIns, 0, 2) && integer(usage.files, 0, 65535)
-    && typeof usage.tab === 'boolean' && (usage.tab || usage.files || usage.builtIns))) return false
+    && integer(usage.files, 0, 65535) && typeof usage.tab === 'boolean' && (usage.tab || usage.files > 0))) return false
   if (!(target === 'none' || target === null && model === null || model !== null && (target === 'AutoEq' || target === 'Diamond'))) return false
   if (!fields(settings, ['low', 'high', 'pace', 'delay'])
     && !(fields(settings, ['low', 'high', 'pace', 'delay', 'linearSeconds']) && between(settings.linearSeconds, 2, 200))) return false

@@ -10,28 +10,17 @@ import type { MusicProfile } from './musicProfile'
 import type { Comparison } from './loudness'
 import type { ChoiceRange } from './inference'
 import { clock, player, type Session } from './session'
-import { tracks } from './tracks'
-import { isTrackKey } from './listening'
 import { countMusic } from './traffic'
-import { SongArea, SongChoice, SongPicker } from './SongChoice'
+import { MusicPrompt, SongArea, SongChoice, SongPicker } from './SongChoice'
 import { Icon } from './ui'
 import './deck.css'
 
-type Source = typeof tracks[number] | File
-type Format = 'ogg' | 'flac'
 type LiveSource = { stream: MediaStream; label: string }
 type FrozenClip = { track: Track; label: string }
 type Track = {
   buffer: Recording & { duration: number }; wave: WaveLevels; best: (direction: ArrayLike<number>) => number
-  format: Format | null; anchor?: { focus: ArrayLike<number>; start: number }
 }
-const formatKey = 'eq.musicFormat'
 const idleLive: LiveState = { active: false, level: 0, silentMs: 0 }
-const vorbis = !!document.createElement('audio').canPlayType('audio/ogg; codecs="vorbis"')
-function preferredFormat(): Format {
-  if (!vorbis) return 'flac'
-  try { return localStorage.getItem(formatKey) === 'flac' ? 'flac' : 'ogg' } catch { return 'ogg' }
-}
 function releaseStream(stream?: MediaStream | null) {
   if (!stream) return
   for (const track of stream.getTracks()) {
@@ -42,9 +31,7 @@ function releaseStream(stream?: MediaStream | null) {
 const contain = (loop: Loop, position: number) => position >= loop.start && position < loop.end ? position : loop.start
 const time = (seconds: string) => `${clock(Number(seconds))}${seconds.slice(seconds.indexOf('.'))}`
 
-const title = (source: Source) => source instanceof File ? source.name : source.title
-
-async function preparePcm(sampleRate: number, channels: Float32Array<ArrayBuffer>[], format: Format | null, signal: AbortSignal): Promise<Track> {
+async function preparePcm(sampleRate: number, channels: Float32Array<ArrayBuffer>[], signal: AbortSignal): Promise<Track> {
   signal.throwIfAborted()
   const numberOfChannels = channels.length
   const length = channels[0].length
@@ -58,31 +45,19 @@ async function preparePcm(sampleRate: number, channels: Float32Array<ArrayBuffer
       worker.postMessage({ sampleRate, channels } satisfies Samples, channels.map(c => c.buffer))
     })
     const buffer = { sampleRate, numberOfChannels, length, duration, power, passages, getChannelData: (i: number) => out[i] }
-    return { buffer, wave: analysis.wave, best: clipSelector(analysis), format }
+    return { buffer, wave: analysis.wave, best: clipSelector(analysis) }
   } finally { worker.terminate() }
 }
 
-async function prepare(source: Source, format: Format, fallback: boolean, signal: AbortSignal): Promise<Track> {
-  async function decode() {
-    const audio = source instanceof File ? source : await fetch(`${source.file}.${format}`, { signal })
-    if (audio instanceof Response && !audio.ok) throw new Error(`Audio request failed: ${audio.status}`)
-    const data = await audio.arrayBuffer()
-    signal.throwIfAborted()
-    return player.decodeAudioData(data)
-  }
-  let decoded: AudioBuffer
-  try { decoded = await decode() }
-  catch (error) {
-    // HTML media support doesn't guarantee that Web Audio can decode the file.
-    if (!fallback || signal.aborted || source instanceof File) throw error
-    format = format === 'ogg' ? 'flac' : 'ogg'
-    decoded = await decode()
-  }
+async function prepare(source: File, signal: AbortSignal): Promise<Track> {
+  const data = await source.arrayBuffer()
+  signal.throwIfAborted()
+  const decoded = await player.decodeAudioData(data)
   signal.throwIfAborted()
   // Move ownership both ways. The decoder's AudioBuffer becomes detached;
   // keep the returned PCM directly and only allocate a Web Audio clip at play.
   const channels = Array.from({ length: decoded.numberOfChannels }, (_, i) => decoded.getChannelData(i))
-  return preparePcm(decoded.sampleRate, channels, source instanceof File ? null : format, signal)
+  return preparePcm(decoded.sampleRate, channels, signal)
 }
 
 const Waveform = memo(function Waveform({ track, loop, head, elapsed, select, seek }: {
@@ -203,7 +178,8 @@ const Waveform = memo(function Waveform({ track, loop, head, elapsed, select, se
 
 export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve, focus: ArrayLike<number>, comparison: Comparison, right?: Curve,
   selection: ChoiceRange | null = null, alternate?: MusicProfile, firstBalance = false) {
-  const [songs, setSongs] = useState<readonly Source[]>(tracks)
+  const [songs, setSongs] = useState<File[]>([])
+  const [index, setIndex] = useState(0)
   const [musicView, setMusicView] = useState<'initial' | 'player' | 'guide'>('initial')
   const [live, setLive] = useState<LiveSource | null>(null)
   const [frozen, setFrozen] = useState<FrozenClip | null>(null)
@@ -211,7 +187,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
   const [freezing, setFreezing] = useState(false)
   const [liveState, setLiveState] = useState<LiveState>(idleLive)
   const [liveError, setLiveError] = useState('')
-  const [liveNotice, setLiveNotice] = useState('')
+  const [tabEnded, setTabEnded] = useState(false)
   const liveRef = useRef<LiveSource | null>(null)
   liveRef.current = live
   const frozenRef = useRef<FrozenClip | null>(null)
@@ -228,14 +204,14 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
   useLayoutEffect(() => {
     if (stage !== 'Balance' && musicView === 'guide') setMusicView('player')
   }, [stage, musicView])
-  const active = enabled && !choosing
-  const [index, setIndex] = useState(0)
+  // Ending a share must never start a previously loaded file.
+  const source = live || frozen || tabEnded ? undefined : songs[index]
+  const hasSource = !!(source || live || frozen)
+  const active = enabled && !choosing && hasSource
   const [expanded, setExpanded] = useState(false)
-  const [format, setFormat] = useState(preferredFormat)
-  const [formatError, setFormatError] = useState('')
-  const source = songs[index], next = (index + 1) % songs.length
+  const next = index + 1 < songs.length ? index + 1 : 0
   const options = useMemo(() => songs.map((song, i) =>
-    <option key={i} value={i}>{title(song)}{song instanceof File ? '' : ` · ${song.artist}`}</option>
+    <option key={i} value={i}>{song.name}</option>
   ), [songs])
   const [track, setTrack] = useState<Track | null>(null), [error, setError] = useState('')
   const [manual, setManual] = useState<Loop | null>(null), [cursor, setCursor] = useState({ at: 0 })
@@ -245,11 +221,11 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
   const seek = useCallback((at: number) => setCursor({ at }), [])
   const suggested = useMemo(() => {
     if (!track) return null
-    const start = track.anchor?.focus === focus ? track.anchor.start : track.best(focus)
+    const start = track.best(focus)
     return { start, end: Math.min(start + passageSeconds, track.buffer.duration) }
   }, [track, focus])
   const loop = manual ?? suggested
-  const activeTrack = frozen?.track ?? track
+  const activeTrack = frozen?.track ?? (source && track)
   const activeLoop = useMemo(() => {
     if (frozen) return manual ?? { start: 0, end: frozen.track.buffer.duration }
     return loop
@@ -260,13 +236,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
   const ready = active && (liveMode ? true : !!activeTrack)
   const playing = requested && ready
   const audible = playing && (!liveMode || liveState.active)
-  const heardTrack = useMemo(() => {
-    if (!audible) return null
-    if (live || frozen) return 'tab'
-    if (source instanceof File) return source
-    const key = source.file.slice(2)
-    return isTrackKey(key) ? key : null
-  }, [audible, live, frozen, source])
+  const heardTrack = audible ? source ?? 'tab' as const : null
   useEffect(() => {
     if (heardTrack !== null) countMusic(heardTrack instanceof File ? 'play:file' : `play:${heardTrack}`)
   }, [heardTrack])
@@ -346,13 +316,12 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
   async function startTabCapture() {
     if (capturing.current) return
     capturing.current = true
-    setLiveError('')
-    setLiveNotice('')
-    // Unlock audio within the click gesture before the browser picker opens.
-    void player.unlock().catch(() => {})
+    // The picker can be cancelled. Keep the current source until a new tab is ready.
+    const unlocked = player.unlock().then(() => true, () => false)
     try {
       const captured = await captureTabAudio()
-      if (!mounted.current) { releaseStream(captured.stream); return }
+      const canPlay = await unlocked
+      if (!mounted.current || !captured.stream.active) { releaseStream(captured.stream); return }
       countMusic('connect:tab')
       const onEnded = () => {
         if (liveRef.current?.stream !== captured.stream) return
@@ -365,7 +334,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
         if (!frozenRef.current) {
           stop()
           setLiveError('')
-          setLiveNotice('Tab sharing ended. Capture another tab or pick a track below.')
+          setTabEnded(true)
         }
       }
       for (const mediaTrack of captured.stream.getAudioTracks()) mediaTrack.onended = onEnded
@@ -384,35 +353,26 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
       setBufferedSec(0)
       setError('')
       setLiveState(idleLive)
+      setTabEnded(false)
       try {
-        await player.unlock()
-      } catch {
-        if (!mounted.current) { releaseStream(captured.stream); return }
         recorderRef.current = player.attachLiveBuffer(captured.stream, setBufferedSec)
-        setLive(captured)
-        setMusicView('player')
-        setLiveError('Tab connected, but audio couldn’t start. Check your output device and press Play.')
-        return
+      } catch (error) {
+        releaseStream(captured.stream)
+        setLive(null)
+        stop()
+        throw error
       }
-      if (!mounted.current) { releaseStream(captured.stream); return }
-      recorderRef.current = player.attachLiveBuffer(captured.stream, setBufferedSec)
-      const id = ++playId.current
-      intent.current = 'play'
       setLive(captured)
       setMusicView('player')
-      setRun(id)
+      const id = ++playId.current
+      intent.current = canPlay ? 'play' : null
+      setRun(canPlay ? id : null)
+      setLiveError(canPlay ? '' : 'Tab connected, but audio couldn’t start. Check your output device and unmute.')
     } catch (err) {
       const name = err instanceof DOMException || err instanceof Error ? err.name : ''
       const message = err instanceof Error ? err.message : ''
-      if (name === 'AbortError' || name === 'NotAllowedError') {
-        setLiveError(liveRef.current
-          ? 'Kept your current tab — tab switch was cancelled.'
-          : 'Tab capture was cancelled. Pick a music tab and click Share to listen live.')
-      } else if (/audio/i.test(message)) {
-        setLiveError(message)
-      } else {
-        setLiveError(message || 'Couldn’t capture tab audio. Keep “Share tab audio” checked and try again.')
-      }
+      if (name === 'AbortError' || name === 'NotAllowedError') return
+      setLiveError(message || 'Couldn’t capture tab audio. Keep “Share tab audio” checked and try again.')
     } finally {
       capturing.current = false
     }
@@ -423,7 +383,6 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
     if (!currentLive || !recorder || freezing || bufferedSec < MIN_LIVE_CLIP_SECONDS) return
     setFreezing(true)
     setLiveError('')
-    setLiveNotice('')
     recorder.setRecording(false)
     const ac = new AbortController()
     freezeAbort.current?.abort()
@@ -437,7 +396,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
         if (playing) recorder.setRecording(true)
         return
       }
-      const prepared = await preparePcm(trimmed.sampleRate, [trimmed.left, trimmed.right], null, ac.signal)
+      const prepared = await preparePcm(trimmed.sampleRate, [trimmed.left, trimmed.right], ac.signal)
       if (!mounted.current || ac.signal.aborted) return
       try { await player.unlock() } catch { /* handled on play if output blocked */ }
       if (!mounted.current || ac.signal.aborted) return
@@ -470,7 +429,6 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
     wasFrozen.current = true
     pauseStamp.current = null
     setLiveError('')
-    setLiveNotice('')
     setBufferedSec(0)
     setFrozen(null)
     setManual(null)
@@ -502,7 +460,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
     setCursor({ at: 0 })
     setLiveState(idleLive)
     setLiveError('')
-    setLiveNotice('')
+    setTabEnded(false)
   }
 
   function useFiles() {
@@ -516,63 +474,30 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
     if (intent.current === 'preview') stop()
     else if (player.playingMusic) player.stop()
     last.current = null
-    setIndex(next); setTrack(null); setManual(null); setCursor({ at: 0 }); setError(''); setFormatError(''); setLiveError(''); setLiveNotice('')
+    setIndex(next); setTrack(null); setManual(null); setCursor({ at: 0 }); setError(''); setLiveError('')
   }
 
   function addSongs(added: File[]) {
     countMusic('add:files')
-    if (liveRef.current || frozenRef.current) {
-      stop()
-      clearTabState()
-    }
+    if (liveRef.current || frozenRef.current || tabEnded) useFiles()
     setSongs([...songs, ...added])
     choose(songs.length)
     setMusicView('player')
   }
 
-  // Warm only the first compressed excerpt. Other tracks, especially FLAC,
-  // should cost nothing until the listener selects them.
-  const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
-  const warmFirst = !saveData && format === 'ogg' && (!stage || stage === 'Sweep') && source === tracks[0]
-  const switching = !!track?.format && track.format !== format
-  const load = !live && !frozen && !error && (active || warmFirst) && (!track || switching)
-
-  function changeFormat(next: Format) {
-    setError(''); setFormatError(''); setFormat(next)
-    try { localStorage.setItem(formatKey, next) } catch { /* Still applies to this session. */ }
-  }
-
-  const loaded = useEffectEvent((next: Track | null) => {
-    const actual = next?.format ?? track?.format
-    if (actual && actual !== format) {
-      setFormat(actual)
-      setFormatError(`Couldn’t load ${format === 'ogg' ? 'Vorbis' : 'FLAC'}. Using ${actual === 'ogg' ? 'Vorbis' : 'FLAC'} instead.`)
-    }
-    if (next) {
-      // Keep the selected passage when only the encoding changes.
-      if (track && suggested) {
-        next.anchor = { focus, start: suggested.start }
-        if (manual && manual.end === track.buffer.duration) setManual({ ...manual, end: next.buffer.duration })
-      }
-      setTrack(next)
-    } else if (!track) {
-      stop()
-      setError(source instanceof File
-        ? `Couldn’t open ${source.name}. Try a shorter, unprotected WAV or MP3.`
-        : `Couldn’t load ${title(source)}. You can also choose another track or add a song.`)
-    }
-  })
+  const load = active && !track && !error
   useEffect(() => {
-    if (!load) return
+    if (!load || !source) return
     const request = new AbortController()
-    // Leave the old version playing while a replacement downloads.
-    prepare(source, format, !switching && vorbis, request.signal).then(result => {
-      if (!request.signal.aborted) loaded(result)
+    prepare(source, request.signal).then(result => {
+      if (!request.signal.aborted) setTrack(result)
     }, () => {
-      if (!request.signal.aborted) loaded(null)
+      if (request.signal.aborted) return
+      stop()
+      setError(`Couldn’t open ${source.name}. Try a shorter, unprotected WAV or MP3.`)
     })
     return () => request.abort()
-  }, [load, source, format, switching])
+  }, [load, source, stop])
 
   async function start(preview = false) {
     if (!active || intent.current || (!liveMode && !activeTrack && error)) return
@@ -580,7 +505,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
     const id = ++playId.current
     try {
       await player.unlock()
-      if (id === playId.current) { setError(''); setLiveError(''); setLiveNotice(''); setRun(id) }
+      if (id === playId.current) { setError(''); setLiveError(''); setRun(id) }
     } catch {
       if (id === playId.current) {
         intent.current = null
@@ -653,12 +578,11 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
     return () => cancelAnimationFrame(frame)
   }, [liveMode, active, stage, activeTrack, activeLoop, cursor, playing, requested])
   const toggle = () => intent.current ? stop() : void start()
-  const name = title(source)
-  const extension = source instanceof File ? name.match(/\.[a-z0-9]{1,6}$/i)?.[0] ?? '' : ''
-  const recording = source instanceof File ? null : source
+  const name = source?.name ?? ''
+  const extension = name.match(/\.[a-z0-9]{1,6}$/i)?.[0] ?? ''
   const infoLabel = frozen ? 'Captured loop controls and loudness matching'
     : liveMode ? 'Live tab audio, clip looping and loudness matching'
-    : recording ? 'Loop controls, loudness matching, audio quality and track credits' : 'Loop controls, loudness matching and track info'
+    : 'Loop controls and loudness matching'
   const matching = <div><h3>Loudness matching</h3>
     <p>{comparison.mode === 'off' ? 'Matching is off, so a bass boost can make the whole song sound louder.'
       : liveMode ? 'We estimate loudness from the last few seconds of music. After changing songs, give it a few seconds or capture a loop to compare the same passage.'
@@ -672,11 +596,13 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
     : bufferedSec >= MIN_LIVE_CLIP_SECONDS ? `Loop last ${freezeSeconds}s` : 'Loop clip'
   const frozenTrimmed = !!frozen && !!activeLoop && (activeLoop.start > 0.05 || activeLoop.end < frozen.track.buffer.duration - 0.05)
   const back = guide ? () => setMusicView('player') : undefined
-  const panel = choosing ? <SongChoice add={addSongs} back={back} skip={() => {
-    countMusic('choose:builtIn')
-    setLiveError(''); setLiveNotice(''); setMusicView('player')
-  }}
-    captureTab={() => void startTabCapture()} liveError={liveError} liveNotice={liveNotice} /> : frozen ? <SongArea add={addSongs} live>
+  const filesButton = songs.length ? <button className="ghost dk-live-btn" onClick={useFiles}>
+    <Icon name="music" size={15} /><span>Return to files</span>
+  </button> : <SongPicker add={addSongs} compact />
+  const panel = choosing ? <SongChoice add={addSongs} back={back} captureTab={startTabCapture} liveError={liveError} />
+    : !hasSource ? <MusicPrompt add={addSongs} ended={tabEnded} captureTab={startTabCapture}
+      resumeFiles={songs.length ? useFiles : undefined} liveError={liveError} />
+    : frozen ? <SongArea add={addSongs} live>
     <div className="dk-head dk-head-live">
       <div className="dk-source">
         <button className="primary icon dk-play" disabled={!active} aria-label={requested ? 'Pause' : 'Play'} title="Play or pause (Space)" onClick={toggle}>
@@ -709,9 +635,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
           {live ? <i className="dk-dot" aria-hidden /> : <Icon name="tab" size={16} />}
           <span>{live ? 'Back to live' : 'Capture tab'}</span>
         </button>
-        <button className="ghost dk-live-btn" onClick={useFiles}>
-          <Icon name="music" size={15} /><span>Use files</span>
-        </button>
+        {filesButton}
       </div>
       <button className="dk-info ghost icon" aria-expanded={expanded} aria-controls="track-info"
         aria-label={infoLabel} title={infoLabel} onClick={() => setExpanded(!expanded)}>
@@ -722,7 +646,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
     {active && activeLoop && <div className="dk-editor">
       <Waveform key={`${stage}-frozen`} track={frozen.track} loop={activeLoop} head={head} elapsed={elapsed} select={setManual} seek={seek} />
     </div>}
-    <div id="track-info" className="dk-details is-live" hidden={!expanded}>
+    <div id="track-info" className="dk-details" hidden={!expanded}>
       <div><h3>Captured loop</h3>
         <p>This clip lives only in memory while you compare EQs and disappears when you return to live audio or leave the page. Drag either edge to isolate a shorter phrase, or tap inside to seek.</p>
         <p>Space plays or pauses. ← / → skip 5 seconds.</p>
@@ -766,9 +690,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
         <button className="ghost dk-live-btn" onClick={() => void startTabCapture()}>
           <Icon name="tab" size={16} /><span>Switch tab</span>
         </button>
-        <button className="ghost dk-live-btn" onClick={useFiles}>
-          <Icon name="music" size={15} /><span>Use files</span>
-        </button>
+        {filesButton}
       </div>
       <button className="dk-info ghost icon" aria-expanded={expanded} aria-controls="track-info"
         aria-label={infoLabel} title={infoLabel} onClick={() => setExpanded(!expanded)}>
@@ -779,7 +701,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
       Waiting for audio from the shared tab — press Play in your music tab (if using Spotify Web and it stays silent, try YouTube or local files).
     </p>}
     {liveError && <div className="row dk-error" role="alert"><span>{liveError}</span></div>}
-    <div id="track-info" className="dk-details is-live" hidden={!expanded}>
+    <div id="track-info" className="dk-details" hidden={!expanded}>
       <div><h3>Live tab audio &amp; quick loops</h3>
         <p>Unveil EQ processes the audio on this device without saving or uploading it. Click <strong>Loop last {LIVE_CLIP_SECONDS}s</strong> to repeat what you just heard, then drag the edges of the loop to trim it.</p>
       </div>
@@ -791,17 +713,16 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
         <button className="primary icon dk-play" disabled={!active || (!track && !!error)} aria-label={requested ? 'Pause' : 'Play'} title="Play or pause (Space)" onClick={toggle}>
           <Icon size={22} name={requested ? 'pause' : 'play'} />
         </button>
-        <button className="ghost icon" aria-label="Next track" title={`Next: ${title(songs[next])}`} onClick={() => choose(next)}>
+        {songs.length > 1 && <button className="ghost icon" aria-label="Next track" title={`Next: ${songs[next].name}`} onClick={() => choose(next)}>
           <Icon name="skip" size={21} />
-        </button>
+        </button>}
         <div className="dk-track">
           <div className="dk-picker">
             <strong title={name}><span>{name.slice(0, name.length - extension.length)}</span>{extension}</strong>
-            <Icon name="chevron" size={16} />
-            <select aria-label="Choose track" value={index} onChange={e => choose(Number(e.target.value))}>{options}</select>
-          </div>
-          <div className="dk-byline">
-            {recording ? <a href={recording.source} target="_blank" rel="noopener noreferrer">{recording.artist}</a> : 'Your song'}
+            {songs.length > 1 && <>
+              <Icon name="chevron" size={16} />
+              <select aria-label="Choose track" value={index} onChange={e => choose(Number(e.target.value))}>{options}</select>
+            </>}
           </div>
         </div>
         <SongPicker add={addSongs} />
@@ -824,7 +745,6 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
       </button>
     </div>
     {liveError && <div className="row dk-error" role="alert"><span>{liveError}</span></div>}
-    {!liveError && liveNotice && <div className="row dk-live-notice" role="status"><span>{liveNotice}</span></div>}
     {error && <div className="row dk-error" role="alert">
       <span>{error}</span>{!track && <button onClick={() => setError('')}>Retry</button>}
     </div>}
@@ -838,26 +758,8 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
         <p>← / → skip 5 seconds. With an edge selected, the arrows move it by 1 second, or 0.1 seconds with Shift.</p>
       </div>
       {matching}
-      <div><h3>{recording ? 'Audio quality' : 'Track info'}</h3>
-        {recording ? <>
-          <div className="seg dk-quality" role="group" aria-label="Bundled music quality">
-            <button disabled={!vorbis} aria-pressed={format === 'ogg'} onClick={() => changeFormat('ogg')}>Vorbis 320 kbps</button>
-            <button aria-pressed={format === 'flac'} onClick={() => changeFormat('flac')}>FLAC</button>
-          </div>
-          <p role="status">{switching ? `Loading ${format === 'ogg' ? 'Vorbis' : 'FLAC'}…` : formatError || (!vorbis
-            ? 'This browser uses FLAC because it doesn’t support Vorbis.'
-            : 'FLAC preserves the source audio but uses more data. Your choice applies to all built-in tracks.')}</p>
-          <details className="mu-more dk-credits">
-            <summary>Track credits<Icon name="chevron" size={15} /></summary>
-            <p>{recording.notes}</p>
-            <p>{recording.description}</p>
-            <p><a href={recording.source} target="_blank" rel="noopener noreferrer">Track source</a>
-              {' · '}<a href={recording.licenseUrl} target="_blank" rel="noopener noreferrer">{recording.license}</a></p>
-          </details>
-        </> : <p>Your music stays on this device.</p>}
-      </div>
     </div>
   </SongArea>
-  return { panel, choosing, openGuide: () => setMusicView('guide'), back, live: liveMode, playing, audible, heardTrack,
+  return { panel, choosing, openGuide: () => setMusicView('guide'), back, live: liveMode, playing, audible, heardTrack, hasSource,
     stop, start, toggle, skip, ready, solo: monitoring, setSolo }
 }

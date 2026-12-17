@@ -56,12 +56,12 @@
 .mu-slide { margin-block: 24px; gap: clamp(12px, 2vw, 24px) }
 .mu-track { position: relative; flex: 1; min-width: 0; display: flex }
 /* Inset the rail by half a thumb so its fill follows the exact input position. */
-.mu-track > span { position: absolute; inset: calc(50% - 2px) 11px auto; height: 4px; background: var(--line); pointer-events: none }
+.mu-track > span { position: absolute; inset: 50% calc(var(--thumb, 22px) / 2) auto; transform: translateY(-50%); height: 4px; background: var(--line); pointer-events: none }
 .mu-track > span::before { content: ''; position: absolute; left: calc(50% - 1px); top: -6px; width: 2px; height: 16px; background: var(--muted) }
 .mu-track i { position: absolute; height: 100%; background: var(--side) }
 .mu-track input[type='range'] { position: relative; appearance: none; height: 44px; padding: 0; background: transparent }
-.mu-track input::-webkit-slider-thumb { appearance: none; width: 22px; height: 34px; background: var(--side, var(--step)); border-radius: 6px }
-.mu-track input::-moz-range-thumb { border: 0; width: 22px; height: 34px; background: var(--side, var(--step)); border-radius: 6px }
+.mu-track input::-webkit-slider-thumb { appearance: none; width: var(--thumb, 22px); height: var(--thumb, 34px); background: var(--side, var(--step)); border-radius: var(--thumb, 6px) }
+.mu-track input::-moz-range-thumb { border: 0; width: var(--thumb, 22px); height: var(--thumb, 34px); background: var(--side, var(--step)); border-radius: var(--thumb, 6px) }
 .mu-balance .primary { min-width: 152px }
 .mu-balance .mu-actions > button:first-child { min-width: 76px }
 
@@ -85,22 +85,24 @@
 .mu-extras summary small { font-weight: 500 }
 .mu-match, .mu-settings { display: flex; gap: 16px 24px; margin-top: 12px }
 .mu-match { align-items: center }
-.mu-match > div { display: grid; flex: none; gap: 6px; font-size: 14px }
+.mu-match:has(.mu-trim) { align-items: baseline }
+.mu-match > div:first-child { display: grid; flex: none; gap: 6px; font-size: 14px }
 .mu-match strong { color: var(--fg) }
 .mu-match .seg { flex-wrap: wrap }
 .mu-match-lock { display: block; margin-top: 8px }
-.mu-trim {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px;
-  max-width: 40rem; margin-top: 16px; border-top: 1px solid var(--line); padding-top: 8px;
-}
-.mu-trim-readout { gap: 4px 12px; font-size: 14px; font-weight: 650 }
-.mu-trim output { color: var(--side, var(--muted)); font: 400 14px/1.5 var(--mono); white-space: nowrap }
-.mu-trim-control {
-  grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center; gap: 8px; font-size: 13px;
-}
-.mu-trim-control input[type='range'] { height: 44px; accent-color: var(--side, var(--step)) }
-.mu-trim > small { grid-column: 1 / -1 }
+.mu-trim { flex: 1; min-width: 0; max-width: 640px; --thumb: 16px }
+.mu-trim-readout { font-size: 14px; font-weight: 650 }
+.mu-trim-readout label { margin-right: auto }
+.mu-trim-readout button { margin-right: -8px; font-size: 13px }
+.mu-trim output { font: 400 14px/1.5 var(--mono); white-space: nowrap }
+.mu-trim-control { margin: -4px 0 2px; font-size: 13px; font-weight: 650 }
+.mu-trim .mu-track > span { height: 3px; border-radius: 2px; background: #555c5e }
+.mu-trim .mu-track > span::before { top: -4px; height: 11px }
+.mu-trim .mu-track input:focus-visible { outline: none }
+.mu-trim .mu-track input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--side); outline-offset: 3px }
+.mu-trim .mu-track input:focus-visible::-moz-range-thumb { outline: 2px solid var(--side); outline-offset: 3px }
+.mu-trim:not([data-toward]) .mu-track { --side: var(--fg) }
+.mu-trim small { display: block }
 .mu-settings { margin-top: 20px }
 .mu-settings > div { flex: 1 }
 .mu-settings strong { display: inline-flex; align-items: center; min-height: 42px }
@@ -123,8 +125,8 @@
   .mu-keys { display: none }
   .mu > .mu-explore + .ft { margin-top: 12px }
   .mu-match, .mu-settings, .mu-decide { flex-direction: column; align-items: stretch }
-  .mu-match { gap: 8px }
-  .mu-match > div { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px }
+  .mu-match, .mu-match:has(.mu-trim) { gap: 8px; align-items: stretch }
+  .mu-match > div:first-child { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px }
   .mu-pair, .mu-areas { grid-template-columns: minmax(0, 1fr) }
   .mu-pair { gap: 16px }
   .mu-pair > div { column-gap: 12px }

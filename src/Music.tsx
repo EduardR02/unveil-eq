@@ -101,6 +101,11 @@ function shuffle(mode: Trial['mode'], pairKey: symbol, score?: Trial): Trial {
   }
 }
 
+function CenterRail({ position }: { position: number }) {
+  const offset = position * 50
+  return <span aria-hidden="true"><i style={{ left: `${50 + Math.min(offset, 0)}%`, width: `${Math.abs(offset)}%` }} /></span>
+}
+
 function BalanceSlider({ value, move, ready }: { value: number; move: (t: number) => void; ready: boolean }) {
   const slider = useRef<HTMLInputElement>(null)
   const wheel = useEffectEvent((event: WheelEvent) => {
@@ -116,7 +121,7 @@ function BalanceSlider({ value, move, ready }: { value: number; move: (t: number
   return <div className="row mu-slide" data-toward={value < 0 ? 'A' : value > 0 ? 'B' : undefined}>
     <button data-side="A" disabled={!ready} aria-pressed={value === -1} aria-label="Play A" onClick={() => move(-1)}>A</button>
     <div className="mu-track">
-      <span aria-hidden="true"><i style={{ left: `${50 + Math.min(value, 0) * 50}%`, width: `${Math.abs(value) * 50}%` }} /></span>
+      <CenterRail position={value} />
       <input ref={slider} type="range" min={-1} max={1} step={0.01} value={value} disabled={!ready}
         aria-label="Blend between A and B" aria-valuetext={value ? `${Math.round(Math.abs(value) * 100)}% toward ${value < 0 ? 'A' : 'B'}` : 'Center'}
         onChange={e => move(e.target.valueAsNumber)} />
@@ -126,22 +131,26 @@ function BalanceSlider({ value, move, ready }: { value: number; move: (t: number
 }
 
 function ManualLevel({ value, change }: { value: number; change: (db: number) => void }) {
+  const limit = 12
+  const reduced = value < 0 ? 'B' : 'A'
   const db = Math.abs(value).toFixed(1)
-  const side = value < 0 ? 'A' : 'B'
-  return <div className="mu-trim" data-toward={value ? side : undefined}>
-    <div className="row wrap mu-trim-readout">
-      <label htmlFor="mu-trim-level">Relative A/B level</label>
-      <output htmlFor="mu-trim-level" aria-live="off">{value ? `${side} +${db} dB` : `${db} dB`}</output>
+  return <div className="mu-trim" data-toward={value < 0 ? 'A' : value > 0 ? 'B' : undefined}>
+    <div className="row mu-trim-readout">
+      <label htmlFor="mu-trim-level">Match by ear</label>
+      <output htmlFor="mu-trim-level" aria-live="off">{value ? `${reduced} −${db} dB` : '0.0 dB'}</output>
+      <button className="ghost" disabled={!value} onClick={() => change(0)}>Reset</button>
     </div>
-    <button className="ghost" disabled={!value} onClick={() => change(0)}>Reset</button>
-    <div className="mu-trim-control">
+    <div className="row mu-trim-control">
       <span data-side="A" aria-hidden="true">A louder</span>
-      <input id="mu-trim-level" type="range" min={-12} max={12} step={0.1} value={value}
-        aria-valuetext={value ? `${side} +${db} dB relative to ${value < 0 ? 'B' : 'A'}` : `${db} dB adjustment`}
-        aria-describedby="mu-trim-help" onChange={e => change(e.target.valueAsNumber)} />
+      <div className="mu-track">
+        <CenterRail position={value / limit} />
+        <input id="mu-trim-level" type="range" min={-limit} max={limit} step={0.1} value={value}
+          aria-label="Relative A/B level" aria-valuetext={value ? `${reduced} lowered by ${db} dB` : 'No adjustment'}
+          aria-describedby="mu-match-help" onChange={e => change(e.target.valueAsNumber)} />
+      </div>
       <span data-side="B" aria-hidden="true">B louder</span>
     </div>
-    <small id="mu-trim-help">Alternate A and B and adjust until they sound equally loud. Use this only if you’re comfortable matching by ear: louder can bias your preference.</small>
+    <small id="mu-match-help">Switch between A and B until they sound equally loud. If unsure, use Adaptive.</small>
   </div>
 }
 
@@ -363,7 +372,13 @@ export function Music({ session, update, correction, rawPreference, preferred, c
     setChannel(ch); void deck.start()
   }
   function changeTest(next: Trial | null) {
-    deck.stop(); setHeard(0); setChannel(0); setTrial(next)
+    // Break continuity before a blind shuffle so the switch can't give away A.
+    // A live tab should come straight back, unless the listener muted it.
+    if (!deck.live || next) {
+      deck.stop()
+      if (deck.live && deck.playing) void deck.start()
+    }
+    setHeard(0); setChannel(0); setTrial(next)
   }
   function vote(pick: Side | 'tie') {
     if (!trial) return
@@ -580,17 +595,17 @@ export function Music({ session, update, correction, rawPreference, preferred, c
                 onClick={() => changeMatchMode(mode)}>{matchNames[mode]}</button>)}
             </div>
           </div>
-          <small id="mu-match-help">
-            Matching overall loudness after a bass boost can make vocals quieter.
-            {' '}<strong>Adaptive</strong> leaves small differences alone and reduces larger ones.
-            {' '}<strong>Full</strong> compensates for the whole estimated difference.
-            {' '}<strong>Off</strong> keeps unchanged frequencies at the same level.
-            {' '}<strong>Manual</strong> lets you match A and B by ear.
-          </small>
+          {matchMode === 'manual' && !trial && (compare ? diff && !same : direction)
+            ? <ManualLevel value={manualDb} change={db => setTrim({ pairKey, db })} />
+            : <small id="mu-match-help">
+              Matching overall loudness after a bass boost can make vocals quieter.
+              {' '}<strong>Adaptive</strong> leaves small differences alone and reduces larger ones.
+              {' '}<strong>Full</strong> compensates for the whole estimated difference.
+              {' '}<strong>Off</strong> keeps unchanged frequencies at the same level.
+              {' '}<strong>Manual</strong> lets you match A and B by ear.
+            </small>}
         </div>
-        {trial ? <small className="mu-match-lock" id="mu-match-lock">Manual levels are locked during blind tests. Return to Listen to adjust them.</small>
-          : matchMode === 'manual' && (compare ? diff && !same : direction) &&
-            <ManualLevel value={manualDb} change={db => setTrim({ pairKey, db })} />}
+        {trial && <small className="mu-match-lock" id="mu-match-lock">Manual levels are locked during blind tests. Return to Listen to adjust them.</small>}
         {direction && <div className="mu-settings">
           <div>
             {wider === initial ? <strong>Maximum contrast</strong> : <button disabled={!deck.ready} aria-pressed={stronger}

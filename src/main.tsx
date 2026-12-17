@@ -153,7 +153,6 @@ function App({ store }: { store: SessionStore }) {
   const beforeMute = useRef(initialVolume)
   const main = useRef<HTMLElement>(null)
   const previous = useRef(stage)
-  const previousDialog = useRef(dialog)
 
   const persist = useCallback(async (next: Library) => {
     setUnsaved(true)
@@ -201,9 +200,8 @@ function App({ store }: { store: SessionStore }) {
   useLayoutEffect(() => {
     // Let each stage capture its playback cursor in its own layout effect first.
     const stageChanged = previous.current !== stage
-    const dialogChanged = previousDialog.current !== dialog
-    previousDialog.current = dialog
-    if (stageChanged || dialogChanged || !player.playingLive) player.stop()
+    // The deck stops tab audio on deactivation, not between listening stages.
+    if (!player.playingLive) player.stop()
     if (!stageChanged) return
     previous.current = stage
     document.title = `${stage} · Unveil EQ`

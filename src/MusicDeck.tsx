@@ -207,7 +207,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
   // Ending a share must never start a previously loaded file.
   const source = live || frozen || tabEnded ? undefined : songs[index]
   const hasSource = !!(source || live || frozen)
-  const active = enabled && !choosing && hasSource
+  const active = enabled && hasSource && (!choosing || liveMode)
   const [expanded, setExpanded] = useState(false)
   const next = index + 1 < songs.length ? index + 1 : 0
   const options = useMemo(() => songs.map((song, i) =>
@@ -309,9 +309,16 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
       window.removeEventListener('pagehide', stop)
       document.removeEventListener('visibilitychange', hide)
       stop()
-      if (stage === 'Fine tune') { player.setSolo(null); setSolo(false) }
     }
-  }, [active, stage, stop])
+  }, [active, stop])
+  useLayoutEffect(() => {
+    // Switching questions must not silence the tab Chrome is routing through us.
+    // Files and captured loops still pause at their cursor on stage changes.
+    if (intent.current && (!liveRef.current || frozenRef.current)) stop()
+  }, [stage, stop])
+  useLayoutEffect(() => {
+    if (active && stage === 'Fine tune') return () => { player.setSolo(null); setSolo(false) }
+  }, [active, stage])
 
   async function startTabCapture() {
     if (capturing.current) return

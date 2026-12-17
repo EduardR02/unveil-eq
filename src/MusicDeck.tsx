@@ -585,6 +585,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
     : 'Loop controls and loudness matching'
   const matching = <div><h3>Loudness matching</h3>
     <p>{comparison.mode === 'off' ? 'Matching is off, so a bass boost can make the whole song sound louder.'
+      : comparison.mode === 'manual' ? 'You set the difference by ear. If you change songs or trim the loop, check that A and B still sound equally loud.'
       : liveMode ? 'We estimate loudness from the last few seconds of music. After changing songs, give it a few seconds or capture a loop to compare the same passage.'
       : 'We estimate loudness from the music in your loop and update it as you trim. For very short or sparse loops, we also use nearby music.'}</p>
     <p>Choose a mode in <strong>Listening options</strong>. All modes ignore fixed volume offsets in EQs and can lower both sounds together to avoid clipping. This only affects playback.</p>

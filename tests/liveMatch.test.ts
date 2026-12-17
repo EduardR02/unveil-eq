@@ -183,12 +183,13 @@ test('matchLoop keeps the active side steady while updating the alternate EQ tri
   expect(resetMatch.offsetDb).toBe(0)
 })
 
-test('live rematching follows a dominant note in Adaptive but never changes Off gain', () => {
+test('live rematching follows a dominant note only in Adaptive, keeping Off and Manual stable', () => {
   const meter = new LiveSpectrum(rate)
   const a = { curve: flat() }, b = { curve: flat().map((_, i) => hz(i) > 60 && hz(i) < 110 ? 2 : 0) }
   const adaptive: Comparison = { mode: 'adaptive', center: a, a, b }
   const off: Comparison = { ...adaptive, mode: 'off' }
-  const first = [adaptive, off].map(comparison => {
+  const manual: Comparison = { ...adaptive, mode: 'manual', manualDb: 3 }
+  const first = [adaptive, off, manual].map(comparison => {
     const match = matchLoop(meter.power, comparison)
     return { match, active: { curve: b.curve, trimDb: playbackTrim(match, b.curve) }, dry: playbackTrim(match, a.curve) }
   })
@@ -199,8 +200,8 @@ test('live rematching follows a dominant note in Adaptive but never changes Off 
     const next = matchLoop(meter.power, comparison, old)
     expect(playbackTrim(next, b.curve)).toBeCloseTo(old.active.trimDb, 8)
     const shift = playbackTrim(next, a.curve) - old.dry
-    if (comparison.mode === 'off') expect(shift).toBeCloseTo(0, 8)
-    else expect(shift).toBeGreaterThan(1.5)
+    if (comparison.mode === 'adaptive') expect(shift).toBeGreaterThan(1.5)
+    else expect(shift).toBeCloseTo(0, 8)
   }
 })
 

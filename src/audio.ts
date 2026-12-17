@@ -3,7 +3,7 @@ import type { Curve } from './grid'
 import { MusicFilter, outputGain, renderSweep, soloSections, spliceLoop, sweepLevel, toneGain, type Spectrum } from './playback-dsp'
 import { pitch } from './sweep-time'
 import { passagePower, type PassageIndex } from './passage'
-import { matchLoop, playbackTrim, type Comparison, type Match, type Setting } from './loudness'
+import { matchLoop, playbackTrim, usesMusicMatch, type Comparison, type Match, type Setting } from './loudness'
 import { LIVE_SILENCE_RMS, LiveSpectrum, type LiveState } from './liveMatch'
 import { LiveRecorder } from './liveRing'
 
@@ -103,9 +103,11 @@ class EQBank {
   active: Branch
   private alternate?: Branch
   private fadeEnd = 0
+  private position: number | null
 
   constructor(private readonly input: GainNode, output: GainNode, private readonly eq: MusicFilter,
     public match: Match, gain: number, curve: Curve, right?: Curve, alternate?: Setting) {
+    this.position = alternate ? null : match.comparison.position ?? null
     if (alternate) {
       this.mix = input.context.createGain()
       this.active = this.branch(this.mix, 1, curve, right)
@@ -127,10 +129,10 @@ class EQBank {
     const impulse = ctx.createBuffer(stereo ? 2 : 1, eq.size, ctx.sampleRate)
     const bakedDb = eq.impulse(curve, impulse.getChannelData(0),
       stereo ? { curve: right, out: impulse.getChannelData(1) } : undefined,
-      match.comparison.mode === 'off' ? null : match.power)
+      usesMusicMatch(match.comparison.mode) ? match.power : null)
     filter.normalize = false
     filter.buffer = impulse
-    const trim = ctx.createGain(), trimDb = playbackTrim(match, curve, right, bakedDb)
+    const trim = ctx.createGain(), trimDb = playbackTrim(match, curve, right, bakedDb, this.position)
     trim.gain.value = 10 ** ((trimDb - bakedDb) / 20)
     mix.gain.value = gain
     input.connect(filter).connect(trim).connect(mix).connect(output)
@@ -139,18 +141,31 @@ class EQBank {
 
   // A new loop changes only relative gain. Keep the live convolvers (and
   // their bass history) intact, independently of any A/B crossfade.
-  rematch(match: Match) {
-    if (match === this.match) return
-    // A different pair or mode can release considerable shared headroom.
-    // Ease that change in more slowly than a rolling spectrum update.
-    const time = match.comparison === this.match.comparison ? 0.012 : 0.1
+  rematch(match: Match, curve?: Curve, right?: Curve) {
+    const old = this.match
+    if (match === old) return
+    const { comparison } = match
+    const sameComparison = comparison === old.comparison
     this.match = match
+    if (sameComparison && !usesMusicMatch(comparison.mode)) return
+    // An outgoing filter still represents its own blend until it fades out.
+    // Reuse it at the new position only when its response is unchanged.
+    const position = comparison.position
+    if (position === undefined) this.position = null
+    else if (!this.alternate && position !== this.position && curve && this.matches(curve, right)) {
+      this.position = position
+    }
+    // A different pair or mode can release considerable shared headroom.
+    // Ease that change in more slowly than a spectrum or manual slider update.
+    const manualEdit = comparison.mode === 'manual' && old.comparison.mode === 'manual' &&
+      comparison.center === old.comparison.center && match.anchorDb === old.anchorDb
+    const time = sameComparison || manualEdit ? 0.012 : 0.1
     this.level(this.active, time)
     if (this.alternate) this.level(this.alternate, time)
   }
 
   private level(branch: Branch, time: number) {
-    const db = playbackTrim(this.match, branch.curve, branch.right)
+    const db = playbackTrim(this.match, branch.curve, branch.right, undefined, this.position)
     if (Math.abs(db - branch.trimDb) < 1e-8) return
     branch.trimDb = db
     const now = this.input.context.currentTime
@@ -523,7 +538,7 @@ export class Player {
     const match = matchLoop(excerpt.power, comparison, sameSong ? old.signal.bank : undefined)
     if (continuing && old.source.buffer === excerpt.loop) {
       // A new comparison can keep the same manually selected passage.
-      old.signal.bank.rematch(match)
+      old.signal.bank.rematch(match, curve, right)
       this.tune(curve, right, alternate)
       return
     }
@@ -538,7 +553,7 @@ export class Player {
       // Crossfade before EQ for aligned edits and accepted previews, even
       // when the next question selects a different part of the song.
       signal = old.signal
-      signal.bank.rematch(match)
+      signal.bank.rematch(match, curve, right)
     } else {
       const input = this.context.createGain()
       const monitor = new Monitor(this.context, this.master, this.solo)
@@ -564,7 +579,8 @@ export class Player {
       this.current.onState = onState
       if (this.current.comparison !== comparison) {
         this.current.comparison = comparison
-        this.current.signal.bank.rematch(matchLoop(this.current.meter.power, comparison, this.current.signal.bank))
+        const bank = this.current.signal.bank
+        bank.rematch(matchLoop(this.current.meter.power, comparison, bank), curve, right)
       }
       this.tune(curve, right, alternate)
       return
@@ -607,7 +623,7 @@ export class Player {
       voice.onState?.({ active, level: Math.min(1, rms * 4), silentMs })
       if (updated) dirty = true
       ticks++
-      if (ticks % 3 === 0 && dirty && voice.comparison.mode !== 'off') {
+      if (ticks % 3 === 0 && dirty && usesMusicMatch(voice.comparison.mode)) {
         dirty = false
         signal.bank.rematch(matchLoop(meter.power, voice.comparison, signal.bank))
       }

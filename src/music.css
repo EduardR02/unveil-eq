@@ -87,7 +87,21 @@
 .mu-match { align-items: center }
 .mu-match > div { display: grid; flex: none; gap: 6px; font-size: 14px }
 .mu-match strong { color: var(--fg) }
-.mu-match + .mu-settings { margin-top: 20px }
+.mu-match .seg { flex-wrap: wrap }
+.mu-match-lock { display: block; margin-top: 8px }
+.mu-trim {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px;
+  max-width: 40rem; margin-top: 16px; border-top: 1px solid var(--line); padding-top: 8px;
+}
+.mu-trim-readout { gap: 4px 12px; font-size: 14px; font-weight: 650 }
+.mu-trim output { color: var(--side, var(--muted)); font: 400 14px/1.5 var(--mono); white-space: nowrap }
+.mu-trim-control {
+  grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center; gap: 8px; font-size: 13px;
+}
+.mu-trim-control input[type='range'] { height: 44px; accent-color: var(--side, var(--step)) }
+.mu-trim > small { grid-column: 1 / -1 }
+.mu-settings { margin-top: 20px }
 .mu-settings > div { flex: 1 }
 .mu-settings strong { display: inline-flex; align-items: center; min-height: 42px }
 .mu-areas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 32px; margin-top: 8px }

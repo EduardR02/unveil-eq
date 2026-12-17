@@ -26,19 +26,19 @@ type Probe = { direction: number[]; fineTune: boolean; range?: ChoiceRange }
 type Side = 0 | 1
 type Channel = Side | 2
 type Trial = {
-  mode: 'Blind pick' | 'Match X'; flip: boolean; x: Side; vote: Side | 'tie' | null
+  pairKey: symbol; mode: 'Blind pick' | 'Match X'; flip: boolean; x: Side; vote: Side | 'tie' | null
   wins: [number, number]; ties: number; hits: number; rounds: number
 }
 const letters = ['A', 'B', 'X'] as const
 const sides = [0, 1] as const
 const matchKey = 'eq.musicMatchMode'
-const matchNames: Record<MatchMode, string> = { adaptive: 'Adaptive', full: 'Full', off: 'Off' }
+const matchNames: Record<MatchMode, string> = { adaptive: 'Adaptive', full: 'Full', off: 'Off', manual: 'Manual' }
 const matchModes = Object.keys(matchNames) as MatchMode[]
 
 function preferredMatchMode(): MatchMode {
   try {
     const mode = localStorage.getItem(matchKey)
-    return mode === 'full' || mode === 'off' ? mode : 'adaptive'
+    return matchModes.find(option => option === mode) ?? 'adaptive'
   } catch { return 'adaptive' }
 }
 
@@ -94,9 +94,9 @@ function BroadPresets({ onChoose }: { onChoose: (kind: Focus, variant: number) =
   </section>
 }
 
-function shuffle(mode: Trial['mode'], score?: Trial): Trial {
+function shuffle(mode: Trial['mode'], pairKey: symbol, score?: Trial): Trial {
   return {
-    mode, flip: Math.random() < 0.5, x: Math.random() < 0.5 ? 0 : 1, vote: null,
+    mode, pairKey, flip: Math.random() < 0.5, x: Math.random() < 0.5 ? 0 : 1, vote: null,
     wins: score?.wins ?? [0, 0], ties: score?.ties ?? 0, hits: score?.hits ?? 0, rounds: score?.rounds ?? 0,
   }
 }
@@ -122,6 +122,26 @@ function BalanceSlider({ value, move, ready }: { value: number; move: (t: number
         onChange={e => move(e.target.valueAsNumber)} />
     </div>
     <button data-side="B" disabled={!ready} aria-pressed={value === 1} aria-label="Play B" onClick={() => move(1)}>B</button>
+  </div>
+}
+
+function ManualLevel({ value, change }: { value: number; change: (db: number) => void }) {
+  const db = Math.abs(value).toFixed(1)
+  const side = value < 0 ? 'A' : 'B'
+  return <div className="mu-trim" data-toward={value ? side : undefined}>
+    <div className="row wrap mu-trim-readout">
+      <label htmlFor="mu-trim-level">Relative A/B level</label>
+      <output htmlFor="mu-trim-level" aria-live="off">{value ? `${side} +${db} dB` : `${db} dB`}</output>
+    </div>
+    <button className="ghost" disabled={!value} onClick={() => change(0)}>Reset</button>
+    <div className="mu-trim-control">
+      <span data-side="A" aria-hidden="true">A louder</span>
+      <input id="mu-trim-level" type="range" min={-12} max={12} step={0.1} value={value}
+        aria-valuetext={value ? `${side} +${db} dB relative to ${value < 0 ? 'B' : 'A'}` : `${db} dB adjustment`}
+        aria-describedby="mu-trim-help" onChange={e => change(e.target.valueAsNumber)} />
+      <span data-side="B" aria-hidden="true">B louder</span>
+    </div>
+    <small id="mu-trim-help">Alternate A and B and adjust until they sound equally loud. Use this only if you’re comfortable matching by ear: louder can bias your preference.</small>
   </div>
 }
 
@@ -178,8 +198,9 @@ export function Music({ session, update, correction, rawPreference, preferred, c
   const adjustmentLabel = useMemo(() => adjustment && adjustmentName(adjustment), [adjustment])
   const [matchMode, setMatchMode] = useState(preferredMatchMode)
 
-  const [trial, setTrial] = useState<Trial | null>(null)
-  const [channel, setChannel] = useState<Channel>(0), [heard, setHeard] = useState(0)
+  const [test, setTrial] = useState<Trial | null>(null)
+  const [requestedChannel, setChannel] = useState<Channel>(0), [heard, setHeard] = useState(0)
+  const [trim, setTrim] = useState<{ pairKey: symbol; db: number } | null>(null)
   const sharing = useResearchEnabled()
   const [fileNumber] = useState(() => fileNumbers(choices))
   const [roundMusic] = useState(() => new Set<TrackKey>())
@@ -198,7 +219,21 @@ export function Music({ session, update, correction, rawPreference, preferred, c
     const b = { curve: previewEQ(correction, rawPreference, direction, 1, upperHz, manual) }
     return { center, a, b }
   }, [diff, total, correction, rawPreference, direction, upperHz, manual])
-  const match = useMemo<MatchComparison>(() => ({ mode: matchMode, ...endpoints }), [matchMode, endpoints])
+  // Reopening a round or selecting a new pair starts fresh even if the curves are identical.
+  const pairSelection = compare ? pair : choices
+  const pairKey = useMemo(() => Symbol(), [resume, endpoints, pairSelection])
+  const trial = test?.pairKey === pairKey ? test : null
+  const channel = requestedChannel === 2 && !trial ? 0 : requestedChannel
+  const manualDb = matchMode === 'manual' && trim?.pairKey === pairKey ? trim.db : 0
+  const blend = matchMode === 'manual' && !compare && direction ? value : undefined
+  const match = useMemo<MatchComparison>(() => {
+    const reference: MatchComparison = { mode: matchMode, ...endpoints }
+    if (matchMode === 'manual') {
+      reference.manualDb = manualDb
+      if (blend !== undefined) reference.position = blend
+    }
+    return reference
+  }, [matchMode, endpoints, manualDb, blend])
   const balance = useMemo(() => {
     if (!direction || !value) return total
     if (value === -1) return endpoints.a.curve
@@ -385,7 +420,7 @@ export function Music({ session, update, correction, rawPreference, preferred, c
   </span>
   const modes = compare && diff && !same && <div className="seg" role="group" aria-label="Listening mode">
     {(['Listen', 'Blind pick', 'Match X'] as const).map(mode => <button key={mode} aria-pressed={mode === (trial?.mode ?? 'Listen')}
-      onClick={() => { if (mode !== (trial?.mode ?? 'Listen')) changeTest(mode === 'Listen' ? null : shuffle(mode)) }}>{mode}</button>)}
+      onClick={() => { if (mode !== (trial?.mode ?? 'Listen')) changeTest(mode === 'Listen' ? null : shuffle(mode, pairKey)) }}>{mode}</button>)}
   </div>
 
   const undoButton = last && (!fine || last.fineTune) && <button className="ghost" onClick={undo}>
@@ -520,7 +555,7 @@ export function Music({ session, update, correction, rawPreference, preferred, c
             <p><span data-side="A">A: {ordered[0].name}</span> · <span data-side="B">B: {ordered[1].name}</span></p>
             <small>{abx ? 'By chance alone, you’d get about half right over many trials.' : `${left.name}: ${trial.wins[0]} · ${right.name}: ${trial.wins[1]} · Ties: ${trial.ties}`}</small>
           </div>
-          <button className="primary" onClick={() => changeTest(shuffle(trial.mode, trial))}>Next trial <Icon name="next" /></button>
+          <button className="primary" onClick={() => changeTest(shuffle(trial.mode, pairKey, trial))}>Next trial <Icon name="next" /></button>
         </div> : <div className="row wrap mu-vote">
           <small>Trials don’t change your tuning.</small>
           <div className="row mu-actions">
@@ -539,8 +574,9 @@ export function Music({ session, update, correction, rawPreference, preferred, c
         <div className="mu-match">
           <div>
             <strong id="mu-match-label">Loudness matching</strong>
-            <div className="seg" role="group" aria-labelledby="mu-match-label" aria-describedby="mu-match-help">
+            <div className="seg" role="group" aria-labelledby="mu-match-label" aria-describedby={trial ? 'mu-match-help mu-match-lock' : 'mu-match-help'}>
               {matchModes.map(mode => <button key={mode} aria-pressed={matchMode === mode}
+                disabled={!!trial && (mode === 'manual' || matchMode === 'manual')}
                 onClick={() => changeMatchMode(mode)}>{matchNames[mode]}</button>)}
             </div>
           </div>
@@ -549,8 +585,12 @@ export function Music({ session, update, correction, rawPreference, preferred, c
             {' '}<strong>Adaptive</strong> leaves small differences alone and reduces larger ones.
             {' '}<strong>Full</strong> compensates for the whole estimated difference.
             {' '}<strong>Off</strong> keeps unchanged frequencies at the same level.
+            {' '}<strong>Manual</strong> lets you match A and B by ear.
           </small>
         </div>
+        {trial ? <small className="mu-match-lock" id="mu-match-lock">Manual levels are locked during blind tests. Return to Listen to adjust them.</small>
+          : matchMode === 'manual' && (compare ? diff && !same : direction) &&
+            <ManualLevel value={manualDb} change={db => setTrim({ pairKey, db })} />}
         {direction && <div className="mu-settings">
           <div>
             {wider === initial ? <strong>Maximum contrast</strong> : <button disabled={!deck.ready} aria-pressed={stronger}

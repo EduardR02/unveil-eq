@@ -303,10 +303,11 @@ test('a running convolver and a fresh start deliver the same band levels after c
   const a = { curve: flat() }, b = { curve: flat().map((_, i) => hz(i) > 300 && hz(i) < 450 ? -10 : -12) }
   const original = new Float32Array(eq.size), rebuilt = new Float32Array(eq.size)
   const baked = eq.impulse(b.curve, original)
-  for (const mode of ['full', 'adaptive', 'off'] as const) {
-    const match = matchLoop(power, { mode, center: a, a, b })
+  for (const mode of ['full', 'adaptive', 'off', 'manual'] as const) {
+    const manualDb = mode === 'manual' ? -2.5 : 0
+    const match = matchLoop(power, { mode, center: a, a, b, manualDb })
     const trim = playbackTrim(match, b.curve)
-    const fresh = eq.impulse(b.curve, rebuilt, undefined, mode === 'off' ? null : power)
+    const fresh = eq.impulse(b.curve, rebuilt, undefined, mode === 'off' || mode === 'manual' ? null : power)
     const adjustment = playbackTrim(match, b.curve, undefined, fresh) - fresh
     for (const f of [low, vocal]) {
       expect(response(original, f) + trim - baked).toBeCloseTo(response(rebuilt, f) + adjustment, 5)
@@ -315,7 +316,7 @@ test('a running convolver and a fresh start deliver the same band levels after c
     eq.impulse(a.curve, dry)
     const change = response(rebuilt, vocal) + adjustment - response(dry, vocal) - playbackTrim(match, a.curve)
     if (mode === 'full') expect(change).toBeLessThan(-0.02)
-    else expect(change).toBeCloseTo(0, 4)
+    else expect(change).toBeCloseTo(manualDb, 4)
     expect(response(rebuilt, low) - response(rebuilt, vocal)).toBeCloseTo(2, 4)
   }
 })

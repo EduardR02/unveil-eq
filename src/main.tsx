@@ -101,9 +101,11 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   const correctionFit = useLayer(corrected, session, !sweeping)
   const preferenceFit = useLayer(preferred, session, !sweeping)
   const needFile = compare || exporting
+  // A rename changes the exported header, not the pair being auditioned.
+  const exportTitle = exporting ? title : undefined
   const compiled = useMemo(() => needFile && correctionFit.layer && preferenceFit.layer
-    ? compile(correctionFit.layer, preferenceFit.layer, fit.rate, title, manual) : null,
-    [needFile, correctionFit.layer, preferenceFit.layer, fit.rate, title, manual])
+    ? compile(correctionFit.layer, preferenceFit.layer, fit.rate, exportTitle, manual) : null,
+    [needFile, correctionFit.layer, preferenceFit.layer, fit.rate, exportTitle, manual])
   const failed = correctionFit.failed || preferenceFit.failed
   function retry() { correctionFit.retry(); preferenceFit.retry() }
   const curves = { correction: corrected, preference: preferred, manual, compiled }

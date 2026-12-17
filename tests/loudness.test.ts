@@ -104,6 +104,31 @@ test('Off splits a channel-only level change equally and remains stable across a
   expect(Math.abs(heard(first, a, 0.1).vocal - heard(next, a, 0.1).vocal)).toBeLessThan(0.05)
 })
 
+test('Manual attenuates only the chosen profile even when the EQs differ in just the right ear', () => {
+  const left = flat(), a = { curve: left, right: shelf(4) }, b = { curve: left, right: local(-3) }
+  const off = matchLoop(chorus, pair('off', a, b))
+  const offA = playbackTrim(off, left, a.right), offB = playbackTrim(off, left, b.right)
+  for (const manualDb of [-12, -0.1, 0, 2.5, 12]) {
+    const comparison = { ...pair('manual', a, b), manualDb }
+    const initial = matchLoop(chorus, comparison)
+    const moved = matchLoop(verse, comparison, playing(initial, b.curve, b.right))
+    for (const match of [initial, moved]) {
+      expect(playbackTrim(match, left, b.right) - offB).toBeCloseTo(Math.min(0, manualDb), 8)
+      expect(playbackTrim(match, left, a.right) - offA).toBeCloseTo(Math.min(0, -manualDb), 8)
+    }
+  }
+})
+
+test('Manual blends the endpoint trims in dB through the saved center', () => {
+  const center = { curve: flat() }, a = { curve: local(-4) }, b = { curve: local(4) }
+  const off = matchLoop(verse, { mode: 'off', center, a, b })
+  for (const position of [-1, -0.5, 0, 0.5, 1]) {
+    const curve = position === -1 ? a.curve : position === 1 ? b.curve : position ? local(position * 4) : center.curve
+    const match = matchLoop(verse, { mode: 'manual', center, a, b, position, manualDb: -6 })
+    expect(playbackTrim(match, curve) - playbackTrim(off, curve)).toBeCloseTo(-3 * (1 + position), 8)
+  }
+})
+
 test('Off reserves one ceiling across a widened and upper-limited Fine tune slider, including loop edits', () => {
   const center = { curve: shelf(3) }, raw = flat(), direction = widen(rangeDirection(70, 90, 0))
   const preview = (value: number) => ({ curve: previewEQ(center.curve, raw, direction, value, 8000) })
@@ -159,13 +184,14 @@ test('Adaptive loop edits pin the audible blend, update the other side and bound
 test('silent passages and extreme out-of-band boosts retain the gain limits in every mode', () => {
   const a = { curve: flat() }, b = { curve: flat().fill(60, 800, 810) }
   const silence = { leftPower: flat(), rightPower: flat(), reference: 0 }
-  for (const mode of ['adaptive', 'full', 'off'] as const) {
+  for (const mode of ['adaptive', 'full', 'off', 'manual'] as const) {
     for (const power of [silence, chorus]) {
       const match = matchLoop(power, pair(mode, a, b))
       const db = playbackTrim(match, b.curve)
       expect(Number.isFinite(db)).toBe(true)
-      expect(db).toBeLessThanOrEqual(mode === 'off' || !power.reference ? 0 : 24)
-      if (mode === 'off') expect(heard(match, a, 0.75).vocal).toBeCloseTo(heard(match, b, 0.75).vocal, 8)
+      const fixed = mode === 'off' || mode === 'manual'
+      expect(db).toBeLessThanOrEqual(fixed || !power.reference ? 0 : 24)
+      if (fixed) expect(heard(match, a, 0.75).vocal).toBeCloseTo(heard(match, b, 0.75).vocal, 8)
     }
   }
 })

@@ -13,7 +13,7 @@ type Selection = { pair: Pair; uploaded: boolean }
 export type LoadEQ = (profile: Imported) => void
 export type Comparison = Selection & {
   profiles: Profile[]; setPair: (pair: Pair) => void
-  total: Curve; onImport: LoadEQ | null
+  total: Curve; withoutManual: Curve; onImport: LoadEQ | null
 }
 
 const initial: Selection = { pair: [0, 1], uploaded: false }
@@ -30,16 +30,21 @@ function sameShape(a: Curve, b: Curve, rightA?: Curve, rightB?: Curve) {
 }
 
 // Keep comparison files and the selected pair in the studio, not in the saved tuning.
-export function useComparison(correction: Curve, preference: Curve, compiled: Compiled | null, baseline: Curve | null,
+export function useComparison(correction: Curve, preference: Curve, manual: Curve | null, compiled: Compiled | null, baseline: Curve | null,
   go: ((stage: Stage) => void) | null, scope: Scope): Comparison {
   const [imports, setImports] = useState<(Imported & { file: string; description: string })[]>([])
   const [selection, select] = useState<Selection>(initial)
-  const total = useMemo(() => add(correction, preference), [correction, preference])
+  const withoutManual = useMemo(() => add(correction, preference), [correction, preference])
+  const total = useMemo(() => manual ? add(withoutManual, manual) : withoutManual, [withoutManual, manual])
   const tuning = useMemo(() => sameShape(total, idCurve) ? null : total, [total])
   const headphones = useMemo(() => baseline && !sameShape(baseline, idCurve) && !sameShape(baseline, total)
     ? baseline : null, [baseline, total])
   const before = useMemo(() => sameShape(correction, idCurve) || sameShape(correction, total) || (headphones && sameShape(correction, headphones))
     ? null : correction, [correction, total, headphones])
+  const automatic = useMemo(() => manual && !sameShape(withoutManual, total) &&
+    !sameShape(withoutManual, idCurve) && !(before && sameShape(withoutManual, before)) &&
+    !(headphones && sameShape(withoutManual, headphones)) ? withoutManual : null,
+    [manual, withoutManual, total, before, headphones])
   const fitted = compiled?.[scope].gain ?? null
   const profiles: Profile[] = [
     { name: 'Original', description: 'No EQ', curve: idCurve },
@@ -47,6 +52,7 @@ export function useComparison(correction: Curve, preference: Curve, compiled: Co
     { name: 'Correction', description: baseline ? 'Starting EQ and Sweep' : 'Sweep only', curve: before },
     { name: `Export · ${scopes[scope]}`, description: 'Exported filters', curve: fitted },
     { name: 'Starting EQ', description: 'Preset before adjustments', curve: headphones },
+    { name: 'Without manual filters', description: 'Correction and listening choices', curve: automatic },
   ]
   const firstImport = profiles.length
   profiles.push(...imports)
@@ -68,7 +74,7 @@ export function useComparison(correction: Curve, preference: Curve, compiled: Co
     ? Math.max(0, profiles.findIndex((profile, i) => i > 0 && profile.curve)) : null
   const current = useMemo<Selection>(() => fallback === null ? selection : { pair: [0, fallback], uploaded: false },
     [fallback, selection])
-  return { profiles, ...current, setPair: pair => select({ pair, uploaded: false }), total, onImport }
+  return { profiles, ...current, setPair: pair => select({ pair, uploaded: false }), total, withoutManual, onImport }
 }
 
 export function CompareEQ({ onImport }: { onImport: LoadEQ }) {

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { focusDirection, preference } from '../src/inference'
 import { fresh, key, load, type Session } from '../src/session'
-import { changeModel, changeStartingEQ, deleteActive, duplicate, editSession, importSession, initialLibrary, newSession, nextSessionTitle, recover, sessionJSON, switchSession } from '../src/sessions'
+import { changeModel, changeStartingEQ, deleteActive, duplicate, editSession, hasWork, importSession, initialLibrary, newSession, nextSessionTitle, recover, sessionJSON, switchSession } from '../src/sessions'
 import { stale, writer } from '../src/sessionStore'
 import { modelPreset, replaceStartingEQ } from '../src/startingEQ'
 import { undo } from '../src/sweep-history'
@@ -47,6 +47,41 @@ test('a v1 untagged starting curve and manual finish migrate once and downloads 
   expect(copy.active.session.base).toEqual(old.base)
   expect(preference(copy.active.session.choices)).toEqual(preference(old.choices))
   expect(copy.others[0]).toEqual(migrated.active)
+})
+
+test('session files and independent duplicates keep manual filters, but Retry Balance keeps only the Sweep', () => {
+  const source: Session = { ...tuned(), upperHz: 12000, manual: [
+    { type: 'HSC', freq: 15400.125, gain: 2.375, q: 0.7071, enabled: true },
+    { type: 'PK', freq: 3800, gain: -1.5, q: 2, enabled: false },
+  ] }
+  const library = initialLibrary(source)
+  const restored = importSession(library, sessionJSON(library.active))
+  expect(restored.active.session).toEqual(source)
+  const copy = duplicate(restored)
+  expect(copy.active.session.manual).toEqual(source.manual)
+  copy.active.session.manual![1].enabled = true
+  expect(restored.active.session.manual![1].enabled).toBe(false)
+  const retry = duplicate(restored, true)
+  expect(retry.active.session).toEqual({ ...source, choices: [], balanceEnd: undefined, manual: undefined, resume: 'Balance' })
+  expect(retry.others[0].session).toEqual(source)
+})
+
+test('even bypassed manual-only work is backed up when changing starting sound and cleared on reset', () => {
+  const source: Session = { ...fresh(), name: 'Studio pair', manual: [
+    { type: 'LSC', freq: 82, gain: 3, q: 0.75, enabled: false },
+  ] }
+  expect(hasWork(source)).toBe(true)
+  expect(hasWork({ ...source, manual: [] })).toBe(false)
+  const library = initialLibrary(source)
+  expect(library.active.legacyModel).toBeUndefined()
+  const preset = { name: source.name, base: focusDirection('low', 1) }
+  const changed = editSession(library, preset)
+  const reset = editSession(changed, { manual: undefined })
+  expect(reset.others[0].session).toEqual(source)
+  expect(recover(changed, modelPreset(source.name)).active.session.manual).toEqual(source.manual)
+  for (const next of [newSession(library, 'Clean'), changeModel(library, 'New pair', false), changeStartingEQ(library, preset, true), deleteActive(library)]) {
+    expect(next.active.session.manual).toBeUndefined()
+  }
 })
 
 test('the upper EQ limit survives copies, retry and downloads without changing the saved tuning', () => {

@@ -66,6 +66,41 @@ test('undo after returning to Balance keeps earlier manual choices separate', ()
   expect(guidedCount(restored.choices.slice(0, -1))).toBe(0)
 })
 
+test('manual filters resume Fine tune in order, at export precision, without limiting explicit frequencies', () => {
+  const manual = [
+    { type: 'LSC', freq: 20, gain: 18, q: 0.1, enabled: true },
+    { type: 'PK', freq: 9234.56789, gain: -3.1234, q: 2.71828, enabled: false, note: 'bypassed' },
+    { type: 'HSC', freq: 20000, gain: -18, q: 20, enabled: true },
+  ]
+  const saved = { ...fresh(), upperHz: 8000, manual }
+  const restored = load({ getItem: () => JSON.stringify(saved) })
+  expect(restored.manual).toStrictEqual([
+    manual[0], { type: 'PK', freq: 9234.568, gain: -3.123, q: 2.7183, enabled: false }, manual[2],
+  ])
+  expect(restored.resume).toBe('Fine tune')
+  expect(restored.choices).toEqual([])
+  expect(decodeSession({ ...saved, resume: 'Compare' }).resume).toBe('Compare')
+  expect(decodeSession({ ...saved, manual: [] }).resume).toBeUndefined()
+  expect(decodeSession(fresh()).manual).toBeUndefined()
+})
+
+test('invalid manual filters reject the session even if bypassed, rather than silently changing the tuning', () => {
+  const filter = { type: 'PK', freq: 1200, gain: -2, q: 1.4, enabled: false }
+  const session = fresh()
+  const atLimit = Array(24).fill(filter)
+  expect(decodeSession({ ...session, manual: atLimit }).manual).toEqual(atLimit)
+  for (const manual of [null, filter, [null], [...atLimit, filter]]) {
+    expect(() => decodeSession({ ...session, manual })).toThrow()
+  }
+  for (const bad of [
+    { type: 'HP' }, { enabled: undefined }, { enabled: 'false' }, { freq: '1200' },
+    { freq: 19.9999 }, { freq: 20000.001 }, { gain: -18.001 }, { gain: 18.001 },
+    { q: 0.09999 }, { q: 20.001 }, { gain: NaN }, { q: Infinity },
+  ]) {
+    expect(() => decodeSession({ ...session, manual: [filter, { ...filter, ...bad }] })).toThrow()
+  }
+})
+
 test('saved linear passes retain the octave preference and older sessions stay logarithmic', () => {
   const session = fresh()
   const octave = { low: 50, high: 15000, pace: 8.5, delay: 310 }

@@ -40,7 +40,8 @@ export function Welcome({ session, title, go, choose, startOver }: {
   const rounds = guidedCount(choices)
   const adjustments = choices.length - rounds
   const selected = !!name || !!base.length
-  const hasProgress = !!resume && (marks.length > 0 || choices.length > 0)
+  const filters = session.manual?.length ?? 0
+  const hasProgress = !!resume && (marks.length > 0 || choices.length > 0 || filters > 0)
   const heading = /^Session \d+$/.test(title) ? 'Your headphone EQ' : title
   return <section className="start">
     <div className="start-setup">
@@ -49,6 +50,7 @@ export function Welcome({ session, title, go, choose, startOver }: {
         {!!marks.length && <span data-step="Sweep"><strong>{marks.length}</strong> Sweep {marks.length === 1 ? 'mark' : 'marks'}</span>}
         {!!rounds && <span data-step="Balance"><strong>{rounds}</strong> Balance {rounds === 1 ? 'round' : 'rounds'}</span>}
         {!!adjustments && <span data-step="Fine tune"><strong>{adjustments}</strong> fine {adjustments === 1 ? 'adjustment' : 'adjustments'}</span>}
+        {!!filters && <span data-step="Fine tune"><strong>{filters}</strong> manual {filters === 1 ? 'filter' : 'filters'}</span>}
       </p> : <>
         <p className="start-intro">Even a preset for your exact model can miss peaks and dips in the treble. What you hear depends on the shape of your ears and how your headphones fit.</p>
         <dl className="start-steps">

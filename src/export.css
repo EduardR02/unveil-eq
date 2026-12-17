@@ -116,6 +116,7 @@
 .ex .eq-target { color: var(--fg) }
 .ex .eq-correction { color: var(--mint) }
 .ex .eq-preference { color: var(--balance) }
+.ex .eq-manual { color: var(--amber) }
 .ex-plot .eq-target polyline { stroke-width: 1.25; stroke-dasharray: 4 5 }
 .ex-plot .eq-preference polyline { stroke-dasharray: 2 3 }
 

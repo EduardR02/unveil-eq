@@ -4,14 +4,18 @@ import { modelPreset, startingLabel, type StartingPreset } from './startingEQ'
 export type Entry = { id: number; title: string; session: Session; legacyModel?: string }
 export type Library = { active: Entry; others: Entry[] }
 
-export function hasWork(s: Session) {
+function hasCalibration(s: Session) {
   return !!(s.marks.length || s.sweepUndo?.length || s.pass > 1 || s.choices.length || s.balanceEnd !== undefined)
+}
+
+export function hasWork(s: Session) {
+  return !!s.manual?.length || hasCalibration(s)
 }
 
 // Only a model-only *old* calibration can be missing the previous AutoEq.
 // A new session with the same model and marks deliberately started without it.
 function missingModel(s: Session) {
-  return s.name && !s.base.length && !s.originalEQ?.base.length && hasWork(s) ? s.name : undefined
+  return s.name && !s.base.length && !s.originalEQ?.base.length && hasCalibration(s) ? s.name : undefined
 }
 
 export function initialLibrary(session: Session): Library {
@@ -71,7 +75,7 @@ export function editSession(library: Library, changes: Partial<Session>): Librar
 
 export function duplicate(library: Library, retry = false) {
   const { session, title, legacyModel } = library.active
-  const copy = retry ? { ...session, choices: [], balanceEnd: undefined, resume: 'Balance' as const } : session
+  const copy = retry ? { ...session, choices: [], manual: undefined, balanceEnd: undefined, resume: 'Balance' as const } : session
   return add(library, structuredClone(copy), `${title} · ${retry ? 'Balance' : 'Copy'}`, legacyModel)
 }
 

@@ -19,12 +19,14 @@ import { preference } from './inference'
 import { limitEQ } from './upperEQ'
 import { initialVolume } from './audio'
 import { clamp } from './grid'
-import { compile, type FitRequest, type Layer, type Scope } from './peq'
+import { compile, response, type FitRequest, type Layer, type Scope } from './peq'
+import type { ManualFilter } from './manual'
 
 const titles = { guide: 'What to listen for', headphones: 'Starting sound', settings: 'Settings', sessions: 'Sessions' }
 type Dialog = keyof typeof titles
 type FitResult = FitRequest & { layer: Layer }
 const emptyLayer: Layer = { filters: [], gain: null }
+const noFilters: ManualFilter[] = []
 
 function useLayer(target: FitRequest['target'], { fit: { rate, tolerance }, upperHz }: Session, enabled: boolean) {
   const request = useMemo(() => ({ target, rate, tolerance, upperHz }), [target, rate, tolerance, upperHz])
@@ -77,6 +79,21 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
     [rawCorrection, base, baseline, upperHz])
   const rawPreference = useMemo(() => preference(session.choices), [session.choices])
   const preferred = useMemo(() => limitEQ(rawPreference, upperHz), [rawPreference, upperHz])
+  // Drag previews share the normal listening path, never the fit workers,
+  // saved session or exported preset until the pointer is released.
+  const [draft, setDraft] = useState<ManualFilter[]>()
+  const editing = active && stage === 'Fine tune'
+  useLayoutEffect(() => { if (!editing) setDraft(undefined) }, [editing])
+  const filters = (editing && draft) || session.manual || noFilters
+  const onFilters = useCallback((next: ManualFilter[], preview = false) => {
+    setDraft(preview ? next : undefined)
+    if (!preview && next !== session.manual) update({ manual: next.length ? next : undefined })
+  }, [session.manual, update])
+  const manual = useMemo<Layer>(() => {
+    if (!filters.length || sweeping) return emptyLayer
+    const enabled = filters.filter(f => f.enabled && f.gain !== 0)
+    return enabled.length ? { filters: enabled, gain: response(enabled, fit.rate) } : emptyLayer
+  }, [filters, fit.rate, sweeping])
   const compare = stage === 'Compare', exporting = stage === 'Export'
   const listening = stage === 'Balance' || stage === 'Fine tune' || compare
   // Warm only the saved curves during Balance and Fine tune, never slider previews.
@@ -85,13 +102,13 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   const preferenceFit = useLayer(preferred, session, !sweeping)
   const needFile = compare || exporting
   const compiled = useMemo(() => needFile && correctionFit.layer && preferenceFit.layer
-    ? compile(correctionFit.layer, preferenceFit.layer, fit.rate, title) : null,
-    [needFile, correctionFit.layer, preferenceFit.layer, fit.rate, title])
+    ? compile(correctionFit.layer, preferenceFit.layer, fit.rate, title, manual) : null,
+    [needFile, correctionFit.layer, preferenceFit.layer, fit.rate, title, manual])
   const failed = correctionFit.failed || preferenceFit.failed
   function retry() { correctionFit.retry(); preferenceFit.retry() }
-  const curves = { correction: corrected, preference: preferred, compiled }
+  const curves = { correction: corrected, preference: preferred, manual, compiled }
   const [scope, setScope] = useState<Scope>('both')
-  const comparison = useComparison(corrected, preferred, compiled, baseline, shown ? go : null, scope)
+  const comparison = useComparison(corrected, preferred, manual.gain, compiled, baseline, shown ? go : null, scope)
   useEffect(() => {
     if (!compare && !exporting) setScope('both')
   }, [compare, exporting])
@@ -105,7 +122,7 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
     </div>
     <div hidden={!listening}>
       <Music active={active && listening} {...{ session, update, compare, comparison, go, rawPreference, preferred }}
-        correction={corrected} />
+        correction={corrected} filters={filters} onFilters={onFilters} manual={manual.gain} />
     </div>
     {exporting && <Export {...curves} {...fit} {...{ session, title, upperHz, scope, setScope, go, failed }} onImport={comparison.onImport}
       setUpperHz={upperHz => update({ upperHz })} configure={(rate, tolerance) => update({ fit: { rate, tolerance } })} />}

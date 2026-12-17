@@ -18,8 +18,8 @@
   appearance: textfield; padding: 8px; height: 42px; width: calc(5ch + 20px);
   font: 400 16px/1.3 var(--mono); text-align: center;
 }
-.ft-bounds input::-webkit-inner-spin-button, .ft-bounds input::-webkit-outer-spin-button { appearance: none; margin: 0 }
-.ft-bounds input[aria-invalid='true'] { border-color: var(--amber) }
+.ft input::-webkit-inner-spin-button, .ft input::-webkit-outer-spin-button { appearance: none; margin: 0 }
+.ft input[aria-invalid='true'] { border-color: var(--amber) }
 .ft-warning { color: var(--amber) }
 
 .ft-layers { display: flex; align-items: center; gap: 8px 20px }
@@ -75,8 +75,8 @@
 }
 
 .ft-caption, .ft-readout { display: flex; align-items: center; justify-content: space-between; gap: 12px }
-.ft-key-hint, .ft:has([data-grip]:focus-visible) .ft-drag-hint { display: none }
-.ft:has([data-grip]:focus-visible) .ft-key-hint { display: inline }
+.ft-key-hint, .ft:has(.ft-track :focus-visible) .ft-drag-hint { display: none }
+.ft:has(.ft-track :focus-visible) .ft-key-hint { display: inline }
 .ft-info { flex: none; display: grid; gap: 4px }
 .ft-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 13px }
 .ft-legend span { display: inline-flex; align-items: center; gap: 6px }
@@ -85,6 +85,65 @@
 .ft-readout { font-size: 14px; color: var(--muted); white-space: nowrap; flex-wrap: wrap }
 .ft-readout strong, .ft-readout b { font: 400 14px/1.5 var(--mono); color: var(--fg) }
 .ft-readout > b, .ft[data-solo] .ft-readout { color: var(--step) }
+
+/* Only the numbered points capture touches. The rest of the plot can scroll. */
+.ft .eq-graph:has(.mf-plot) { padding-top: 16px }
+.mf-plot { touch-action: pan-y pinch-zoom; cursor: default }
+.mf-plot .mf-point {
+  position: absolute; transform: translate(-50%, -50%); touch-action: none;
+  padding: 0; width: 44px; height: 44px; border: 0; border-radius: 50%;
+  color: var(--step); background: transparent; cursor: grab; outline-offset: -6px;
+}
+.mf-point span, .mf-index {
+  display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+  font: 400 13px/1 var(--mono); background: var(--bg);
+}
+.mf-point span { border: 1.5px solid var(--step); box-shadow: 0 0 0 2px var(--bg) }
+.mf-point:is([aria-pressed='true'], :focus-visible, :hover) { z-index: 1 }
+.mf-point:is([aria-pressed='true'], :focus-visible, :hover) span,
+.mf-row[data-selected] .mf-index { color: var(--bg); background: var(--step) }
+.mf-point:active { cursor: grabbing }
+.mf-add { display: flex; align-items: center; flex-wrap: wrap; margin-left: auto; gap: 8px }
+.mf-add button { padding-inline: 12px; gap: 5px }
+.mf-add svg { color: var(--step) }
+.mf-list, .mf-row, .mf-values, .mf-row label { display: grid; min-width: 0 }
+.mf-list { gap: 8px }
+.mf-row {
+  grid-template-columns: 24px minmax(160px, 1fr) 64px minmax(0, 2.8fr) 42px;
+  align-items: end; gap: 8px 12px;
+}
+.mf-index { margin-block: 9px; color: var(--muted); background: var(--panel) }
+.mf-row label { gap: 4px; color: var(--muted); font-size: 13px; font-weight: 650 }
+.mf-values { grid-template-columns: minmax(0, 1.25fr) repeat(2, minmax(0, 1fr)); gap: 12px }
+.mf-row input[type='number'], .mf-row select { width: 100%; height: 42px }
+.mf-row input[type='number'] { appearance: textfield; font: 400 16px/1.3 var(--mono) }
+.mf-row small { grid-column: 1 / -1 }
+.mf-power { background: transparent; padding-inline: 6px; gap: 6px; color: var(--muted) }
+.mf-power::before { content: ''; width: 8px; height: 8px; border-radius: 50%; border: 1px solid }
+.mf-power[aria-checked='true'] { color: var(--step) }
+.mf-power[aria-checked='true']::before { background: currentColor }
+.mf-row[data-off] :is(input[type='number'], select) { color: var(--muted) }
+@container editor (width >= 700px) {
+  .mf-row:not(:first-child) label span { display: none }
+}
+@container editor (width < 700px) {
+  .mf-add { width: 100%; gap: 6px }
+  .mf-add button { flex: auto; padding-inline: 4px; font-size: 13px; gap: 4px }
+  .mf-row { grid-template-columns: 24px minmax(0, 1fr) 60px 42px; gap: 8px }
+  .mf-row + .mf-row { border-top: 1px solid var(--line); padding-top: 8px }
+  .mf-row select { font-size: 16px; padding-inline: 6px }
+  .mf-values { grid-column: 1 / -1; gap: 6px }
+  .mf-row input[type='number'] { padding-inline: 6px }
+  .mf-delete { grid-area: 1 / 4 }
+}
+@container editor (width < 355px) {
+  .mf-values label { font-size: 12px }
+  .mf-add button { font-size: 12px; gap: 2px }
+  .mf-row { column-gap: 4px }
+  .mf-row input[type='number'] { padding-inline: 3px }
+  .ft-layers .seg { flex-wrap: wrap }
+  .ft-layers .seg button { flex: 1 1 40% }
+}
 
 @media (min-width: 800px) and (max-height: 820px) {
   .ft { gap: 6px }

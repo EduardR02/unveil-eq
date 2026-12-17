@@ -53,31 +53,35 @@ export function fit(curve: Curve, rate: number, tolerance: number, upperHz?: num
   return fitBands(curve, rate, tolerance, upperHz).map(quantize).sort((a, b) => a.freq - b.freq)
 }
 
-// Both the response and headroom use the rounded coefficients that APO reads.
-function file(correction: Filter[], preference: Filter[], rate: number, title?: string) {
-  const filters = !correction.length ? preference : !preference.length ? correction : correction.concat(preference)
+// Both the response and headroom use the coefficients that APO reads.
+function file(correction: Filter[], preference: Filter[], manual: Filter[], rate: number, title?: string) {
+  const manualStart = correction.length + preference.length
+  const count = manualStart + manual.length
+  const filters = count === correction.length ? correction : count === preference.length ? preference
+    : count === manual.length ? manual : correction.concat(preference, manual)
   const headroom = preamp(filters, rate)
   const cleanTitle = title?.replace(/[\r\n]+/g, ' ').trim()
   const lines = [`# Unveil EQ - ${rate} Hz`, ...(cleanTitle ? [`# ${cleanTitle}`] : []), `Preamp: ${headroom.toFixed(2)} dB`]
   for (let i = 0; i < filters.length; i++) {
     if (i === 0 && correction.length) lines.push('', '# Correction')
-    if (i === correction.length) lines.push('', '# Preference')
+    if (i === correction.length && preference.length) lines.push('', '# Preference')
+    if (i === manualStart) lines.push('', '# Manual filters')
     const f = filters[i]
     lines.push(`Filter ${i + 1}: ON ${f.type} Fc ${f.freq} Hz Gain ${f.gain} dB Q ${f.q}`)
   }
   return { text: lines.join('\r\n') + '\r\n', headroom }
 }
 
-export function format(correction: Filter[], preference: Filter[], rate: number, title?: string): string {
-  return file(correction.map(quantize), preference.map(quantize), rate, title).text
+export function format(correction: Filter[], preference: Filter[], rate: number, title?: string, manual: Filter[] = []): string {
+  return file(correction.map(quantize), preference.map(quantize), manual.map(quantize), rate, title).text
 }
 
-export const scopes = { both: 'Full preset', correction: 'Correction only', preference: 'Preference only' }
+export const scopes = { both: 'Full preset', correction: 'Correction only', preference: 'Preference only', manual: 'Manual only' }
 export type Scope = keyof typeof scopes
 export type FitRequest = { target: Curve; tolerance: number; rate: number; upperHz?: number }
 export type Layer = { filters: Filter[]; gain: Curve | null }
 export type Compiled = {
-  rate: number; title?: string; correction: Layer; preference: Layer
+  rate: number; title?: string; correction: Layer; preference: Layer; manual: Layer
   both: { gain: Curve | null; text: string; headroom: number }
 }
 
@@ -87,18 +91,29 @@ export function fitLayer({ target, rate, tolerance, upperHz }: FitRequest): Laye
   return { filters, gain: filters.length ? response(filters, rate) : null }
 }
 
-export function compile(correction: Layer, preference: Layer, rate: number, title?: string): Compiled {
-  const gain = correction.gain && preference.gain ? add(correction.gain, preference.gain) : correction.gain ?? preference.gain
-  // The peak of the combined filters need not be at either layer's own peak.
-  return { rate, title, correction, preference, both: { gain, ...file(correction.filters, preference.filters, rate, title) } }
+export function combinedGain(a: Curve | null, b: Curve | null, c: Curve | null) {
+  if (a && b && c) return a.map((gain, i) => gain + b[i] + c[i])
+  if (a && b) return add(a, b)
+  if (a && c) return add(a, c)
+  if (b && c) return add(b, c)
+  return a ?? b ?? c
+}
+
+export function compile(correction: Layer, preference: Layer, rate: number, title?: string, manual: Layer = { filters: [], gain: null }): Compiled {
+  const gain = combinedGain(correction.gain, preference.gain, manual.gain)
+  // The combined peak need not be at any layer's own peak.
+  const both = { gain, ...file(correction.filters, preference.filters, manual.filters, rate, title) }
+  return { rate, title, correction, preference, manual, both }
 }
 
 export function presetFor(compiled: Compiled, scope: Scope) {
   const gain = compiled[scope].gain
   if (!gain) return null
-  const correction = scope === 'preference' ? [] : compiled.correction.filters
-  const preference = scope === 'correction' ? [] : compiled.preference.filters
-  const { text, headroom } = scope === 'both' || !compiled.preference.gain || !compiled.correction.gain
-    ? compiled.both : file(correction, preference, compiled.rate, compiled.title)
-  return { correction, preference, gain, text, headroom }
+  const correction = scope === 'both' || scope === 'correction' ? compiled.correction.filters : []
+  const preference = scope === 'both' || scope === 'preference' ? compiled.preference.filters : []
+  const manual = scope === 'both' || scope === 'manual' ? compiled.manual.filters : []
+  // A single active layer shares its gain curve and file with the full preset.
+  const { text, headroom } = gain === compiled.both.gain
+    ? compiled.both : file(correction, preference, manual, compiled.rate, compiled.title)
+  return { correction, preference, manual, gain, text, headroom }
 }

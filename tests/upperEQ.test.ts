@@ -2,6 +2,28 @@ import { expect, test } from 'bun:test'
 import { add, at, flat, index } from '../src/grid'
 import { focusDirection, preference, rangeDirection } from '../src/inference'
 import { limitEQ, previewEQ } from '../src/upperEQ'
+import { response } from '../src/peq'
+
+test('listening choices leave manual shelves intact on both sides of the upper EQ limit', () => {
+  const manual = response([
+    { type: 'LSC', freq: 70, gain: 9, q: 1.5 },
+    { type: 'HSC', freq: 12000, gain: -3, q: 0.7 },
+  ], 48000)
+  const upperHz = 16000
+  const correction = limitEQ(flat().fill(1), upperHz)
+  const history = [{ direction: focusDirection('low', 1), value: 0.7 }]
+  const raw = preference(history)
+  for (const direction of [focusDirection('low', 0), rangeDirection(14500, 18500, 0)]) {
+    for (const value of [-1, 0.55, 1]) {
+      const expected = add(correction, limitEQ(preference([...history, { direction, value }]), upperHz))
+      const heard = previewEQ(correction, raw, direction, value, upperHz, manual)
+      expect(heard).toEqual(add(expected, manual))
+      expect(at(heard, 18500)).toBeCloseTo(at(manual, 18500), 8)
+      expect(at(heard, 30) - at(expected, 30)).toBeGreaterThan(9)
+    }
+  }
+  expect(raw).toEqual(preference(history))
+})
 
 test('boosts and cuts ease to zero even when the limit falls between samples', () => {
   for (const upperHz of [8000, 10240, 17000, 20000]) {

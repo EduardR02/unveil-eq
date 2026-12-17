@@ -54,7 +54,7 @@ export function ResearchSetting({ checked, status }: { checked: boolean; status?
       <p>We study how people tune the same headphones. When you export, we save the date, headphone model if listed, starting target, Sweep settings and marks, listening choices, fine adjustments, upper EQ limit and EQ curves.</p>
       <p>For saved comparisons, we include how many different built-in tracks and local files you played, whether you used tab audio and how many rounds these counts cover. We can’t identify songs in a shared tab.</p>
       <p>Ratings and comments are only sent through Give feedback. A random code lets us match feedback to this tuning if sharing is on when you send it.</p>
-      <p>Your music, file names, session names and imported presets stay on your device. We don’t attach a location or user ID.</p>
+      <p>Your manual filters, music, file names, session names and imported presets stay on your device. We don’t attach a location or user ID.</p>
       <p>Turning this off stops future sharing in this browser. It doesn’t remove past contributions.</p>
     </div>
   </div>

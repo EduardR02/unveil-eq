@@ -124,8 +124,8 @@ export function validUpperLimit(value?: number) {
   return value === undefined || (Number.isInteger(value) && value >= minUpperHz && value <= maxUpperHz)
 }
 
-export function UpperLimit({ value, change, children }: {
-  value?: number; change: (value?: number) => void; children?: ReactNode
+export function UpperLimit({ value, change, children, manual }: {
+  value?: number; change: (value?: number) => void; children?: ReactNode; manual?: boolean
 }) {
   const hint = useId()
   const enabled = value !== undefined
@@ -152,7 +152,8 @@ export function UpperLimit({ value, change, children }: {
       </div>
     </div>
     <small id={hint}>{valid
-      ? 'Your EQ tapers to +0 dB at this frequency and leaves higher frequencies unchanged.'
+      ? manual ? 'Correction and Preference taper to +0 dB here. Manual filters still apply above the limit.'
+        : 'Your EQ tapers to +0 dB at this frequency and leaves higher frequencies unchanged.'
       : <span role="alert">Enter a whole number from {number(minUpperHz)} to {number(maxUpperHz)} Hz.</span>}</small>
   </div>
 }
@@ -223,7 +224,7 @@ export function SettingsForm({ session, update, close }: {
     <SettingsSlider label="Reaction time" min={0} max={1000} step={10} value={delay} unit="ms"
       valueText={`${delay} milliseconds`} change={value => change('delay', value)}
       hint="Moves new marks earlier to account for your reaction time." />
-    <UpperLimit value={upperHz} change={setUpperHz} />
+    <UpperLimit value={upperHz} change={setUpperHz} manual={session.manual?.some(f => f.enabled && f.gain !== 0)} />
     <div className="row wrap settingsActions">
       <button type="button" onClick={() => { setDraft(defaults); setUpperHz(undefined) }}>Use defaults</button>
       <button type="submit" className="primary" disabled={!canApply}>Apply settings</button>

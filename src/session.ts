@@ -5,6 +5,7 @@ import { validUndo, type SweepUndo } from './sweep-history'
 import { shift } from './sweep-time'
 import { maxUpperHz, minUpperHz } from './upperEQ'
 import { isTrackKey, type TrackKey } from './listening'
+import { decodeManual, type ManualFilter } from './manual'
 
 export const player = new Player()
 export const stages = ['Start', 'Sweep', 'Balance', 'Fine tune', 'Compare', 'Export'] as const
@@ -20,6 +21,7 @@ export type Session = StartingEQ & {
   originalEQ?: StartingEQ
   fit: { rate: number; tolerance: number }
   upperHz?: number
+  manual?: ManualFilter[]
   sweepUndo?: SweepUndo[]
   resume?: Exclude<Stage, 'Start'>
 }
@@ -116,6 +118,7 @@ export function decodeSession(value: unknown): Session {
     sweepUndo,
     ...(upperHz !== undefined ? { upperHz } : {}),
   }
+  if (session.manual !== undefined) clean.manual = decodeManual(session.manual)
   normalizeTarget(clean)
   const original = session.originalEQ
   if (original !== undefined && typeof original?.name === 'string' && original.name.length <= 200 && validBase(original.base)) {
@@ -124,7 +127,7 @@ export function decodeSession(value: unknown): Session {
     clean.originalEQ = cleanOriginal
   }
   clean.resume = stages.some(step => step !== 'Start' && step === resume) ? resume
-    : choices.at(-1)?.fineTune ? 'Fine tune' : choices.length || balanceEnd !== undefined ? 'Balance'
+    : clean.manual?.length || choices.at(-1)?.fineTune ? 'Fine tune' : choices.length || balanceEnd !== undefined ? 'Balance'
       : marks.length || sweepUndo.length || clean.pass > 1 ? 'Sweep' : undefined
   return clean
 }

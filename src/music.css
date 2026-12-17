@@ -12,10 +12,13 @@
 .mu-slider-cue { color: var(--fine); font-weight: 680 }
 .mu-explore { display: grid; grid-template-columns: minmax(0, 1fr) }
 .mu-range-hint p { margin-top: 5px }
-.mu-presets { border-top: 1px solid var(--line); padding-top: 16px }
-.mu-preset-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px }
-.mu-preset-bar > span { color: var(--muted); font-size: 14px }
+.mu-preset-bar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px;
+  border-top: 1px solid var(--line); padding-top: 16px;
+}
+.mu-preset-bar small { font-size: 14px; flex: 1 1 0; min-width: 7em }
 .mu-preset-toggle {
+  flex: 0 0 168px; justify-content: space-between;
   color: var(--step); background: var(--panel);
   border-color: color-mix(in srgb, var(--step) 35%, var(--line));
 }
@@ -24,7 +27,7 @@
 }
 .mu-preset-toggle[aria-expanded=true] svg { transform: rotate(180deg) }
 #mu-presets { margin-top: 16px }
-#mu-presets p { font-size: 14px }
+.ft .mu-preset-bar { margin-top: 4px }
 .mu > .mu-explore + .ft { margin-top: 18px }
 .mu > .ft + .mu-presets { margin-top: 20px }
 .mu-exit { padding-inline: 8px; margin-right: -8px }
@@ -119,6 +122,9 @@
   .mu-result .row { margin-left: -8px }
 }
 @media (max-width: 540px) {
+  .mu-preset-bar { column-gap: 12px }
+  .mu-preset-toggle { flex-basis: 148px; padding-inline: 10px; font-size: 13px }
+  .mu-preset-bar small { font-size: 12px; line-height: 1.4 }
   .mu-title { flex-direction: column; align-items: flex-start }
   .mu-title .mu-progress { font-size: 13px; gap: 5px }
   .mu-title:has(.mu-progress) { flex: 1 }

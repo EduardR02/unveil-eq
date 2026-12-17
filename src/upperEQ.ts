@@ -23,11 +23,12 @@ export function limitEQ(curve: Curve, upperHz?: number): Curve {
   return upperHz === undefined ? curve : fade(curve, upperHz, true)
 }
 
-// Audition moves the raw preference just like saving a choice. Only then
-// taper its private buffer and mix in the already limited correction.
-export function previewEQ(correction: Curve, rawPreference: Curve, direction: number[], value: number, upperHz?: number): Curve {
+// Only the learned curve moves with the slider. Apply manual filters last,
+// outside the upper limit and the preference model's gain constraints.
+export function previewEQ(correction: Curve, rawPreference: Curve, direction: number[], value: number, upperHz?: number, manual?: Curve | null): Curve {
   const next = audition(rawPreference, direction, value)
   if (upperHz !== undefined) fade(next, upperHz, false)
   for (let i = 0; i < next.length; i++) next[i] += correction[i]
+  if (manual) for (let i = 0; i < next.length; i++) next[i] += manual[i]
   return next
 }

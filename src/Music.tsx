@@ -4,6 +4,7 @@ import { focusDirection, focusOf, guidedCount, preference, propose, rangeDirecti
 import { limitEQ, previewEQ } from './upperEQ'
 import { FineTune } from './FineTune'
 import type { Scope } from './peq'
+import type { ManualFilter } from './manual'
 import { normalizeRange } from './fine-range'
 import { musicContrast } from './musicContrast'
 import type { Comparison as MatchComparison, MatchMode } from './loudness'
@@ -18,6 +19,7 @@ import './music.css'
 
 type MusicProps = {
   session: Session; update: Update; correction: Curve; rawPreference: Curve; preferred: Curve; comparison: Comparison
+  filters: ManualFilter[]; onFilters: (next: ManualFilter[], preview?: boolean) => void; manual: Curve | null
   active: boolean; compare: boolean; go: (stage: Stage) => void
 }
 type Probe = { direction: number[]; fineTune: boolean; range?: ChoiceRange }
@@ -75,13 +77,12 @@ function BroadPresets({ onChoose }: { onChoose: (kind: Focus, variant: number) =
   const [open, setOpen] = useState(false)
   return <section className="mu-presets">
     <div className="mu-preset-bar">
-      <span>Not sure where to start?</span>
       <button className="mu-preset-toggle" aria-expanded={open} aria-controls="mu-presets" onClick={() => setOpen(!open)}>
         Browse presets <Icon name="chevron" size={16} />
       </button>
+      <small>Try a change to the bass, vocals or treble.</small>
     </div>
     <div id="mu-presets" hidden={!open}>
-      <p>Pick a sound to hear two versions of it in your music.</p>
       <div className="mu-areas">
         {(['low', 'mid', 'high'] as const).map(kind => <div key={kind}>
           {broad[kind].map(([label, hz, example], variant) => <button key={label} className="ghost" onClick={() => onChoose(kind, variant)}>
@@ -124,9 +125,9 @@ function BalanceSlider({ value, move, ready }: { value: number; move: (t: number
   </div>
 }
 
-export function Music({ session, update, correction, rawPreference, preferred, comparison, active, compare, go }: MusicProps) {
+export function Music({ session, update, correction, rawPreference, preferred, comparison, filters, onFilters, manual, active, compare, go }: MusicProps) {
   const { choices, seed, balanceEnd, resume, upperHz } = session
-  const { profiles, pair, setPair, total, onImport, uploaded } = comparison
+  const { profiles, pair, setPair, total, withoutManual, onImport, uploaded } = comparison
   const pairRow = useRef<HTMLDivElement>(null)
   const pointerButton = useRef<HTMLButtonElement | null>(null)
   const onBalance = resume === 'Balance', fine = resume === 'Fine tune'
@@ -154,19 +155,24 @@ export function Music({ session, update, correction, rawPreference, preferred, c
   const firstRound = onBalance && rounds === 0
   const exploring = fine && !probe
   const [graphLayer, setGraphLayer] = useState<Scope>('both')
+  const [manualOpen, setManualOpen] = useState(false)
   const hasCorrection = useMemo(() => active && exploring && correction.some(gain => Math.abs(gain) >= 1e-6),
     [active, exploring, correction])
-  const layer = hasCorrection ? graphLayer : 'both'
-  const graphCurve = layer === 'preference' ? preferred : layer === 'correction' ? correction : total
+  const layer = manualOpen || (!hasCorrection && !manual) || (graphLayer === 'manual' && !manual) ||
+    (graphLayer === 'correction' && !hasCorrection) ? 'both' : graphLayer
+  const graphCurve = layer === 'preference' ? preferred : layer === 'correction' ? correction :
+    layer === 'manual' && manual ? manual : total
   const priorPreference = useMemo(() => {
-    if (!active || !exploring || !last?.fineTune || !last.value) return
+    if (!active || !exploring || manualOpen || !last?.fineTune || !last.value) return
     const before = limitEQ(preference(choices.slice(0, -1)), upperHz)
     return before.some((gain, i) => Math.abs(gain - preferred[i]) >= 1e-6) ? before : undefined
-  }, [active, exploring, last, choices, preferred, upperHz])
+  }, [active, exploring, manualOpen, last, choices, preferred, upperHz])
   const beforeFineTune = useMemo(() => {
-    if (!priorPreference || layer === 'correction') return
-    return layer === 'preference' || !hasCorrection ? priorPreference : add(correction, priorPreference)
-  }, [priorPreference, layer, hasCorrection, correction])
+    if (!priorPreference || layer === 'correction' || layer === 'manual') return
+    if (layer === 'preference') return priorPreference
+    const saved = hasCorrection ? add(correction, priorPreference) : priorPreference
+    return manual ? add(saved, manual) : saved
+  }, [priorPreference, layer, hasCorrection, manual, correction])
   const adjustment = fine && (probe ?? (last?.fineTune && last))
   const repeatBlocked = upperHz !== undefined && !!last?.range && last.range.lowHz >= upperHz
   const adjustmentLabel = useMemo(() => adjustment && adjustmentName(adjustment), [adjustment])
@@ -188,17 +194,17 @@ export function Music({ session, update, correction, rawPreference, preferred, c
     if (diff) return { center: diff.a, a: diff.a, b: diff.b }
     const center = { curve: total }
     if (!direction) return { center, a: center, b: center }
-    const a = { curve: previewEQ(correction, rawPreference, direction, -1, upperHz) }
-    const b = { curve: previewEQ(correction, rawPreference, direction, 1, upperHz) }
+    const a = { curve: previewEQ(correction, rawPreference, direction, -1, upperHz, manual) }
+    const b = { curve: previewEQ(correction, rawPreference, direction, 1, upperHz, manual) }
     return { center, a, b }
-  }, [diff, total, correction, rawPreference, direction, upperHz])
+  }, [diff, total, correction, rawPreference, direction, upperHz, manual])
   const match = useMemo<MatchComparison>(() => ({ mode: matchMode, ...endpoints }), [matchMode, endpoints])
   const balance = useMemo(() => {
     if (!direction || !value) return total
     if (value === -1) return endpoints.a.curve
     if (value === 1) return endpoints.b.curve
-    return previewEQ(correction, rawPreference, direction, value, upperHz)
-  }, [correction, rawPreference, direction, value, upperHz, total, endpoints])
+    return previewEQ(correction, rawPreference, direction, value, upperHz, manual)
+  }, [correction, rawPreference, direction, value, upperHz, manual, total, endpoints])
   const same = diff?.same
   const ordered = trial?.flip ? [right, left] : [left, right]
   const side = compare ? (channel === 2 ? trial!.x : channel) : null
@@ -209,7 +215,7 @@ export function Music({ session, update, correction, rawPreference, preferred, c
   // Keep the same excerpt when moving from solo to a full-mix adjustment.
   const focus = compare ? diff?.focus : onBalance ? direction : undefined
   const deck = useDeck(active && !!curve && !empty, resume, curve ?? idCurve, focus ?? idCurve, match, selected?.right,
-    exploring ? selection : null, alternate, firstRound && !complete && !last)
+    exploring && !manualOpen ? selection : null, alternate, firstRound && !complete && !last && !manual)
   const abx = trial?.mode === 'Match X', answered = trial && trial.vote !== null
   const unchanged = !profiles[1].curve
   const position = !value ? 'Center' : Math.abs(value) === 1 ? value < 0 ? 'A' : 'B'
@@ -297,19 +303,19 @@ export function Music({ session, update, correction, rawPreference, preferred, c
     const music = sharing && roundMusic.size ? [...roundMusic] : undefined
     const choice = fine ? { direction, value: t, range, fineTune: true, music } : { direction, value: t, music }
     // Fine tune edits Preference. Show the change even if the user was inspecting Correction.
-    if (fine && graphLayer === 'correction') setGraphLayer('preference')
+    if (fine && (graphLayer === 'correction' || graphLayer === 'manual')) setGraphLayer('preference')
     update({ choices: [...choices, choice], balanceEnd: fine ? balanceEnd ?? choices.length : undefined })
     preview(null)
   }
   function undo() {
     if (!last) return
     const previous = choices.slice(0, -1)
-    const manual = !!last.fineTune
-    update({ choices: previous, balanceEnd: manual && balanceEnd !== undefined ? Math.min(balanceEnd, previous.length) : undefined })
+    const wasFineTune = !!last.fineTune
+    update({ choices: previous, balanceEnd: wasFineTune && balanceEnd !== undefined ? Math.min(balanceEnd, previous.length) : undefined })
     // Reopen the actual pair (including any extra contrast) at the restored center.
     if (last.range) setSelection(normalizeRange(last.range))
-    preview({ direction: last.direction, fineTune: manual, range: last.range })
-    if (manual !== fine) go(manual ? 'Fine tune' : 'Balance')
+    preview({ direction: last.direction, fineTune: wasFineTune, range: last.range })
+    if (wasFineTune !== fine) go(wasFineTune ? 'Fine tune' : 'Balance')
   }
   function repeat() {
     if (!last?.fineTune) return
@@ -401,14 +407,14 @@ export function Music({ session, update, correction, rawPreference, preferred, c
         <Icon name="music" size={17} /> Music &amp; playlist
       </button>}
       {exploring && <button className="ghost mu-exit" onClick={compareSaved}>
-        {choices.some(choice => choice.fineTune && choice.value) ? 'Finish fine tuning' : 'Skip fine tuning'} <Icon name="next" size={16} />
+        {manual || choices.some(choice => choice.fineTune && choice.value) ? 'Finish fine tuning' : 'Skip fine tuning'} <Icon name="next" size={16} />
       </button>}
       {fine && !exploring && <span className="mu-progress">{adjustmentLabel} <small>Full mix</small></span>}
       {compare && !unchanged && <button onClick={() => go('Export')}>Export tuning <Icon name="next" /></button>}
     </header>
     {empty ? <p>Your tuning matches the original. Add an EQ file or try a round in Balance.</p> : deck.panel}
     {exploring ? active && <>
-      <div className="mu-explore">
+      {!manualOpen && <div className="mu-explore">
         {last?.fineTune
           ? <div className="row wrap mu-result">
             <span role="status"><Icon name="check" size={16} />{last.value ? 'Saved' : 'No change'} · {adjustmentLabel}</span>
@@ -422,11 +428,12 @@ export function Music({ session, update, correction, rawPreference, preferred, c
             <h2>Does anything still sound off?</h2>
             <p>Drag across the graph to hear one range on its own, then compare A and B to adjust it in the full mix.</p>
           </div>}
-      </div>
+      </div>}
       <FineTune curve={graphCurve} before={beforeFineTune} range={selection} upperHz={upperHz} onRangeChange={setSelection}
-        layer={layer} setLayer={hasCorrection ? setGraphLayer : undefined} hasBase={!!session.base.length}
+        layer={layer} setLayer={hasCorrection || manual ? setGraphLayer : undefined} hasBase={!!session.base.length}
+        {...{ filters, onFilters, manualOpen, setManualOpen, withoutManual, hasCorrection }}
         solo={deck.solo} onSoloChange={deck.setSolo} ready={deck.ready} onTry={() => tryRange(selection)} />
-      <BroadPresets onChoose={tryPair} />
+      {!manualOpen && <BroadPresets onChoose={tryPair} />}
     </> : complete ? <section className="mu-complete">
       <div className="row mu-decide">
         <div>

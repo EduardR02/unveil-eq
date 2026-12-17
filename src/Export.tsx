@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { add, N, type Curve, type Filter } from './grid'
+import { N, type Curve, type Filter } from './grid'
 import { ResponsePlot } from './EQPlot'
-import { presetFor, scopes, type Compiled, type Scope } from './peq'
+import { combinedGain, presetFor, scopes, type Compiled, type Layer, type Scope } from './peq'
 import { db, number, saveFile, type Session, type Stage } from './session'
 import { useResearch } from './Research'
 import { Icon, UpperLimit, validUpperLimit } from './ui'
@@ -10,13 +10,13 @@ import './export.css'
 
 type Props = {
   session: Session
-  title: string; correction: Curve; preference: Curve; compiled: Compiled | null; failed: boolean
+  title: string; correction: Curve; preference: Curve; manual: Layer; compiled: Compiled | null; failed: boolean
   rate: number; tolerance: number; configure: (rate: number, tolerance: number) => void
   go: (stage: Stage) => void; onImport: LoadEQ | null
   scope: Scope; setScope: (scope: Scope) => void
   upperHz?: number; setUpperHz: (upperHz?: number) => void
 }
-type Trace = { label: string; tone: 'fit' | 'target' | 'correction' | 'preference' | 'error'; curve: Curve }
+type Trace = { label: string; tone: 'fit' | 'target' | 'correction' | 'preference' | 'manual' | 'error'; curve: Curve }
 
 const rates = [44100, 48000, 88200, 96000, 192000]
 const tolerances = [
@@ -45,20 +45,20 @@ function FilterRows({ filters, label, offset }: { filters: Filter[]; label: stri
   </tbody>
 }
 
-function LimitForm({ upperHz, setUpperHz }: Pick<Props, 'upperHz' | 'setUpperHz'>) {
+function LimitForm({ upperHz, setUpperHz, hasManual }: Pick<Props, 'upperHz' | 'setUpperHz'> & { hasManual: boolean }) {
   const [draft, setDraft] = useState(upperHz)
   const canApply = draft !== upperHz && validUpperLimit(draft)
   return <form onSubmit={event => {
     event.preventDefault()
     if (canApply) setUpperHz(draft)
   }}>
-    <UpperLimit value={draft} change={setDraft}>
+    <UpperLimit value={draft} change={setDraft} manual={hasManual}>
       <button type="submit" disabled={!canApply}>Apply limit</button>
     </UpperLimit>
   </form>
 }
 
-export function Export({ session, title, correction, preference, compiled, failed, rate, tolerance, configure, go, onImport, scope, setScope, upperHz, setUpperHz }: Props) {
+export function Export({ session, title, correction, preference, manual, compiled, failed, rate, tolerance, configure, go, onImport, scope, setScope, upperHz, setUpperHz }: Props) {
   const [showLayers, setShowLayers] = useState(false)
   const guide = useRef<HTMLDetailsElement>(null)
   const filters = useRef<HTMLDetailsElement>(null)
@@ -67,19 +67,23 @@ export function Export({ session, title, correction, preference, compiled, faile
   const [clipboard, setClipboard] = useState<{ text: string; copied: boolean } | null>(null)
   const output = useRef<HTMLTextAreaElement>(null)
   const hasCorrection = correction.some(Boolean), hasPreference = preference.some(Boolean)
-  const flat = !hasCorrection && !hasPreference
-  const research = useResearch(session, correction, preference, scope === 'both' && !flat)
-  const canShowLayers = scope === 'both' && hasCorrection && hasPreference
+  const hasManual = !!manual.gain
+  const hasTuning = hasCorrection || hasPreference
+  const flat = !hasTuning && !hasManual
+  const research = useResearch(session, correction, preference, scope === 'both' && hasTuning)
+  const manualOnly = scope === 'manual' || (scope === 'both' && hasManual && !hasTuning)
+  const canShowLayers = scope === 'both' && ((hasCorrection && hasPreference) || (hasTuning && hasManual))
   const quality = tolerances.find(t => t.value === tolerance)?.label
   const target = useMemo(() => {
     if (scope === 'correction') return correction
     if (scope === 'preference') return preference
-    return !hasPreference ? correction : !hasCorrection ? preference : add(correction, preference)
-  }, [scope, correction, preference, hasCorrection, hasPreference])
+    if (scope === 'manual') return manual.gain
+    return combinedGain(hasCorrection ? correction : null, hasPreference ? preference : null, manual.gain) ?? correction
+  }, [scope, correction, preference, manual.gain, hasCorrection, hasPreference])
 
   const preset = useMemo(() => compiled && presetFor(compiled, scope), [compiled, scope])
   const errors = useMemo(() => {
-    if (!errorView || !preset) return null
+    if (!errorView || manualOnly || !preset || !target) return null
     let sum = 0, peak = 0
     const curve = preset.gain.map((gain, i) => {
       const delta = gain - target[i]
@@ -88,21 +92,24 @@ export function Export({ session, title, correction, preference, compiled, faile
       return delta
     })
     return { curve, peak, rms: Math.sqrt(sum / N) }
-  }, [errorView, preset, target])
-  const traces = useMemo(() => {
+  }, [errorView, manualOnly, preset, target])
+  const traces = useMemo<Trace[]>(() => {
+    if (!target) return []
+    if (manualOnly) return [{ label: 'Manual', tone: 'manual', curve: target }]
     const label = scope === 'both' ? 'Tuning' : scope === 'correction' ? 'Correction' : 'Preference'
-    if (errors) return [{ label: `File − ${label.toLowerCase()}`, tone: 'error', curve: errors.curve }] satisfies Trace[]
+    if (errors) return [{ label: `File − ${label.toLowerCase()}`, tone: 'error', curve: errors.curve }]
     const lines: Trace[] = []
     if (preset) lines.push({ label: 'File', tone: 'fit', curve: preset.gain })
     lines.push({ label, tone: 'target', curve: target })
     if (canShowLayers && showLayers) {
-      lines.push({ label: 'Correction', tone: 'correction', curve: correction },
-        { label: 'Preference', tone: 'preference', curve: preference })
+      if (hasCorrection) lines.push({ label: 'Correction', tone: 'correction', curve: correction })
+      if (hasPreference) lines.push({ label: 'Preference', tone: 'preference', curve: preference })
+      if (manual.gain) lines.push({ label: 'Manual', tone: 'manual', curve: manual.gain })
     }
     return lines
-  }, [errors, canShowLayers, showLayers, correction, preference, preset, scope, target])
+  }, [errors, manualOnly, canShowLayers, showLayers, hasCorrection, hasPreference, correction, preference, manual.gain, preset, scope, target])
 
-  const count = preset ? preset.correction.length + preset.preference.length : 0
+  const count = preset ? preset.correction.length + preset.preference.length + preset.manual.length : 0
   const text = preset?.text ?? ''
   const copied = clipboard?.text === text && clipboard.copied
   useEffect(() => {
@@ -183,7 +190,7 @@ export function Export({ session, title, correction, preference, compiled, faile
             <div><dt>Peak</dt><dd>{errors.peak.toFixed(2)} dB</dd></div>
           </dl>}
         </div>
-        {(preset || canShowLayers) && <div className="ex-tools row wrap">
+        {!manualOnly && (preset || canShowLayers) && <div className="ex-tools row wrap">
           {!errors && canShowLayers && <label className="ex-layers">
             <input type="checkbox" checked={showLayers} onChange={e => setShowLayers(e.target.checked)} />Show layers
           </label>}
@@ -200,7 +207,7 @@ export function Export({ session, title, correction, preference, compiled, faile
       <summary>
         <span className="ex-options-title"><Icon name="settings" size={17} />{flat ? 'EQ settings' : 'EQ & file settings'}</span>
         <small className="ex-settings-summary">
-          {!flat && <span>{scopes[scope]} · {rate / 1000} kHz · {quality}</span>}
+          {!flat && <span>{scopes[scope]} · {rate / 1000} kHz{!manualOnly && ` · ${quality}`}</span>}
           <span>Upper limit: {upperHz === undefined ? 'Off' : `${number(upperHz)} Hz`}</span>
         </small>
         <Icon name="chevron" />
@@ -210,15 +217,17 @@ export function Export({ session, title, correction, preference, compiled, faile
           <option value="both">{scopes.both}</option>
           <option value="correction" disabled={!hasCorrection}>{scopes.correction}</option>
           <option value="preference" disabled={!hasPreference}>{scopes.preference}</option>
-        </select><small>Correction includes your starting EQ and Sweep. Preference includes Balance and Fine tune.</small></label>
+          {hasManual && <option value="manual">{scopes.manual}</option>}
+        </select><small>Correction includes your starting EQ and Sweep. Preference includes Balance and Fine tune edits.
+          {hasManual && ' Manual filters stay separate.'}</small></label>
         <label>Sample rate<select value={rate} onChange={e => configure(+e.target.value, tolerance)}>
           {rates.map(r => <option value={r} key={r}>{r / 1000} kHz</option>)}
         </select><small>Match the sample rate in Windows Sound settings.</small></label>
-        <label>Fit tolerance<select value={tolerance} onChange={e => configure(rate, +e.target.value)}>
+        <label>Fit tolerance<select disabled={manualOnly} value={tolerance} onChange={e => configure(rate, +e.target.value)}>
           {tolerances.map(t => <option key={t.value} value={t.value}>{t.label} · {t.value.toFixed(2)} dB</option>)}
-        </select><small>Precision follows your tuning more closely. Compact can use fewer filters.</small></label>
+        </select><small>{manualOnly ? 'Manual filters use your exact values.' : 'Precision follows your tuning more closely. Compact can use fewer filters.'}</small></label>
       </div>}
-      <LimitForm key={upperHz} upperHz={upperHz} setUpperHz={setUpperHz} />
+      <LimitForm key={upperHz} upperHz={upperHz} setUpperHz={setUpperHz} hasManual={hasManual} />
     </details>
 
     {!flat && <details ref={guide} className="ex-guide-steps">
@@ -239,7 +248,7 @@ export function Export({ session, title, correction, preference, compiled, faile
             <button aria-pressed={!raw} onClick={() => setRaw(false)}>Table</button>
             <button aria-pressed={raw} onClick={() => setRaw(true)}>APO text</button>
           </div>
-          <p>{scope !== 'both' ? 'Use the full preset for both layers instead of combining files.' : 'The preamp leaves room for boosts.'}</p>
+          <p>{scope !== 'both' ? 'Use the full preset instead of combining files.' : 'The preamp leaves room for boosts.'}</p>
         </div>
         {raw ? <>
           {clipboard?.text === text && !copied && <p role="alert">Clipboard unavailable. Copy the selected text manually.</p>}
@@ -249,6 +258,7 @@ export function Export({ session, title, correction, preference, compiled, faile
             <thead><tr><th>#</th><th>Type</th><th>Freq (Hz)</th><th>Gain (dB)</th><th>Q</th></tr></thead>
             <FilterRows filters={preset.correction} label="Correction" offset={0} />
             <FilterRows filters={preset.preference} label="Preference" offset={preset.correction.length} />
+            <FilterRows filters={preset.manual} label="Manual" offset={preset.correction.length + preset.preference.length} />
           </table>
         </div>}
       </div>

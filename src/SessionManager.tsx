@@ -35,6 +35,7 @@ export function Sessions({ library, apply, headphones, pending, warning, damaged
   const { active, others } = library
   const { session, legacyModel, title } = active
   const { name, marks, choices, originalEQ } = session
+  const manualCount = session.manual?.length ?? 0
   const [form, setForm] = useState<'new' | 'rename' | 'delete'>()
   const [returnTo, setReturnTo] = useState<typeof form>()
   const [draft, setDraft] = useState('')
@@ -127,7 +128,10 @@ export function Sessions({ library, apply, headphones, pending, warning, damaged
             {others.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
           </select>
         </label> : <strong className="sessionTitle">{title}</strong>}
-        <small><strong>{marks.length}</strong> Sweep {marks.length === 1 ? 'mark' : 'marks'} · <strong>{choices.length}</strong> listening {choices.length === 1 ? 'choice' : 'choices'}</small>
+        <small>
+          <strong>{marks.length}</strong> Sweep {marks.length === 1 ? 'mark' : 'marks'} · <strong>{choices.length}</strong> listening {choices.length === 1 ? 'choice' : 'choices'}
+          {manualCount > 0 && <> · <strong>{manualCount}</strong> manual {manualCount === 1 ? 'filter' : 'filters'}</>}
+        </small>
         <div className="sessionButtons">
           <button className="primary" autoFocus={returnTo === 'new'} onClick={() => changeForm('new')}><Icon name="plus" />New session</button>
           <button onClick={() => apply(duplicate(library))}><Icon name="copy" size={16} />Duplicate</button>
@@ -138,10 +142,10 @@ export function Sessions({ library, apply, headphones, pending, warning, damaged
           {name && `${name} · `}{startingLabel(session)}
         </SessionAction>
         <SessionAction icon="loop" label="Retry Balance" onClick={() => apply(duplicate(library, true))}>
-          Keep your Sweep and starting sound in a new session without listening choices.
+          Keep your Sweep and starting sound in a new session without listening choices{manualCount > 0 && ' or manual filters'}.
         </SessionAction>
         {originalEQ?.base.length ? <SessionAction icon="rewind" label="Open copy with previous EQ" onClick={() => apply(recover(library, originalEQ))}>
-          Restore the previous starting sound{originalEQ.name && ` for ${originalEQ.name}`} and keep your current marks and listening choices.
+          Restore the previous starting sound{originalEQ.name && ` for ${originalEQ.name}`} and keep your current {manualCount ? 'marks, listening choices and manual filters' : 'marks and listening choices'}.
         </SessionAction> : known === name && <SessionAction icon="rewind" label="Reconstruct in a copy" onClick={() => read()}>
           No previous EQ was saved. Try the old AutoEq curve for {name} with your current marks and choices. It may not match what you heard before.
         </SessionAction>}

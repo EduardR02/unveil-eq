@@ -10,6 +10,8 @@ During the tone sweep, hold **Space** or **Mark spot** through a sudden jump or 
 
 You can play local files or share audio from a browser tab in desktop Chrome or Edge. Unveil EQ keeps the sweep corrections separate from your music preferences, so you can fine-tune the balance without redoing the sweep. Compare the result with your previous EQ and export a parametric EQ preset in Equalizer APO format.
 
+If you already know the filter you want, open **Manual filters** below the Fine tune graph. Enter the frequency, gain and Q, or drag a point while you listen. These filters stay separate from your listening choices and can extend above the upper EQ limit. The export lists them under `# Manual filters` and calculates one preamp for the full preset.
+
 ## Run locally
 
 With [Bun](https://bun.sh/) installed:

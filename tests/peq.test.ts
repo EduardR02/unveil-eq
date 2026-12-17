@@ -145,6 +145,71 @@ function reopen(compiled: Compiled, scope: Scope) {
   return { text, curve }
 }
 
+test('manual-only APO keeps the exact shelf and covers resonant overshoot for boosts and cuts', () => {
+  const rate = 48000, empty = { filters: [], gain: null }
+  for (const gain of [9, -9]) {
+    const shelf: Filter = { type: 'LSC', freq: 70, gain, q: 1.5 }
+    const manual = { filters: [shelf], gain: response([shelf], rate) }
+    const compiled = compile(empty, empty, rate, 'Bass', manual)
+    const full = presetFor(compiled, 'both')!
+    expect(full.text).toStartWith('# Unveil EQ - 48000 Hz\r\n# Bass\r\nPreamp: ')
+    expect(full.text).toEndWith(`\r\n\r\n# Manual filters\r\nFilter 1: ON LSC Fc 70 Hz Gain ${gain} dB Q 1.5\r\n`)
+    expect(full.text).not.toContain('# Correction')
+    expect(full.text).not.toContain('# Preference')
+    expect(reopen(compiled, 'manual').text).toBe(full.text)
+    expect(full.headroom).toBeLessThan(-Math.max(0, gain))
+    expect(Math.max(...manual.gain) + full.headroom).toBeLessThanOrEqual(0)
+  }
+})
+
+test('manual sections preserve order, precision and the export rate above the fitted upper limit', () => {
+  const rate = 44100
+  const filters: Filter[] = [
+    { type: 'HSC', freq: 19123.456, gain: -1.234, q: 1.2345 },
+    { type: 'PK', freq: 350.125, gain: 2.345, q: 0.9876 },
+  ]
+  const correction = fitLayer({ target: flat(), upperHz: 16000, tolerance: 0.5, rate })
+  const compiled = compile(correction, correction, rate, undefined, { filters, gain: response(filters, rate) })
+  const { text, curve } = reopen(compiled, 'both')
+  expect(text).toContain('Filter 1: ON HSC Fc 19123.456 Hz Gain -1.234 dB Q 1.2345\r\nFilter 2: ON PK Fc 350.125 Hz Gain 2.345 dB Q 0.9876')
+  expect(at(curve, 20000)).toBeLessThan(-1)
+})
+
+test('full and single-layer exports number only selected filters and calculate their own preamp', () => {
+  const rate = 48000
+  function layer(gain: number) {
+    const filters: Filter[] = [{ type: 'PK', freq: 1500, gain, q: 2 }]
+    return { filters, gain: response(filters, rate) }
+  }
+  const empty = { filters: [], gain: null }
+  const layers = { correction: layer(6), preference: layer(-2), manual: layer(3) }
+  const headings = { correction: '# Correction', preference: '# Preference', manual: '# Manual filters' }
+  const names = ['correction', 'preference', 'manual'] as const
+  for (let mask = 0; mask < 8; mask++) {
+    const compiled = compile(mask & 1 ? layers.correction : empty, mask & 2 ? layers.preference : empty,
+      rate, undefined, mask & 4 ? layers.manual : empty)
+    for (const scope of ['both', ...names] as const) {
+      const active = names.filter((name, i) => (mask & (1 << i)) && (scope === 'both' || scope === name))
+      const preset = presetFor(compiled, scope)
+      if (!active.length) {
+        expect(preset).toBeNull()
+        continue
+      }
+      const { text, curve } = reopen(compiled, scope)
+      const filters = active.flatMap(name => layers[name].filters)
+      const peak = Math.max(0, filters.reduce((sum, f) => sum + f.gain, 0))
+      expect(text.match(/^Preamp:/gm)).toHaveLength(1)
+      expect(text).toContain(`Preamp: ${preset!.headroom.toFixed(2)} dB`)
+      expect(preset!.headroom + peak).toBeLessThanOrEqual(0)
+      expect(preset!.headroom + peak).toBeGreaterThan(-0.02)
+      expect(maxError(curve, response(filters, rate))).toBeLessThan(1e-10)
+      expect(text.match(/^# (?:Correction|Preference|Manual filters)/gm)).toEqual(active.map(name => headings[name]))
+      expect(text.match(/^Filter \d+:/gm)).toEqual(active.map((_, i) => `Filter ${i + 1}:`))
+      for (const name of names) expect(preset![name]).toEqual(active.includes(name) ? layers[name].filters : [])
+    }
+  }
+})
+
 test('repeated plot edits, bass shelf and undo stay in Preference across reloads and APO exports', () => {
   const fit = { rate: 96000, tolerance: 0.15 }
   const base = musicProfile('# Overtone - 96000 Hz\r\nPreamp: -3 dB\r\n\r\n# Correction\r\nFilter 1: ON PK Fc 17000 Hz Gain 3 dB Q 4\r\n\r\n# Preference\r\n').curve

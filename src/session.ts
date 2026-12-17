@@ -2,13 +2,14 @@ import { at, clamp, flat, index, N, type Curve } from './grid'
 import { correct, legacyCompleted, type Choice, type Mark } from './inference'
 import { Player } from './audio'
 import { validUndo, type SweepUndo } from './sweep-history'
+import { shift } from './sweep-time'
 import { maxUpperHz, minUpperHz } from './upperEQ'
 import { isTrackKey, type TrackKey } from './listening'
 
 export const player = new Player()
 export const stages = ['Start', 'Sweep', 'Balance', 'Fine tune', 'Compare', 'Export'] as const
 export type Stage = typeof stages[number]
-export type Settings = { low: number; high: number; pace: number; delay: number }
+export type Settings = { low: number; high: number; pace: number; delay: number; linearSeconds?: number }
 // A model name alone never implies a correction. The saved curve is the
 // source of truth, including for older AutoEq and custom starting EQs.
 type StartingEQ = { name: string; base: number[]; startingTarget?: 'AutoEq' | 'Diamond' }
@@ -43,11 +44,12 @@ function normalizeTarget(eq: StartingEQ) {
 }
 function validSession({ name, base, marks, choices, pass, seed, settings }: Session) {
   if (!settings || typeof settings !== 'object') return false
-  const { low, high, pace, delay } = settings
+  const { low, high, pace, delay, linearSeconds } = settings
   const bounded = (x: number, limit: number) => Number.isFinite(x) && Math.abs(x) <= limit
   return typeof name === 'string' && name.length <= 200 && Number.isInteger(pass) && pass > 0 && Number.isInteger(seed)
     && [low, high, pace, delay].every(Number.isFinite) && validRange(low, high)
     && pace >= 2 && pace <= 20 && delay >= 0 && delay <= 1000
+    && (linearSeconds === undefined || Number.isFinite(linearSeconds) && linearSeconds >= 2 && linearSeconds <= 200)
     && validBase(base)
     && Array.isArray(marks) && marks.length <= 512 && marks.every(m => m && Number.isInteger(m.pass) && typeof m.excluded === 'boolean'
       && Number.isFinite(m.lo) && Number.isFinite(m.hi) && m.lo >= 20 - 1e-6 && m.hi <= 20000 + 1e-6
@@ -98,6 +100,7 @@ export function decodeSession(value: unknown): Session {
     }
     if (resume === 'Balance' && choices.at(-1)?.fineTune) resume = 'Fine tune'
   }
+  const { low, high, pace, delay, linearSeconds } = session.settings
   const clean: Session = {
     version: 2,
     name: session.name,
@@ -107,7 +110,7 @@ export function decodeSession(value: unknown): Session {
     choices,
     pass: session.pass,
     seed: session.seed,
-    settings: { low: session.settings.low, high: session.settings.high, pace: session.settings.pace, delay: session.settings.delay },
+    settings: { low, high, pace, delay, ...(linearSeconds !== undefined ? { linearSeconds } : {}) },
     balanceEnd,
     fit,
     sweepUndo,
@@ -142,8 +145,16 @@ export function region(f: number, span: number, settings: Settings) {
   return { lo: mid / step, hi: mid * step }
 }
 export function held(a: number, b: number, settings: Settings, reverse: boolean): Omit<Mark,'pass'> {
-  const delay = 2 ** ((reverse ? 1 : -1) * settings.delay / 1000 / settings.pace)
-  return { ...region(Math.sqrt(a * b) * delay, Math.abs(Math.log2(a / b)), settings), db: 0, excluded: false }
+  const seconds = (reverse ? 1 : -1) * settings.delay / 1000
+  if (settings.linearSeconds === undefined) {
+    return { ...region(shift(Math.sqrt(a * b), seconds, settings), Math.abs(Math.log2(a / b)), settings), db: 0, excluded: false }
+  }
+  // With constant Hz/s, compensate both edges before measuring the bandwidth.
+  // At the start of a fast pass the offset can exceed the frequency itself.
+  const offset = shift(0, seconds, settings)
+  const x = clamp(a + offset, settings.low, settings.high)
+  const y = clamp(b + offset, settings.low, settings.high)
+  return { ...region(Math.sqrt(x * y), Math.abs(Math.log2(x / y)), settings), db: 0, excluded: false }
 }
 export function suspect(m: Mark) {
   return Math.abs(m.db) >= 4 && m.hi >= 6500 && m.lo <= 10500

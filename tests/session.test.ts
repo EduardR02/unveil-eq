@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { parseBaseline } from '../src/baseline'
 import { at } from '../src/grid'
 import { focusDirection, guidedCount, preference, rangeDirection } from '../src/inference'
-import { correction, fresh, load, validRange } from '../src/session'
+import { correction, decodeSession, fresh, load, validRange } from '../src/session'
 
 test('a model with no starting EQ stays uncorrected on resume, without losing the previous curve', () => {
   const name = 'Studio headphones'
@@ -64,6 +64,19 @@ test('undo after returning to Balance keeps earlier manual choices separate', ()
   const restored = load({ getItem: () => saved })
   expect(guidedCount(restored.choices)).toBe(1)
   expect(guidedCount(restored.choices.slice(0, -1))).toBe(0)
+})
+
+test('saved linear passes retain the octave preference and older sessions stay logarithmic', () => {
+  const session = fresh()
+  const octave = { low: 50, high: 15000, pace: 8.5, delay: 310 }
+  for (const settings of [octave, { ...octave, linearSeconds: 2 }, { ...octave, linearSeconds: 200 }]) {
+    const saved = JSON.stringify({ ...session, settings })
+    const restored = load({ getItem: () => saved })
+    expect(restored.settings).toStrictEqual(settings)
+  }
+  for (const linearSeconds of [1.99, 201, NaN, null, '20']) {
+    expect(() => decodeSession({ ...session, settings: { ...octave, linearSeconds } })).toThrow()
+  }
 })
 
 test('sweep range allows the full audible band but rejects out-of-range or too narrow intervals', () => {

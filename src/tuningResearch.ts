@@ -27,6 +27,7 @@ export type Feedback = { stock: Rating | null; previousEQ: Rating | null; commen
 
 export function tuningPayload(session: Session, correction: Curve, final: Curve, names: readonly string[], tuningRef: string): Tuning | null {
   const { base, name, startingTarget, settings, marks, choices, pass, upperHz, balanceEnd } = session
+  const { low, high, pace, delay, linearSeconds } = settings
   if (marks.length > maxMarks || choices.length > maxChoices) return null
 
   // Untagged saved profiles can be private files, even if a filename matches a model.
@@ -45,7 +46,7 @@ export function tuningPayload(session: Session, correction: Curve, final: Curve,
     : sample(limitEQ(preference(choices.slice(0, end)), upperHz), curveBins, 100)
   return {
     version: 1, catalog: fingerprint, model, target, listening: listeningSummary(choices),
-    settings: { low: settings.low, high: settings.high, pace: settings.pace, delay: settings.delay },
+    settings: { low, high, pace, delay, ...(linearSeconds !== undefined ? { linearSeconds } : {}) },
     pass, upperHz: upperHz ?? null,
     marks: marks.map(m => ({ lo: hundredths(m.lo), hi: hundredths(m.hi), db: hundredths(m.db), pass: m.pass, excluded: m.excluded })),
     balanceEnd: balanceEnd ?? null,
@@ -127,7 +128,8 @@ export function validTuning(data: unknown): data is Tuning {
     && integer(usage.builtIns, 0, 2) && integer(usage.files, 0, 65535)
     && typeof usage.tab === 'boolean' && (usage.tab || usage.files || usage.builtIns))) return false
   if (!(target === 'none' || target === null && model === null || model !== null && (target === 'AutoEq' || target === 'Diamond'))) return false
-  if (!fields(settings, ['low', 'high', 'pace', 'delay'])) return false
+  if (!fields(settings, ['low', 'high', 'pace', 'delay'])
+    && !(fields(settings, ['low', 'high', 'pace', 'delay', 'linearSeconds']) && between(settings.linearSeconds, 2, 200))) return false
   const { low, high, pace, delay } = settings
   return between(low, 20, 20000) && between(high, 20, 20000) && high / low >= Math.SQRT2
     && between(pace, 2, 20) && between(delay, 0, 1000) && integer(pass, 1, 1000)

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useEffectEvent, useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useCallback, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { clamp } from './grid'
 import type { Mark } from './inference'
 import { clock, number, player, short, type Settings } from './session'
 import { capture, move, type Grip } from './sweep-model'
+import { duration, fraction } from './sweep-time'
 import { Icon } from './ui'
 
 // A folded ribbon, not a plot of gain or of measured response. Its geometry stays
@@ -39,6 +40,7 @@ type Props = {
   settings: Settings; view: Bounds; pass: number; reverse: boolean; playing: boolean; cursor: number
   marks: Mark[]; selection?: Mark; holding: number; ended: () => void
   seek: (frequency: number) => void; place: (mark: Mark) => void
+  scrubbing: boolean; scrub: (frequency: number) => void; endScrub: (frequency: number | null) => void
 }
 
 function ticks(low: number, high: number, span: number) {
@@ -87,15 +89,19 @@ function markBands(marks: Mark[], low: number, high: number, span: number, chart
   })
 }
 
-// Freeze both the pixel and frequency domain at pointer-down. Preview locally;
-// only a committed gesture may move the loop or restart the audio.
-type Drag = {
-  id: number; start: number; left: number; scale: number; low: number; grip: Grip
-  original?: Mark; preview?: Mark; target?: number
-}
+// Freeze the chart at pointer-down. Audition pitch continuously, but commit a
+// grip edit only on release so the loop doesn't move under the pointer.
+type Drag = { id: number; node: HTMLDivElement } & (
+  { at: (x: number) => number } |
+  { grip: Grip; original: Mark; start: number; scale: number }
+)
 
-export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, marks, selection, holding, ended, seek, place }: Props) {
+export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, marks, selection, holding, ended,
+  seek, place, scrubbing, scrub, endScrub }: Props) {
   const [live, setLive] = useState(cursor)
+  const head = useRef<HTMLDivElement>(null)
+  const drag = useRef<Drag | null>(null)
+  const [preview, setPreview] = useState<Mark | null>(null)
   const [chart, setChart] = useState<DOMRectReadOnly>()
   const measure = useCallback((element: HTMLDivElement | null) => {
     if (!element) return
@@ -103,10 +109,39 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, m
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
-  const [drag, setDrag] = useState<Drag | null>(null)
+  const release = useCallback(() => {
+    const current = drag.current
+    if (!current) return
+    drag.current = null
+    const { node, id } = current
+    if (node.hasPointerCapture(id)) node.releasePointerCapture(id)
+    if ('grip' in current) setPreview(null)
+  }, [])
+
+  // Escape, blur and dialogs can stop the tone before pointer-up.
+  useLayoutEffect(() => {
+    if (scrubbing) return release
+  }, [scrubbing, release])
+  const adjusting = !!preview
+  useLayoutEffect(() => {
+    if (!adjusting) return
+    function escape(e: globalThis.KeyboardEvent) {
+      if (e.key === 'Escape') release()
+    }
+    window.addEventListener('keydown', escape)
+    window.addEventListener('blur', release)
+    return () => {
+      window.removeEventListener('keydown', escape)
+      window.removeEventListener('blur', release)
+      release()
+    }
+  }, [adjusting, selection, release])
+
   const finish = useEffectEvent(ended)
-  useEffect(() => {
-    if (!playing) return
+  // Cancel the frame in the same commit that stops the sweep, before a
+  // stopped player can be mistaken for natural completion.
+  useLayoutEffect(() => {
+    if (!playing || scrubbing) return
     let frame = requestAnimationFrame(track)
     function track() {
       const frequency = player.frequency
@@ -115,7 +150,7 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, m
       frame = requestAnimationFrame(track)
     }
     return () => cancelAnimationFrame(frame)
-  }, [playing])
+  }, [playing, scrubbing])
 
   const { low, high } = view
   const span = Math.log2(high / low)
@@ -123,74 +158,102 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, m
   const bands = useMemo(() => markBands(marks, low, high, span, chart), [marks, low, high, span, chart])
   const position = (f: number) => clamp(Math.log2(f / low) / span, 0, 1)
   const percent = (f: number) => `${100 * position(f)}%`
-  const freq = clamp(drag?.target ?? (playing ? live : cursor), low, high)
+  const freq = clamp(playing || scrubbing ? live : cursor, low, high)
   const readout = number(freq)
-  const fraction = position(freq), progress = reverse ? 1 - fraction : fraction
-  const duration = Math.round(span * settings.pace)
-  const mark = drag?.preview ?? selection ?? (holding ? capture(holding, freq, settings, reverse) : null)
+  const x = position(freq), progress = reverse ? 1 - x : x
+  // Only time changes with sweep mode; the ruler always shows octaves.
+  const seconds = useMemo(() => Math.round(duration(low, high, settings)), [low, high, settings])
+  const elapsed = settings.linearSeconds === undefined ? progress : fraction(reverse ? high : low, reverse ? low : high, freq, true)
+  // A press can arrive between audio frames. Show the tap box immediately
+  // without extending it backwards to the preceding frame.
+  const mark = preview ?? selection ?? (holding ? capture(holding, reverse ? Math.min(holding, freq) : Math.max(holding, freq), settings, reverse) : null)
   const mid = mark ? Math.sqrt(mark.lo * mark.hi) : 0
-  const status = holding ? 'Marking' : playing ? (selection ? 'Looping' : 'Playing') : selection ? 'Paused' : progress >= 1 ? 'Complete' : progress > 0 ? 'Paused' : 'Ready'
+  const status = holding ? 'Marking' : scrubbing ? 'Scrubbing' : playing ? (selection ? 'Looping' : 'Playing') : selection ? 'Paused' : progress >= 1 ? 'Complete' : progress > 0 ? 'Paused' : 'Ready'
 
   function key(e: KeyboardEvent, grip?: Grip) {
-    if (holding) return
+    if (e.altKey || e.ctrlKey || e.metaKey) return
     const step = (e.shiftKey ? 8 : 1) / 96
     const delta = ({ ArrowLeft: -step, ArrowDown: -step, ArrowRight: step, ArrowUp: step, Home: -12, End: 12 } as Record<string, number>)[e.key]
     if (!delta) return
     e.preventDefault()
+    if (holding || scrubbing || drag.current) return
     if (selection && grip) place(move(selection, grip, delta, settings))
     else seek(clamp(freq * 2 ** delta, low, high))
   }
   function down(e: PointerEvent<HTMLDivElement>) {
-    if (holding || drag || e.button !== 0 || !e.isPrimary) return
-    const grip = (e.target as HTMLElement).closest<HTMLElement>('[data-grip]')?.dataset.grip as Grip | undefined
-    if (selection && !grip) return
-    e.currentTarget.setPointerCapture(e.pointerId)
-    const { left, width } = e.currentTarget.getBoundingClientRect()
+    if (holding || scrubbing || drag.current || e.button !== 0 || !e.isPrimary) return
+    const node = e.currentTarget, id = e.pointerId
+    const handle = (e.target as HTMLElement).closest<HTMLElement>('[data-grip]')
+    const { left, right, width } = node.getBoundingClientRect()
     const scale = span / width
-    setDrag({ id: e.pointerId, start: e.clientX, left, low, scale, grip: grip ?? 'center', original: selection,
-      target: selection ? undefined : low * 2 ** ((e.clientX - left) * scale) })
+    e.preventDefault()
+    node.setPointerCapture(id)
+    if (selection && handle) {
+      handle.focus({ preventScroll: true })
+      drag.current = { node, id, grip: handle.dataset.grip as Grip, original: selection, start: e.clientX, scale }
+      setPreview(selection)
+    } else {
+      (selection ? head.current : node)?.focus({ preventScroll: true })
+      const at = (x: number) => x <= left ? low : x >= right ? high : low * 2 ** ((x - left) * scale)
+      drag.current = { node, id, at }
+      const target = at(e.clientX)
+      setLive(target)
+      scrub(target)
+    }
   }
   function pointer(e: PointerEvent<HTMLDivElement>, done: boolean) {
-    if (!drag || drag.id !== e.pointerId) return
-    if (drag.original) {
-      const delta = e.clientX - drag.start
-      const preview = delta ? move(drag.original, drag.grip, delta * drag.scale, settings) : drag.original
-      if (done) {
-        if (preview.lo !== drag.original.lo || preview.hi !== drag.original.hi) place(preview)
-      } else setDrag({ ...drag, preview })
+    const current = drag.current
+    if (current?.id !== e.pointerId) return
+    if (done) release()
+    if ('at' in current) {
+      if (!scrubbing) return
+      const target = current.at(e.clientX)
+      setLive(target)
+      if (done) endScrub(target)
+      else scrub(target)
     } else {
-      const target = clamp(drag.low * 2 ** ((e.clientX - drag.left) * drag.scale), low, high)
-      if (done) {
-        setLive(target)
-        seek(target)
-      } else setDrag({ ...drag, target })
+      const { original, grip, start, scale } = current
+      const delta = e.clientX - start
+      const next = delta ? move(original, grip, delta * scale, settings) : original
+      if (!done) setPreview(next)
+      else if (next.lo !== original.lo || next.hi !== original.hi) place(next)
     }
-    if (done) setDrag(null)
+  }
+  function cancel(e: PointerEvent<HTMLDivElement>) {
+    const current = drag.current
+    if (current?.id !== e.pointerId) return
+    release()
+    if ('at' in current && scrubbing) endScrub(null)
   }
 
+  const slider = {
+    role: 'slider', tabIndex: 0, onKeyDown: key, 'aria-label': selection ? 'Seek loop' : 'Seek sweep',
+    'aria-valuemin': Math.round(low), 'aria-valuemax': Math.round(high), 'aria-valuenow': Math.round(freq),
+    'aria-valuetext': `${readout} hertz`, 'aria-disabled': !!holding || adjusting || scrubbing,
+  }
   return <div className={'sw-display' + (selection ? ' is-loop' : '')}>
     <div className="sw-readouts">
       <div className="sw-frequency">{readout}<span>Hz</span></div>
       <div className="sw-status" role="status">Pass {pass} · <span>{status}</span></div>
-      {mark ? <div className="sw-range" aria-live={selection && !drag ? 'polite' : 'off'}>{number(mark.lo)}–{number(mark.hi)} Hz</div> :
-        <div className="sw-clock">{clock(duration * progress)} <span>/ {clock(duration)}</span></div>}
+      {mark ? <div className="sw-range" aria-live={selection && !adjusting ? 'polite' : 'off'}>{number(mark.lo)}–{number(mark.hi)} Hz</div> :
+        <div className="sw-clock">{clock(seconds * elapsed)} <span>/ {clock(seconds)}</span></div>}
     </div>
     <div className="sw-chart" ref={marks.length > 1 ? measure : undefined}
-      role={selection ? 'group' : 'slider'} aria-label={selection ? 'Adjust marked frequencies' : 'Seek sweep'}
-      aria-valuemin={selection ? undefined : low} aria-valuemax={selection ? undefined : high}
-      aria-valuenow={selection ? undefined : Math.round(freq)} aria-valuetext={selection ? undefined : `${readout} hertz`}
-      title={selection ? undefined : 'Click or drag to seek'} tabIndex={selection ? -1 : 0} onKeyDown={selection ? undefined : key} onPointerDown={down}
-      onPointerMove={e => pointer(e, false)} onPointerUp={e => pointer(e, true)} onLostPointerCapture={() => setDrag(null)}>
+      {...selection ? { role: 'group', 'aria-label': 'Adjust marked frequencies' } : slider}
+      title="Click or drag to hear a tone" onPointerDown={down}
+      onPointerMove={e => pointer(e, false)} onPointerUp={e => pointer(e, true)} onPointerCancel={cancel}
+      onLostPointerCapture={e => { if (e.target === e.currentTarget) cancel(e) }}>
       <div className="sw-axis" aria-hidden>{axis}</div>
       {ribbon}
       {bands}
-      <div className="sw-progress" style={{ left: reverse ? `${100 * fraction}%` : 0, width: `${100 * progress}%` }} />
-      <div className="sw-head" style={{ left: `${100 * fraction}%` }} />
-      {mark && <div className={'sw-selection' + (mark.excluded ? ' is-protected' : '')} data-grip="center"
+      <div className="sw-progress" style={{ left: reverse ? `${100 * x}%` : 0, width: `${100 * progress}%` }} />
+      <div className="sw-head" ref={head} {...selection && slider} style={{ left: `${100 * x}%` }} />
+      {mark && <div className={'sw-selection' + (mark.excluded ? ' is-protected' : '')}
         style={{ left: percent(mark.lo), right: `${100 - 100 * position(mark.hi)}%` }} />}
       {selection && mark && grips.map(grip => {
         const f = grip === 'center' ? mid : mark[grip]
         return <div key={grip} role="slider" tabIndex={0} data-grip={grip} className="sw-grip" aria-label={labels[grip]}
+          title={grip === 'center' ? 'Drag to move the spot' : 'Drag to resize the spot'} aria-disabled={scrubbing}
           aria-valuemin={Math.round(settings.low)} aria-valuemax={Math.round(settings.high)} aria-valuenow={Math.round(f)} aria-valuetext={`${number(f)} hertz`}
           onKeyDown={e => key(e, grip)} style={{ left: percent(f) }}><i /></div>
       })}

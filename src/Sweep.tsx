@@ -1,11 +1,12 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { clamp, type Curve } from './grid'
-import { center, correction, number, player, suspect, type Session, type Stage, type Update } from './session'
+import { center, correction, number, player, suspect, type Session, type Settings, type Stage, type Update } from './session'
+import { duration, fraction } from './sweep-time'
 import { capture, context, fading, guarded, nudge, observe, refine, reviewMark, type Review } from './sweep-model'
 import { remember, undo, type Observations } from './sweep-history'
 import { SweepDisplay } from './SweepDisplay'
 import { limitEQ } from './upperEQ'
-import { Icon, Modal } from './ui'
+import { Icon, Modal, SweepMode } from './ui'
 import './sweep.css'
 
 type Props = {
@@ -31,13 +32,52 @@ function ProtectionHelp() {
   </details>
 }
 
-type Spot = Review & { anchor: Review['mark'] }
+type Spot = Review & { anchor: Review['mark']; manual?: boolean }
 function spot(mark: Review['mark'], index: number): Spot {
   return { ...reviewMark(mark, index), anchor: mark }
 }
 
 function limit(f: number) {
   return f % 1000 === 0 ? `${f / 1000} kHz` : `${number(f)} Hz`
+}
+
+function SweepControls({ settings, change, disabled }: {
+  settings: Settings; change: (next: Settings) => void; disabled: boolean
+}) {
+  const { low, high, pace, linearSeconds } = settings
+  const [warning, setWarning] = useState('')
+  function field(key: 'low' | 'high' | 'pace' | 'linearSeconds', label: string, value: number, min: number, max: number, step = 1) {
+    return <input key={`${key}-${value}`} type="number" aria-label={label} inputMode={step < 1 ? 'decimal' : 'numeric'}
+      min={min} max={max} step={step} defaultValue={value} required
+      onFocus={e => { setWarning(''); e.currentTarget.select() }}
+      onKeyDown={e => {
+        if (e.key === 'Escape') {
+          e.stopPropagation()
+          e.currentTarget.value = String(value)
+        }
+        if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur()
+      }}
+      onBlur={({ currentTarget: input }) => {
+        if (input.valueAsNumber === value) return
+        if (!input.validity.valid) {
+          input.value = String(value)
+          setWarning(`${label}: enter ${min}–${max}${step < 1 ? ' in steps of 0.5' : ''}.`)
+        } else change({ ...settings, [key]: input.valueAsNumber })
+      }} />
+  }
+  return <fieldset className="sw-controls" aria-label="Sweep controls" disabled={disabled}>
+    <span className="sw-bounds">
+      From {field('low', 'Low frequency in Hz', low, 20, Math.floor(high / Math.SQRT2))}
+      to {field('high', 'High frequency in Hz', high, Math.ceil(low * Math.SQRT2), 20000)} Hz
+    </span>
+    <span className="sw-speed">
+      <SweepMode settings={settings} change={change} />
+      {linearSeconds === undefined
+        ? <>{field('pace', 'Seconds per octave', pace, 2, 20, 0.5)} s/octave</>
+        : <>{field('linearSeconds', 'Seconds per pass', linearSeconds, 2, 200)} s/pass</>}
+    </span>
+    {warning && <small role="alert">{warning}</small>}
+  </fieldset>
 }
 
 function markButtonRef(button: HTMLButtonElement | null) {
@@ -59,8 +99,14 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
   const [warnContinue, setWarnContinue] = useState(false)
   const skipConfirmed = useRef(false)
   const adjusted = marks.filter(m => !m.excluded).length
-  const { low, high, pace } = settings
-  const [reverse, setReverse] = useState(false)
+  const { low, high } = settings
+  const linear = settings.linearSeconds !== undefined
+  const [mainReverse, setReverse] = useState(false)
+  const [loopReverse, setLoopReverse] = useState<boolean>()
+  const reverse = loopReverse ?? mainReverse
+  const [loopPosition, setLoopPosition] = useState<number>()
+  const [scrubbing, setScrubbing] = useState(false)
+  const manual = useRef<{ hz: number; ready: boolean } | null>(null)
   const [position, setPosition] = useState(low)
   const [run, setRun] = useState(0)
   const [pending, setPending] = useState(false)
@@ -77,15 +123,18 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
   const gesture = useRef<{ source: 'space' | number; press: number } | null>(null)
   const generation = useRef(0)
   const playing = run !== 0
-  const start = reverse ? high : low, end = reverse ? low : high
+  const start = mainReverse ? high : low, end = mainReverse ? low : high
   const cursor = clamp(position, low, high)
   const complete = cursor === end
   const editing = review && marks[review.index]
   // Old observations can be edited even after narrowing the sweep limits.
   const focus = editing ?? review?.mark
-  const bounds = useMemo(() => focus && (focus.lo < low || focus.hi > high)
-    ? { ...settings, low: Math.min(low, focus.lo), high: Math.max(high, focus.hi) }
-    : settings, [settings, focus, low, high])
+  const bounds = useMemo(() => {
+    if (!focus || (focus.lo >= low && focus.hi <= high)) return settings
+    const expanded = { ...settings, low: Math.min(low, focus.lo), high: Math.max(high, focus.hi) }
+    if (linear) expanded.linearSeconds = duration(expanded.low, expanded.high, settings)
+    return expanded
+  }, [settings, focus, low, high, linear])
   const selected = useMemo(() => review && guarded(review, bounds), [review, bounds])
   const others = useMemo(() => editing ? marks.filter(m => m !== editing) : marks, [marks, editing])
   const proposed = useMemo(() => review && selected?.db ? observe(marks, review.index, selected) : others, [marks, review, selected, others])
@@ -109,8 +158,11 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
   const atHigh = !!selected && selected.hi >= bounds.high - 1e-6
   const from = selected ? reverse ? view.high : view.low : cursor
   const to = reverse ? view.low : view.high
-  const seconds = Math.abs(Math.log2(to / from)) * pace
   const loop = !!review
+  const span = duration(from, to, settings)
+  const seconds = loop ? clamp(span, 2.2, 8) : span
+  const playhead = selected ? clamp(loopPosition ?? center(selected), view.low, view.high) : cursor
+  const offset = loop && loopPosition !== undefined ? fraction(from, to, playhead, linear) * seconds : 0
   const asking = loop && !sign
 
   function dismissIntro() {
@@ -137,14 +189,59 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
     gesture.current = null
     setHolding(0)
     setPending(false)
-    if (playing && !review) setPosition(player.frequency || end)
+    if (manual.current) {
+      endScrub(null)
+    } else if (playing) {
+      if (review) setLoopPosition(player.frequency || playhead)
+      else setPosition(player.frequency || end)
+    }
     setRun(0)
   }
   function seek(f: number) {
-    if (gesture.current !== null || review) return
-    const target = clamp(f, low, high)
-    setPosition(target)
-    if (playing) setRun(target === end ? 0 : ++generation.current)
+    if (gesture.current !== null) return
+    const target = clamp(f, view.low, view.high)
+    if (review) setLoopPosition(target)
+    else setPosition(target)
+    if (playing) setRun(!review && target === end ? 0 : ++generation.current)
+  }
+
+  // A drag temporarily owns audio. Retain the transport state so release can
+  // resume a running pass or leave a paused cursor exactly where it was dropped.
+  function scrub(hz: number) {
+    if (gesture.current || pending || !active) return
+    if (!manual.current) {
+      manual.current = { hz, ready: false }
+      setError('')
+      setScrubbing(true)
+    } else {
+      manual.current.hz = hz
+      if (manual.current.ready) audition(hz)
+    }
+  }
+  function endScrub(target: number | null) {
+    const drag = manual.current
+    if (!drag) return
+    manual.current = null
+    setScrubbing(false)
+    if (target === null) setRun(0)
+    if (review) setLoopPosition(target ?? drag.hz)
+    else {
+      setPosition(target ?? drag.hz)
+      if (target === end) setRun(0)
+    }
+  }
+  function audition(hz: number) {
+    try {
+      player.scrub(hz, curve, sweepPeak)
+    } catch (error) {
+      endScrub(null)
+      setError(error instanceof RangeError ? error.message : failure)
+    }
+  }
+  function configure(next: Settings) {
+    if (next.low !== low || next.high !== high) pause()
+    else if (playing) setPosition(player.frequency || end)
+    update({ settings: next })
   }
   function verify() {
     setReverse(!reverse)
@@ -153,6 +250,11 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
     if (!playing) void play()
   }
   function turn() {
+    if (review) {
+      if (playing) setLoopPosition(player.frequency || playhead)
+      setLoopReverse(!reverse)
+      return
+    }
     const f = playing ? player.frequency || end : cursor
     if (f === end) update({ pass: pass + 1 })
     setPosition(f === start ? end : f)
@@ -168,6 +270,12 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
   function replay(press: number, at: number) {
     setPosition(at)
     change(spot({ ...capture(press, at, settings, reverse), pass }, marks.length))
+  }
+  function markHere() {
+    // A stationary cursor is an explicit choice; there is no reaction delay.
+    const mark = capture(cursor, cursor, { ...settings, delay: 0 }, reverse)
+    change({ ...spot({ ...mark, pass }, marks.length), manual: true })
+    void play()
   }
   function release(source: 'space' | number, at: number) {
     if (source !== gesture.current?.source) return
@@ -197,7 +305,9 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
     setReview(null)
     setBefore(false)
     setFine(false)
-    if (editing || complete || pending) pause()
+    if (editing || review?.manual || complete || pending) pause()
+    setLoopPosition(undefined)
+    setLoopReverse(undefined)
   }
   function revise(change: Observations) {
     if (change.marks === marks) return
@@ -215,6 +325,7 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
     if (!active) { interrupt(); setWarnContinue(false) }
     return () => { generation.current++ }
   }, [active])
+  useLayoutEffect(() => () => { manual.current = null }, [])
   // Mark and the initial answers disappear after use. Start Tab on the first review control.
   useLayoutEffect(() => {
     if (loop) playbackButton.current?.focus({ preventScroll: true })
@@ -231,29 +342,56 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
     }
     wasReviewing.current = loop
   }, [active, playing, loop, sign, fine, protectedSpot])
+  const unlockScrub = useEffectEvent(async () => {
+    const drag = manual.current
+    if (!drag) return
+    try {
+      await player.unlock()
+      if (manual.current !== drag || !active) return
+      drag.ready = true
+      audition(drag.hz)
+    } catch {
+      if (manual.current !== drag) return
+      endScrub(null)
+      setError(failure)
+    }
+  })
+  // On deactivation, interrupt() must read the live frequency before this
+  // cleanup stops the source. It changes run/scrubbing to end playback.
   useLayoutEffect(() => {
+    if (scrubbing) {
+      void unlockScrub()
+      return () => player.stop()
+    }
     if (!run) return
     if (!seconds) { setRun(0); return }
     try {
-      player.sweep(from, to, loop ? clamp(seconds, 2.2, 8) : seconds, curve, loop, sweepPeak)
+      player.sweep(from, to, seconds, curve, loop, sweepPeak, linear, offset)
     } catch (error) {
       setRun(0)
       setError(error instanceof RangeError ? error.message : failure)
     }
     return () => player.stop()
-  }, [run, from, to, seconds, curve, loop, sweepPeak])
+  }, [run, from, to, seconds, curve, loop, sweepPeak, linear, offset, scrubbing])
 
   const keyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || document.querySelector('dialog[open]')) return
     if (event.key === 'Escape') { pause(); return }
-    if (event.altKey || event.ctrlKey || event.metaKey) return
+    if (scrubbing || event.altKey || event.ctrlKey || event.metaKey) return
     if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable=true]')) return
     if (review && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault()
       shift(event.key === 'ArrowLeft')
       return
     }
-    if (event.code !== 'Space' || !playing || review) return
+    if (event.code !== 'Space' || review || pending) return
+    if (!playing) {
+      if (!event.repeat && cursor !== start && !complete && event.target instanceof Element && event.target.closest('.sw-chart')) {
+        event.preventDefault()
+        markHere()
+      }
+      return
+    }
     event.preventDefault()
     if (!event.repeat) begin('space')
   })
@@ -309,6 +447,8 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
   const nextStage = <button className={complete ? 'primary' : 'ghost sw-next'} aria-label="Continue to Balance" disabled={!!holding || pending} onClick={continueToBalance}>
     <span><span>Continue to </span>Balance</span> <Icon name="next" />
   </button>
+  const reverseButton = <button className="ghost sw-reverse" title={review ? 'Reverse loop direction' : 'Reverse sweep direction'}
+    aria-pressed={reverse} disabled={!!holding || pending} onClick={turn}><Icon name={reverse ? 'next' : 'back'} />Reverse</button>
   const heard = review && <div role="group" aria-labelledby="sw-sound">
     <h3 id="sw-sound">{sign ? 'You heard' : 'How does the spot sound?'}</h3>
     <div className="seg">
@@ -322,7 +462,7 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
   return <section className="sw-stage" data-spot={protectedSpot ? 'protected' : sign < 0 ? 'peak' : sign > 0 ? 'dip' : undefined}>
     {active && intro && <Modal title="New to tone sweeps?" close={dismissIntro}>
       <p>A few loud notes can make a whole song sound harsh, while quiet dips can leave instruments sounding dull or hollow. Finding those spots now lets you even them out without throwing off the rest of the sound.</p>
-      <p>As the tone rises, mark any brief jump or dip in volume. You’ll hear the spot again before you decide whether to change it.</p>
+      <p>When you hear a jump or dip in volume, hold <strong>Mark spot</strong><span className="sw-shortcut"> or <kbd>Space</kbd></span> until it passes. Release to hear the section again. A quick tap marks a short spot.</p>
       <p>Set a comfortable volume where differences are easy to hear without being loud—high notes naturally fade out, so don’t turn it up for them.</p>
       <div className="row wrap">
         <button className="primary" aria-haspopup="dialog" onClick={() => { dismissIntro(); open('guide') }}>Hear examples</button>
@@ -351,14 +491,15 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
     </div>
     <div className="sw-instrument" ref={instrument}>
       <SweepDisplay key={loop ? 'review' : 'sweep'} settings={bounds} view={view} pass={selected?.pass ?? pass} reverse={reverse}
-        playing={playing} cursor={selected ? center(selected) : cursor} marks={others} selection={selected ?? undefined}
-        holding={holding} ended={ended} seek={seek} place={({ lo, hi }) => {
+        playing={playing && !scrubbing} cursor={playhead} marks={others} selection={selected ?? undefined}
+        holding={holding} ended={ended} seek={seek} {...{ scrub, endScrub, scrubbing }} place={({ lo, hi }) => {
           if (review) change({ ...review, mark: { ...review.mark, lo, hi } })
         }} />
-      {review && selected ? <div className="sw-editor" role="group" aria-label="Review marked spot">
+      {review && selected ? <div className="sw-editor" role="group" aria-label="Review marked spot" inert={scrubbing}>
         <div className="sw-editor-top">
           {playback}
-          <small>Drag either edge to resize the spot.</small>
+          {reverseButton}
+          <small>Drag across the graph to listen. Use the handles to move or resize the spot.</small>
           <div className="sw-nudge" role="group" aria-label="Move the spot by 100 milliseconds">
             {[true, false].map(left => {
               const label = left !== reverse ? 'Earlier' : 'Later'
@@ -421,10 +562,11 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
           </>}
         </div>}
       </div> :
-        <div className="sw-transport">
+        <div className="sw-transport" inert={scrubbing}>
           <div className="sw-actions">
             {playback}
-            {complete ? nextStage : playing && <button key="mark" ref={markButtonRef}
+            {complete ? nextStage : !playing ? cursor !== start && <button disabled={pending} onClick={markHere}><Icon name="flag" />Mark here</button> :
+              <button key="mark" ref={markButtonRef}
               className={'sw-mark' + (holding ? ' is-marking' : ' primary')}
               aria-keyshortcuts="Space" aria-describedby="sw-cue" aria-pressed={!!holding}
               onPointerDown={e => {
@@ -443,34 +585,31 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
               <Icon name="flag" />{holding ? 'Release' : 'Mark spot'}<kbd>Space</kbd>
             </button>}
           </div>
-          {!complete && (playing || (pass === 1 && cursor === start)) && <div className="sw-cue" id="sw-cue">
-            {holding ? 'Release to loop the marked section.' :
-              playing ? 'Tap to replay a spot, or hold to mark a longer stretch.' :
-              'Each spot you adjust carries over to the music. Don’t turn the volume up if the highest notes fade out.'}
+          {!complete && <div className="sw-cue" id="sw-cue">
+            {holding ? 'Release to loop the marked section.' : !playing && cursor !== start
+              ? 'Drag across the graph to listen, then mark the exact spot.'
+              : <>Hold <span className="sw-shortcut"><kbd>Space</kbd> or </span><strong>Mark spot</strong> through a jump or dip. Release to replay it.{!playing && ' You can also drag across the graph to listen.'}</>}
           </div>}
           <div className="sw-direction-controls">
             {(playing || cursor !== start) && <button className="ghost icon" title="Back to start" aria-label="Back to start" disabled={!!holding || pending} onClick={() => seek(start)}><Icon name="rewind" size={21} /></button>}
-            {!complete && <button className="ghost sw-reverse" title="Reverse sweep direction" aria-pressed={reverse} disabled={!!holding || pending} onClick={turn}><Icon name={reverse ? 'next' : 'back'} />Reverse</button>}
+            {!complete && reverseButton}
           </div>
         </div>}
     </div>
     {error && <p className="sw-warning" role="alert">{error}</p>}
-    {!review && <>
+    {!review && <div inert={scrubbing}>
       <div className="sw-options">
-        {(!!marks.length || canUndo) && <div className="sw-history-actions" role="group" aria-label="Sweep marks">
-          {!!marks.length && <button className="ghost" disabled={!!holding} aria-expanded={historyOpen}
-            aria-controls="sw-marks" onClick={() => setHistoryOpen(!historyOpen)}>
-            Review {marks.length} {marks.length === 1 ? 'mark' : 'marks'} <Icon name="chevron" size={16} />
-          </button>}
-          {canUndo && <button className="ghost" disabled={!!holding || pending} onClick={() => revise(undo(session))}><Icon name="undo" />Undo</button>}
-          {!complete && <button className="ghost" disabled={!!holding || pending} onClick={verify} title="Start a new pass in reverse with your saved marks"><Icon name="loop" />New pass</button>}
-        </div>}
-        <button className="ghost sw-limits" disabled={!!holding || pending} aria-haspopup="dialog" onClick={() => open('settings')}
-          aria-label={`Edit sweep range: ${limit(start)} to ${limit(end)}. Speed: ${pace} seconds per octave`}>
-          {limit(start)} <Icon name="next" size={14} /> {limit(end)} · {pace} s/octave <Icon name="chevron" size={14} />
-        </button>
+        <SweepControls settings={settings} change={configure} disabled={!!holding || pending} />
         {!complete && nextStage}
       </div>
+      {(!!marks.length || canUndo) && <div className="sw-history-actions" role="group" aria-label="Sweep marks">
+        {!!marks.length && <button className="ghost" disabled={!!holding} aria-expanded={historyOpen}
+          aria-controls="sw-marks" onClick={() => setHistoryOpen(!historyOpen)}>
+          Review {marks.length} {marks.length === 1 ? 'mark' : 'marks'} <Icon name="chevron" size={16} />
+        </button>}
+        {canUndo && <button className="ghost" disabled={!!holding || pending} onClick={() => revise(undo(session))}><Icon name="undo" />Undo</button>}
+        {!complete && <button className="ghost" disabled={!!holding || pending} onClick={verify} title="Start a new pass in reverse with your saved marks"><Icon name="loop" />New pass</button>}
+      </div>}
       {historyOpen && !!marks.length && <ProtectionHelp />}
       <ol className="sw-history" id="sw-marks" hidden={!historyOpen || !marks.length}>
         {historyOpen && marks.map((m, i) => <li key={i}>
@@ -493,6 +632,6 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
           <button className="ghost icon" disabled={!!holding || pending} aria-label={`Delete ${number(center(m))} Hz`} onClick={() => revise(remember(session, i, marks.filter((_, n) => n !== i)))}><Icon name="trash" /></button>
         </li>)}
       </ol>
-    </>}
+    </div>}
   </section>
 }

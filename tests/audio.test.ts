@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test'
 import { at, clamp, flat, hz, index } from '../src/grid'
-import { musicOffset, musicWindow, playbackStart, sweepEndpoint } from '../src/audio'
+import { musicOffset, musicWindow, playbackStart, sweepEndpoint, sweepFrame } from '../src/audio'
 import { matchLoop, playbackTrim } from '../src/loudness'
-import { measureSpectrum, MusicFilter, musicTrimDb, outputGain, renderSweep, soloSections, spliceLoop } from '../src/playback-dsp'
+import { measureSpectrum, MusicFilter, musicTrimDb, outputGain, renderSweep, soloSections, spliceLoop, sweepLevel, toneGain } from '../src/playback-dsp'
 
 const rate = 48000
 const tau = 2 * Math.PI
@@ -24,6 +24,19 @@ test('sweep endpoints are not silently shifted or aliased at low output rates', 
   expect(sweepEndpoint(15000, 32000)).toBe(15000)
   for (const rate of [32000, 40000]) {
     expect(() => sweepEndpoint(20000, rate)).toThrow(RangeError)
+  }
+})
+
+test('seeking into a review loop plays its tail once, then wraps over the full frame-aligned period', () => {
+  for (const rate of [44100, 48000, 96000]) {
+    const length = 3 * rate - 119
+    const offset = sweepFrame((length - 512.3) / rate, rate, length, true) / rate
+    const head = (frames: number, repeat = true) => sweepFrame(offset + frames / rate, rate, length, repeat)
+    expect(head(511)).toBe(length - 1)
+    expect(head(512)).toBe(0)
+    expect(head(512 + 57 * length + 111)).toBe(111)
+    expect(head(512, false)).toBe(length)
+    expect(head(513, false)).toBe(length)
   }
 })
 
@@ -127,6 +140,36 @@ test('ascending and descending sweeps apply dB correction at the audible instant
   renderSweep(a, rate, 2000, 2000, before, 12)
   renderSweep(b, rate, 2000, 2000, preview, 12)
   expect(a[rate / 4 + 12]).toBeCloseTo(b[rate / 4 + 12], 6)
+})
+
+test('linear sweeps integrate Hz in both directions while EQ stays logarithmic and the ends fade', () => {
+  const out = new Float32Array(rate - 117)
+  const curve = flat().map((_, i) => 7 * Math.sin(i / 11))
+  const peak = 14
+  for (const [from, to] of [[20, 20000], [20000, 20]]) {
+    renderSweep(out, rate, from, to, curve, peak, true)
+    expect(Math.abs(out[0]) + Math.abs(out.at(-1)!)).toBe(0)
+    for (let i = 1; i < out.length; i += 157) {
+      const hz = from + (to - from) * i / out.length
+      const phase = tau * (from + hz) / 2 * i / rate
+      const gain = 0.13 * 10 ** ((at(curve, hz) - peak) / 20)
+      const fade = Math.min(1, i / 480, (out.length - 1 - i) / 480)
+      expect(out[i]).toBeCloseTo(gain * Math.sin(phase) * fade, 7)
+    }
+  }
+})
+
+test('manual tones match the audible log sweep level between EQ bins, with and without shared headroom', () => {
+  const curve = flat().map((_, i) => 11 * Math.sin(i / 10))
+  const out = new Float32Array(rate / 4)
+  for (const peak of [0, 17]) {
+    const level = sweepLevel(curve, peak)
+    for (const frequency of [125, 1000, 3000]) {
+      renderSweep(out, rate, frequency, frequency, curve, peak)
+      const quarterCycle = rate / (4 * frequency)
+      expect(toneGain(curve, frequency, level)).toBeCloseTo(out[rate / 5 + quarterCycle], 7)
+    }
+  }
 })
 
 // Evaluate the actual synthesized impulse independently of the FFT implementation.

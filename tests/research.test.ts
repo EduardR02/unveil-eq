@@ -53,6 +53,21 @@ test('post-balance and final curves differ after a manual edit, with no identity
   } finally { db.close() }
 })
 
+test('research stores linear timing only when enabled and rejects invalid settings or extension fields', async () => {
+  const { db, send } = setup()
+  try {
+    expect(data.settings).not.toHaveProperty('linearSeconds')
+    const settings = { ...session.settings, linearSeconds: 30 }
+    const body = tuningPayload({ ...session, settings }, flat(), preference(session.choices), models, tuningRef)!
+    for (const invalid of [{ linearSeconds: 1 }, { linearSeconds: 201 }, { linearSeconds: '30' }, { linearSeconds: null }, { notes: 'private' }]) {
+      expect(await send('tuning', { ...body, settings: { ...settings, ...invalid } })).toBe(400)
+    }
+    expect(await send('tuning', body)).toBe(204)
+    const row = db.query('SELECT data FROM tunings').get() as { data: string }
+    expect(JSON.parse(row.data).settings).toStrictEqual(settings)
+  } finally { db.close() }
+})
+
 test('feedback can precede export, links to just its tuning, and keeps both ratings and the comment once', async () => {
   const { db, send } = setup()
   try {

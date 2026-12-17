@@ -50,22 +50,22 @@
 .sw-band.is-peak { color: var(--pink) }
 .sw-band.is-protected, .sw-selection.is-protected { color: var(--amber); border-top-style: dashed }
 .sw-selection { color: var(--spot); border-inline: 2px solid; background: color-mix(in srgb, currentColor 16%, transparent) }
-.is-loop .sw-chart { height: clamp(142px, 19svh, 206px); cursor: default }
+.is-loop .sw-chart { height: clamp(142px, 19svh, 206px) }
 .is-loop .sw-readouts { margin-bottom: 12px }
 .is-loop .sw-frequency { font-size: 40px }
-.is-loop .sw-selection { pointer-events: auto; cursor: grab; touch-action: none }
+.is-loop .sw-head:focus-visible { outline-offset: 4px }
 .sw-grip {
-  display: grid; place-items: center; position: absolute; z-index: 2; top: 50%; transform: translate(-50%, -50%);
+  display: grid; place-items: center; position: absolute; z-index: 2; top: 83%; transform: translate(-50%, -50%);
   width: min(44px, 2 * var(--gutter, 16px)); height: 44px; touch-action: none; cursor: ew-resize;
 }
-.sw-grip[data-grip=lo] { top: 17% }
-.sw-grip[data-grip=hi] { top: 83% }
+.sw-grip[data-grip=lo] { clip-path: inset(0 calc(50% - 8px) 0 0) }
+.sw-grip[data-grip=hi] { clip-path: inset(0 0 0 calc(50% - 8px)) }
 .sw-grip i { display: grid; place-items: center; width: 16px; height: 26px; border-radius: 4px; background: var(--spot) }
 .sw-grip i::before { content: ''; height: 12px; border-left: 2px solid var(--bg) }
-.sw-grip[data-grip=center] { cursor: grab }
+.sw-grip[data-grip=center] { top: 17%; cursor: grab }
 .sw-grip[data-grip=center] i { width: 30px }
 .sw-grip[data-grip=center] i::before { width: 7px; border-right: 2px solid var(--bg) }
-.sw-grip:active, .is-loop .sw-selection:active { cursor: grabbing }
+.sw-grip:active { cursor: grabbing }
 
 .sw-stage .stage-head, .sw-actions .sw-play, .sw-instrument, .sw-fine {
   scroll-margin-block: calc(var(--header-height) + 12px) 16px;
@@ -79,21 +79,37 @@
 .sw-mark.primary kbd { background: transparent; border-color: currentColor }
 .sw-mark.is-marking, .sw-reverse[aria-pressed=true] { color: var(--mint) }
 .sw-cue { font-size: 14px; color: var(--muted); text-wrap: pretty }
+.sw-cue :is(kbd, strong) { color: var(--fg) }
 .sw-direction-controls { grid-column: 3; gap: 4px; justify-self: end }
 .sw-options {
   justify-content: space-between; flex-wrap: wrap; gap: 8px 24px;
   padding-block: 12px; border-top: 1px solid var(--line);
 }
 .sw-options button { padding-inline: 8px }
-.sw-history-actions { flex-wrap: wrap; margin-right: auto }
-.sw-history-actions button:first-child, .sw-limits:first-child { padding-left: 0 }
-.sw-options .sw-next, .sw-reverse { padding-right: 0 }
-.sw-limits { white-space: nowrap }
+.sw-history-actions { flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--line) }
+.sw-history-actions button:first-child { padding-left: 0; margin-right: auto }
+.sw-history-actions button:last-child, .sw-options .sw-next, .sw-reverse { padding-right: 0 }
+.sw-controls, .sw-bounds, .sw-speed {
+  display: flex; gap: 8px; align-items: center; white-space: nowrap; color: var(--muted); font-size: 14px;
+}
+.sw-controls { border: 0; padding: 0; flex-wrap: wrap; min-width: 0; gap: 8px 28px }
+.sw-controls input[type=number] {
+  width: 7ch; font: 400 15px var(--mono); appearance: textfield; padding: 6px; min-height: 36px;
+  background: transparent; border-color: var(--line); text-align: center; border-radius: 6px;
+}
+.sw-controls input::-webkit-inner-spin-button { appearance: none }
+.sw-controls .sw-speed input { width: 6ch }
+.sw-controls input:hover { border-color: var(--muted) }
+.sw-controls .sw-mode { margin-right: 4px }
+.sw-controls .sw-mode button { min-height: 30px }
+.sw-controls small { width: 100%; white-space: normal }
 .sw-more[aria-expanded=true] svg, .sw-history-actions [aria-expanded=true] svg { transform: rotate(180deg) }
 
 .sw-editor { display: grid; gap: 20px; padding-top: 20px }
 .sw-editor-top { gap: 16px }
-.sw-editor-top small { margin-left: auto }
+.sw-editor-top small { margin-left: auto; max-width: 56ch }
+.sw-editor-top .sw-reverse { padding-inline: 8px }
+.sw-nudge { flex-shrink: 0 }
 .sw-nudge button { flex: 1 }
 .sw-questions, .sw-fine {
   display: grid; align-items: end; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 32px;
@@ -151,7 +167,10 @@
 @media (max-width: 700px) {
   .sw-transport { padding-block: 16px }
   .sw-history-actions { width: 100% }
-  .sw-options { gap: 0 8px }
+  .sw-options { gap: 8px }
+  .sw-options .sw-next { margin-left: auto }
+  .sw-controls { gap: 10px 20px }
+  .sw-controls input[type=number] { font-size: 16px }
   .sw-options button { padding-inline: 4px }
   .sw-next span span { display: none }
   .sw-editor-top { flex-wrap: wrap; gap: 8px }
@@ -201,6 +220,11 @@
   .sw-examples { font-size: 13px }
   .sw-examples > span::first-letter { text-transform: uppercase }
   .sw-cue { font-size: 13px }
+  .sw-bounds, .sw-speed { gap: 6px; font-size: 13px }
+  .sw-controls .sw-mode { margin-right: 0 }
+  .sw-controls .sw-mode button, .sw-history-actions button { padding-inline: 6px }
+  .sw-controls .sw-speed input { padding-inline: 3px; width: 5ch }
+  .sw-editor-top .sw-nudge { margin-left: 0; flex: 1 0 100% }
   .sw-accept { gap: 4px }
   .sw-history-mark { grid-template-columns: 1fr auto }
   .sw-history-mark svg { display: none }

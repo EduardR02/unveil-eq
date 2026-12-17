@@ -14,19 +14,40 @@ export function outputGain(value: number) {
   return x * Math.exp(DB * 6 * t * t * (3 - 2 * t))
 }
 
-// Sample the integral of the exponential frequency trajectory. The exact same
-// audio frames repeat, so the visual clock never has to chase a JS scheduler.
-export function renderSweep(out: Float32Array, rate: number, from: number, to: number, curve: Curve, ceilingPeak?: number) {
-  const n = out.length, step = Math.log(to / from) / n
-  const multiplier = Math.exp(step)
+// Keep the same headroom through scrubbing, partial replays and Before/Preview toggles.
+export function sweepLevel(curve: Curve, ceilingPeak = 0) {
+  const peak = Math.max(ceilingPeak, commonPeak(curve))
+  return Math.min(0.055, 0.13 * Math.exp(-DB * peak))
+}
+
+export function toneGain(curve: Curve, hz: number, level: number) {
+  return level * Math.exp(DB * at(curve, hz))
+}
+
+// Integrate pitch over each frame. The exact same audio frames repeat, so
+// the visual clock never has to chase a JS scheduler.
+export function renderSweep(out: Float32Array, rate: number, from: number, to: number, curve: Curve,
+  ceilingPeak?: number, linear = false) {
+  const n = out.length, level = sweepLevel(curve, ceilingPeak)
+  const fade = Math.max(1, Math.min(n / 2, rate * 0.01))
+  let phase = 0
+  if (linear) {
+    // The frame's mean Hz is its midpoint, but EQ follows the sample at its start.
+    const step = (to - from) / n, radians = TAU / rate
+    for (let i = 0; i < n; i++) {
+      const hz = from + i * step
+      const envelope = Math.min(1, i / fade, (n - 1 - i) / fade)
+      out[i] = Math.sin(phase) * toneGain(curve, hz, level) * envelope
+      phase += radians * (hz + step / 2)
+      if (phase >= TAU) phase -= TAU
+    }
+    return
+  }
+
+  // Exponential sweeps cross the log-spaced EQ grid at a constant stride.
+  const step = Math.log(to / from) / n, multiplier = Math.exp(step)
   let advance = TAU * from / rate * (step ? Math.expm1(step) / step : 1)
   const start = index(from), stride = (index(to) - start) / n
-  const fade = Math.max(1, Math.min(n / 2, rate * 0.01))
-  // Use one gain even for partial replays and Before/Preview toggles, preserving boost shapes.
-  let peak = ceilingPeak ?? 0
-  for (const db of curve) peak = Math.max(peak, db)
-  const level = Math.min(0.055, 0.13 * Math.exp(-DB * peak))
-  let phase = 0
   for (let i = 0; i < n; i++) {
     const p = clamp(start + i * stride, 0, N - 1), j = Math.min(p | 0, N - 2)
     const db = curve[j] + (p - j) * (curve[j + 1] - curve[j])

@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { StartingSound } from './StartingSound'
 import type { StartingPreset } from './startingEQ'
 import { clock, defaults, number, player, validRange, type Session, type Settings, type Update } from './session'
+import { duration, linearDefault } from './sweep-time'
 import { flat, hz } from './grid'
 import { maxUpperHz, minUpperHz } from './upperEQ'
 import './upperLimit.css'
@@ -96,7 +97,7 @@ export function Guide() {
     {error && <p role="alert">{error}</p>}
     <h3>What to mark</h3>
     <p>Listen for a spot that stands out from <em>both</em> sides. A gradual rise near 2–3 kHz is normal. Skip any spot you’re unsure about.</p>
-    <p>Tap <strong>Mark spot</strong><span className="sw-shortcut"> or press <kbd>Space</kbd></span> to replay it. Hold for a longer stretch.</p>
+    <p>Tap <strong>Mark spot</strong><span className="sw-shortcut"> or <kbd>Space</kbd></span> to replay a short spot. Hold the button<span className="sw-shortcut"> or <kbd>Space</kbd></span> to mark a range. Drag on the chart to hear the pitch at any point.</p>
     <p>Compare <strong>Before</strong> and <strong>Preview</strong>. Choose <strong>Just right</strong> when the spot blends in.</p>
     <small className="sw-shortcut">Use the left and right arrows to move a mark. Esc pauses the sweep.</small>
   </>
@@ -175,12 +176,22 @@ function SettingsSlider({ label, min, max, step, value, unit, valueText, change,
   </label>
 }
 
+export function SweepMode({ settings, change }: { settings: Settings; change: (next: Settings) => void }) {
+  const { linearSeconds, ...octave } = settings
+  const linear = linearSeconds !== undefined
+  return <div className="seg sw-mode" role="group" aria-label="Sweep spacing">
+    <button type="button" aria-pressed={!linear} onClick={() => linear && change(octave)}>Per octave</button>
+    <button type="button" aria-pressed={linear} disabled={!linear && !validRange(settings.low, settings.high)}
+      onClick={() => !linear && change({ ...settings, linearSeconds: linearDefault(settings) })}>Linear</button>
+  </div>
+}
+
 export function SettingsForm({ session, update, close }: {
   session: Session; update: Update; close: () => void
 }) {
   const [draft, setDraft] = useState(session.settings)
   const [upperHz, setUpperHz] = useState(session.upperHz)
-  const { low, high, pace, delay } = draft
+  const { low, high, pace, delay, linearSeconds } = draft
   const valid = validRange(low, high)
   const canApply = valid && validUpperLimit(upperHz)
   function change(field: keyof Settings, value: number) {
@@ -195,13 +206,20 @@ export function SettingsForm({ session, update, close }: {
     <div className="settingsRange">
       <div className="row">
         <h3>Sweep range</h3>
-        <span className="settingsValue">Duration <span>{valid ? clock(Math.round(pace * Math.log2(high / low))) : '—'}</span></span>
+        <span className="settingsValue">Duration <span>{valid ? clock(Math.round(duration(low, high, draft))) : '—'}</span></span>
       </div>
       <RangeFields low={low} high={high} change={change} />
-      <small>Set <strong>High</strong> to the highest frequency you can hear to shorten the sweep without changing your EQ.</small>
+      <small>Set <strong>High</strong> to the highest frequency you can hear. This won’t change your EQ.</small>
     </div>
-    <SettingsSlider label="Sweep speed" min={2} max={20} step={0.5} value={pace} unit="s / octave"
-      valueText={`${pace} seconds per octave`} change={value => change('pace', value)} />
+    <div className="settingsRange">
+      <SweepMode settings={draft} change={setDraft} />
+      {linearSeconds === undefined
+        ? <SettingsSlider label="Sweep speed" min={2} max={20} step={0.5} value={pace} unit="s / octave"
+            valueText={`${pace} seconds per octave`} change={value => change('pace', value)} />
+        : <SettingsSlider label="Sweep speed" min={2} max={200} step={1} value={linearSeconds} unit="s / pass"
+            valueText={`${linearSeconds} seconds per full pass`} change={value => change('linearSeconds', value)}
+            hint="Linear covers the same number of Hz each second." />}
+    </div>
     <SettingsSlider label="Reaction time" min={0} max={1000} step={10} value={delay} unit="ms"
       valueText={`${delay} milliseconds`} change={value => change('delay', value)}
       hint="Moves new marks earlier to account for your reaction time." />

@@ -1,17 +1,24 @@
 import { clamp } from './grid'
 import type { Curve } from './grid'
-import { MusicFilter, outputGain, renderSweep, soloSections, spliceLoop, type Spectrum } from './playback-dsp'
+import { MusicFilter, outputGain, renderSweep, soloSections, spliceLoop, sweepLevel, toneGain, type Spectrum } from './playback-dsp'
+import { pitch } from './sweep-time'
 import { passagePower, type PassageIndex } from './passage'
 import { matchLoop, playbackTrim, type Comparison, type Match, type Setting } from './loudness'
 import { LIVE_SILENCE_RMS, LiveSpectrum, type LiveState } from './liveMatch'
 import { LiveRecorder } from './liveRing'
 
 const FADE = 0.009
+const GLIDE = 0.003
 const EQ_FADE = 0.022
 export const initialVolume = 40
 
-type Voice = { source: AudioBufferSourceNode; gate: GainNode; started: number; fadeEnd: number; duration: number }
-type Sweep = Voice & { kind: 'sweep'; from: number; ratio: number }
+type Voice<T extends AudioScheduledSourceNode = AudioBufferSourceNode> = {
+  source: T; gate: GainNode; started: number; fadeEnd: number
+}
+type Sweep = Voice & { kind: 'sweep'; from: number; to: number; linear: boolean; offset: number }
+type Scrub = Voice<OscillatorNode> & {
+  kind: 'scrub'; amplitude: AudioParam; curve: Curve; ceilingPeak: number; level: number
+}
 type Solo = { lowHz: number; highHz: number }
 type Frames = { first: number; last: number }
 type Window = Frames & { eq: MusicFilter }
@@ -43,6 +50,13 @@ export function sweepEndpoint(hz: number, rate: number) {
     throw new RangeError(`This output runs at ${rate / 1000} kHz. Set the sweep end below ${rate / 2000} kHz or switch to a 44.1 kHz or higher output.`)
   }
   return Math.max(20, hz)
+}
+
+// Quantize seeks and the audible clock identically. A one-shot ends at the
+// last boundary; only a review loop wraps to its first frame there.
+export function sweepFrame(seconds: number, rate: number, length: number, repeat: boolean) {
+  const frame = Math.max(0, Math.round(seconds * rate))
+  return repeat ? frame % length : Math.min(frame, length)
 }
 
 // A fractional start makes Chromium interpolate every sample, even at unity
@@ -294,7 +308,7 @@ export class Player {
   private audio?: AudioContext
   private master!: GainNode
   private volume = outputGain(initialVolume / 100)
-  private current?: Sweep | Music | Live
+  private current?: Sweep | Scrub | Music | Live
   private pausedAt = 0
   private clock = 0
   private excerpts = new WeakMap<Recording, Excerpt>()
@@ -364,12 +378,13 @@ export class Player {
   get frequency(): number {
     const voice = this.current
     if (voice?.kind !== 'sweep') return 0
-    const time = this.elapsed(voice)
-    if (!voice.source.loop && time >= voice.duration) {
+    const { length, sampleRate } = voice.source.buffer!
+    const frame = sweepFrame(voice.offset + this.elapsed(voice), sampleRate, length, voice.source.loop)
+    if (frame === length) {
       this.current = undefined
       return 0
     }
-    return voice.from * voice.ratio ** ((time % voice.duration) / voice.duration)
+    return pitch(voice.from, voice.to, frame / length, voice.linear)
   }
 
   get playingLive(): boolean { return this.current?.kind === 'live' }
@@ -390,7 +405,7 @@ export class Player {
     this.fadeOut(voice, this.context.currentTime)
   }
 
-  private fadeOut(voice: Sweep | Music | Live, when: number, keep?: Signal, end = when + FADE) {
+  private fadeOut(voice: Sweep | Scrub | Music | Live, when: number, keep?: Signal, end = when + FADE) {
     if (voice.kind === 'live') {
       window.clearInterval(voice.timer)
       voice.signal.monitor.close(null, when, () => {
@@ -420,27 +435,65 @@ export class Player {
     voice.source.stop(end)
   }
 
-  private start(source: AudioBufferSourceNode, gate: GainNode, offset: number, started = playbackStart(this.context),
-    output = this.master, fadeEnd = started + FADE): Voice {
+  private fadeIn<T extends AudioScheduledSourceNode>(source: T, gate: GainNode, started: number,
+    output = this.master, fadeEnd = started + FADE): Voice<T> {
     gate.connect(output)
     source.onended = () => { source.disconnect(); gate.disconnect() }
     gate.gain.setValueAtTime(0, started)
     gate.gain.linearRampToValueAtTime(1, fadeEnd)
-    source.start(started, offset)
-    return { source, gate, started, fadeEnd, duration: source.buffer!.duration }
+    return { source, gate, started, fadeEnd }
   }
 
-  sweep(fromHz: number, toHz: number, seconds: number, curve: Curve, repeat: boolean, ceilingPeak?: number): void {
+  sweep(fromHz: number, toHz: number, seconds: number, curve: Curve, repeat: boolean,
+    ceilingPeak?: number, linear = false, offsetSeconds = 0): void {
     this.stop()
     const ctx = this.context, rate = ctx.sampleRate
     const from = sweepEndpoint(fromHz, rate), to = sweepEndpoint(toHz, rate)
-    const buffer = ctx.createBuffer(1, Math.max(1, Math.round(seconds * rate)), rate)
-    renderSweep(buffer.getChannelData(0), rate, from, to, curve, ceilingPeak)
+    const length = Math.max(1, Math.round(seconds * rate))
+    const frame = sweepFrame(offsetSeconds, rate, length, repeat)
+    if (frame === length) return
+    const buffer = ctx.createBuffer(1, length, rate)
+    renderSweep(buffer.getChannelData(0), rate, from, to, curve, ceilingPeak, linear)
     const source = ctx.createBufferSource(), gate = ctx.createGain()
     source.buffer = buffer
     source.loop = repeat
     source.connect(gate)
-    this.current = { ...this.start(source, gate, 0), kind: 'sweep', from, ratio: to / from }
+    const voice = this.fadeIn(source, gate, playbackStart(ctx)), offset = frame / rate
+    source.start(voice.started, offset)
+    this.current = { ...voice, kind: 'sweep', from, to, linear, offset }
+  }
+
+  scrub(hz: number, curve: Curve, ceilingPeak: number): void {
+    const ctx = this.context
+    try {
+      hz = sweepEndpoint(hz, ctx.sampleRate)
+    } catch (error) {
+      this.stop()
+      throw error
+    }
+    const voice = this.current
+    if (voice?.kind === 'scrub') {
+      if (voice.curve !== curve || voice.ceilingPeak !== ceilingPeak) {
+        voice.curve = curve
+        voice.ceilingPeak = ceilingPeak
+        voice.level = sweepLevel(curve, ceilingPeak)
+      }
+      const now = ctx.currentTime
+      voice.source.frequency.setTargetAtTime(hz, now, GLIDE)
+      voice.amplitude.setTargetAtTime(toneGain(curve, hz, voice.level), now, GLIDE)
+      return
+    }
+
+    this.stop()
+    // EQ follows pitch independently of the gate, even during attack or release.
+    const source = ctx.createOscillator(), gain = ctx.createGain(), gate = ctx.createGain()
+    const level = sweepLevel(curve, ceilingPeak)
+    source.frequency.value = hz
+    gain.gain.value = toneGain(curve, hz, level)
+    source.connect(gain).connect(gate)
+    const tone = this.fadeIn(source, gate, ctx.currentTime)
+    source.start(tone.started)
+    this.current = { ...tone, kind: 'scrub', amplitude: gain.gain, curve, ceilingPeak, level }
   }
 
   private excerpt(buffer: Recording, start: number, end: number): Excerpt {
@@ -498,9 +551,10 @@ export class Player {
     // A third overlapping splice has to finish with the first two, or the
     // sum of the three gains would dip below unity during rapid edits.
     const end = old?.kind === 'music' && signal === old.signal && old.fadeEnd > when ? old.fadeEnd : when + FADE
-    const voice = this.start(source, gate, offset, when, signal.input, end)
+    const voice = this.fadeIn(source, gate, when, signal.input, end)
+    source.start(when, offset)
     if (old) this.fadeOut(old, when, signal, end)
-    this.current = { ...voice, kind: 'music', signal, from, offset }
+    this.current = { ...voice, kind: 'music', signal, from, offset, duration: excerpt.loop.duration }
     if (continuing && signal === old.signal) this.tune(curve, right, alternate)
   }
 

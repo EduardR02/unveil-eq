@@ -1,5 +1,6 @@
 import { clamp } from './grid'
 import { center, held, region, suspect, width, type Settings } from './session'
+import { duration, shift } from './sweep-time'
 import type { Mark } from './inference'
 
 export type Grip = 'lo' | 'center' | 'hi'
@@ -18,13 +19,18 @@ export function reviewMark(mark: Mark, index: number): Review {
 // Use audible sweep time, not wall time. A tap points at the sound that
 // prompted the press; the time taken to lift a finger isn't part of the mark.
 export function capture(press: number, release: number, settings: Settings, reverse: boolean) {
-  const tap = 0.25 / settings.pace
-  if (Math.abs(Math.log2(release / press)) >= tap) return held(press, release, settings, reverse)
-  const half = 2 ** (tap / 2)
-  return held(press / half, press * half, settings, reverse)
+  const tap = 0.25
+  if (duration(press, release, settings) >= tap) return held(press, release, settings, reverse)
+  const { low, high, pace, delay, linearSeconds } = settings
+  const heard = clamp(shift(press, (reverse ? 1 : -1) * delay / 1000, settings), low, high)
+  // Keep the geometric center at the heard pitch. For a linear tap, hi - lo
+  // is a quarter second in Hz and lo * hi = heard².
+  const span = linearSeconds === undefined ? tap / pace
+    : 2 * Math.asinh(shift(0, tap / 2, settings) / heard) / Math.LN2
+  return { ...region(heard, span, settings), db: 0, excluded: false }
 }
 
-// Move on the same log scale as the sweep. Edge drags keep the opposite edge fixed.
+// Drag on the chart's log frequency axis. Edge drags keep the opposite edge fixed.
 export function move(mark: Mark, grip: Grip, octaves: number, settings: Settings): Mark {
   const ratio = 2 ** octaves
   if (grip === 'lo') return { ...mark, lo: clamp(mark.lo * ratio, Math.max(mark.hi / 2, settings.low), mark.hi / 2 ** (1 / 32)) }
@@ -33,7 +39,8 @@ export function move(mark: Mark, grip: Grip, octaves: number, settings: Settings
 }
 
 export function nudge(mark: Mark, earlier: boolean, settings: Settings, reverse: boolean) {
-  return move(mark, 'center', (earlier === reverse ? 0.1 : -0.1) / settings.pace, settings)
+  const mid = shift(center(mark), earlier === reverse ? 0.1 : -0.1, settings)
+  return { ...mark, ...region(mid, width(mark), settings) }
 }
 
 export function context(mark: Mark, settings: Settings, anchor = mark) {
@@ -56,9 +63,9 @@ export function refine(review: Review, direction: -1 | 1): Review {
 }
 
 // Without a return to a louder shoulder, a disappearing tone is not evidence for a boost.
-export function fading(mark: Mark, { high, delay, pace }: Settings) {
-  const margin = 1 / 32 + delay / 1000 / pace
-  return mark.db > 0 && high >= 12000 && mark.hi >= high / 2 ** margin
+export function fading(mark: Mark, settings: Settings) {
+  const { high, delay } = settings
+  return mark.db > 0 && high >= 12000 && mark.hi >= shift(high / 2 ** (1 / 32), -delay / 1000, settings)
 }
 
 export function guarded({ mark, override }: Review, settings: Settings): Mark {

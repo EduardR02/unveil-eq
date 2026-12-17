@@ -3,9 +3,70 @@ import { at, flat } from '../src/grid'
 import { center, correction, held, region, width, type Settings } from '../src/session'
 import { capture, context, guarded, move, nudge, observe, refine, reviewMark } from '../src/sweep-model'
 import { remember, undo, validUndo } from '../src/sweep-history'
+import { duration, fraction, linearDefault, pitch } from '../src/sweep-time'
 
 const settings: Settings = { low: 1000, high: 16000, delay: 250, pace: 5 }
 const peak = { ...region(4000, 0.25, settings), db: -3, pass: 1, excluded: false }
+
+test('partial sweeps use full-pass speed and map playback time to pitch in either direction', () => {
+  const linear = { ...settings, linearSeconds: 15 }
+  for (const [from, to] of [[2000, 8000], [8000, 2000]]) {
+    expect(duration(from, to, settings)).toBeCloseTo(10)
+    expect(duration(from, to, linear)).toBeCloseTo(6)
+    expect(pitch(from, to, 0.5, false)).toBeCloseTo(4000)
+    expect(pitch(from, to, 0.5, true)).toBeCloseTo(5000)
+    for (const mode of [false, true]) {
+      const hz = pitch(from, to, 0.25, mode)
+      expect(fraction(from, to, hz, mode)).toBeCloseTo(0.25, 8)
+      expect(duration(from, hz, mode ? linear : settings)).toBeCloseTo(mode ? 1.5 : 2.5, 8)
+    }
+  }
+})
+
+test('switching to linear rounds the current log pass to an available duration', () => {
+  expect(linearDefault({ ...settings, high: 20000, pace: 6 })).toBe(26)
+  expect(linearDefault({ ...settings, high: 1500, pace: 2 })).toBe(2)
+})
+
+test('linear taps and holds use elapsed seconds and compensate reaction time at both edges', () => {
+  const timing = { ...settings, linearSeconds: 15 }
+  for (const reverse of [false, true]) {
+    const sign = reverse ? -1 : 1
+    const press = 4000 + sign * 250
+    const tap = { ...capture(press, press + sign * 200, timing, reverse), pass: 1 }
+    expect(center(tap)).toBeCloseTo(4000, 6)
+    expect(tap.hi - tap.lo).toBeCloseTo(250, 6)
+    const hold = capture(press, press + sign * 900, timing, reverse)
+    expect(hold[reverse ? 'hi' : 'lo']).toBeCloseTo(4000, 6)
+    expect(hold[reverse ? 'lo' : 'hi']).toBeCloseTo(4000 + sign * 900, 6)
+    const earlier = nudge(peak, true, timing, reverse)
+    expect(center(earlier)).toBeCloseTo(4000 - sign * 100, 6)
+    expect(width(earlier)).toBeCloseTo(width(peak), 6)
+    expect(center(nudge(earlier, false, timing, reverse))).toBeCloseTo(4000, 6)
+  }
+})
+
+test('fast linear marks stop at the low boundary even when reaction time exceeds the elapsed pass', () => {
+  const timing = { ...settings, low: 20, high: 20000, delay: 1000, linearSeconds: 2 }
+  for (const release of [20, 4000, 10020]) {
+    const mark = { ...capture(20, release, timing, false), pass: 1 }
+    expect(mark.lo).toBeCloseTo(20, 6)
+    expect(mark.hi).toBeGreaterThan(mark.lo)
+    expect(mark.hi).toBeLessThanOrEqual(40 + 1e-6)
+    expect(nudge(mark, true, timing, false).lo).toBeCloseTo(20, 6)
+  }
+})
+
+test('linear fade protection follows actual reaction distance without excluding a recovered dip', () => {
+  const timing = { ...settings, delay: 1000, linearSeconds: 2 }
+  for (const reverse of [false, true]) {
+    const tap = capture(timing.high, timing.high, timing, reverse)
+    const review = reviewMark({ ...tap, db: 2.5, pass: 1 }, 0)
+    expect(guarded({ ...review, override: true }, timing).excluded).toBe(true)
+  }
+  const recovered = { ...peak, ...held(13000, 15000, timing, false), db: 2.5 }
+  expect(guarded(reviewMark(recovered, 0), timing).excluded).toBe(false)
+})
 
 test('delay compensation maps the same audible spot to the same interval in either direction', () => {
   const lag = 2 ** (settings.delay / 1000 / settings.pace)

@@ -4,7 +4,7 @@
 
 You can tune your headphones by ear in about 15 minutes, even if you’ve never used an equalizer.
 
-During the tone sweep, just mark any spots where the volume suddenly jumps or dips. Unveil EQ works out the corrections for you. Then put on a song you know and slide between two versions until the balance sounds right.
+During the tone sweep, hold **Space** or **Mark spot** through a sudden jump or dip in volume. You can also drag across the graph to listen at your own pace. Unveil EQ works out the corrections for you. Then put on a song you know and slide between two versions until the balance sounds right.
 
 ![Unveil EQ in a desktop browser](screenshot.png)
 

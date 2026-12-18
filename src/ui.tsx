@@ -96,9 +96,9 @@ export function Guide() {
     </div>
     {error && <p role="alert">{error}</p>}
     <h3>What to mark</h3>
-    <p>Listen for a spot that stands out from <em>both</em> sides. A gradual rise near 2–3 kHz is normal. Skip any spot you’re unsure about.</p>
+    <p>You’re listening for a sudden change that stands out from <em>both</em> sides. A gradual rise near 2–3 kHz is normal. There’s no need to make every pitch equally loud.</p>
     <p>Tap <strong>Mark spot</strong><span className="sw-shortcut"> or <kbd>Space</kbd></span> to replay a short spot. Hold the button<span className="sw-shortcut"> or <kbd>Space</kbd></span> to mark a range. Drag on the chart to hear the pitch at any point.</p>
-    <p>Compare <strong>Before</strong> and <strong>Preview</strong>. Choose <strong>Just right</strong> when the spot blends in.</p>
+    <p>Compare <strong>Before</strong> and <strong>Preview</strong>. Try a small change first. If you’re unsure, skip the spot, especially if a dip moves when you reposition your headphones.</p>
     <small className="sw-shortcut">Use the left and right arrows to move a mark. Esc pauses the sweep.</small>
   </>
 }

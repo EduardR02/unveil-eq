@@ -89,16 +89,13 @@ function markButtonRef(button: HTMLButtonElement | null) {
 }
 
 export function Sweep({ session, update, base, go, open, active }: Props) {
-  const { settings, marks, choices, pass, sweepUndo, upperHz } = session
+  const { settings, marks, pass, sweepUndo, upperHz } = session
   const [historyOpen, setHistoryOpen] = useState(true)
   const canUndo = !!sweepUndo?.length
   const [intro, setIntro] = useState(() => {
     if (introDismissed || marks.length || canUndo || pass > 1) return false
     try { return !localStorage.getItem(introKey) } catch { return true }
   })
-  const [warnContinue, setWarnContinue] = useState(false)
-  const skipConfirmed = useRef(false)
-  const adjusted = marks.filter(m => !m.excluded).length
   const { low, high } = settings
   const linear = settings.linearSeconds !== undefined
   const [mainReverse, setReverse] = useState(false)
@@ -322,7 +319,7 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
   })
   useLayoutEffect(() => { resetRange() }, [low, high])
   useLayoutEffect(() => {
-    if (!active) { interrupt(); setWarnContinue(false) }
+    if (!active) interrupt()
     return () => { generation.current++ }
   }, [active])
   useLayoutEffect(() => () => { manual.current = null }, [])
@@ -424,11 +421,11 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
       if (protectedSpot) return protection
       if (before) return 'Choose Preview to hear the adjustment again.'
       return editing ? 'Compare Before and Preview, then save your changes.' :
-        'Compare Before and Preview. Choose Just right when the spot blends in.'
+        'Compare Before and Preview. A smaller change may be enough, even if you still hear a difference.'
     }
-    if (complete) return marks.length ? 'Check your adjustments with a sweep in reverse, or move on to music.' :
-      'Sweep again in reverse, or continue to Balance if the tone sounded even.'
-    if (pass > 1 && marks.length) return 'Listen for any jumps or dips that still stand out.'
+    if (complete) return marks.length ? 'You can double-check your changes in reverse or move on to music.' :
+      'If nothing stood out, you can go straight to Balance.'
+    if (pass > 1 && marks.length) return 'Some variation is natural. Only revisit spots that still bother you.'
     return low < 3000 && high >= 2000
       ? 'Mark brief jumps or dips in volume. A gradual rise around 2–3 kHz is normal.'
       : 'Mark spots that sound louder or quieter than the tones on either side.'
@@ -436,15 +433,7 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
   const playback = <button ref={playbackButton} className={'sw-play' + (review || playing || complete ? '' : ' primary')} disabled={!!holding} onClick={playing || pending ? pause : !review && complete ? verify : play}>
     <Icon name={playing || pending ? 'pause' : 'play'} />{pending ? 'Starting…' : playing ? 'Pause' : review ? 'Play loop' : complete ? 'Sweep again' : cursor === start ? 'Start sweep' : 'Resume'}
   </button>
-  function continueToBalance() {
-    if (!skipConfirmed.current && !choices.length && adjusted <= 4) {
-      pause()
-      setWarnContinue(true)
-      return
-    }
-    go('Balance')
-  }
-  const nextStage = <button className={complete ? 'primary' : 'ghost sw-next'} aria-label="Continue to Balance" disabled={!!holding || pending} onClick={continueToBalance}>
+  const nextStage = <button className={complete ? 'primary' : 'ghost sw-next'} aria-label="Continue to Balance" disabled={!!holding || pending} onClick={() => go('Balance')}>
     <span><span>Continue to </span>Balance</span> <Icon name="next" />
   </button>
   const reverseButton = <button className="ghost sw-reverse" title={review ? 'Reverse loop direction' : 'Reverse sweep direction'}
@@ -461,22 +450,13 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
   </div>
   return <section className="sw-stage" data-spot={protectedSpot ? 'protected' : sign < 0 ? 'peak' : sign > 0 ? 'dip' : undefined}>
     {active && intro && <Modal title="New to tone sweeps?" close={dismissIntro}>
-      <p>A few loud notes can make a whole song sound harsh, while quiet dips can leave instruments sounding dull or hollow. Finding those spots now lets you even them out without throwing off the rest of the sound.</p>
-      <p>When you hear a jump or dip in volume, hold <strong>Mark spot</strong><span className="sw-shortcut"> or <kbd>Space</kbd></span> until it passes. Release to hear the section again. A quick tap marks a short spot.</p>
-      <p>Set a comfortable volume where differences are easy to hear without being loud—high notes naturally fade out, so don’t turn it up for them.</p>
+      <p>If a few notes sound harsh, you might turn down all the treble. A sweep helps you find those notes before you adjust the overall balance with music.</p>
+      <p><strong>The tone doesn’t need to sound equally loud all the way through.</strong> Some variation comes from your ears. If nothing stands out, you can continue without marking anything.</p>
+      <p>For a sudden jump or dip, hold <strong>Mark spot</strong><span className="sw-shortcut"> or <kbd>Space</kbd></span> until it passes. Release to hear it again.</p>
+      <p>Set a low, comfortable volume and leave it there as the highest notes fade.</p>
       <div className="row wrap">
         <button className="primary" aria-haspopup="dialog" onClick={() => { dismissIntro(); open('guide') }}>Hear examples</button>
         <button className="ghost" onClick={dismissIntro}>Go to sweep <Icon name="next" /></button>
-      </div>
-    </Modal>}
-    {active && warnContinue && <Modal title={adjusted ? 'Done with Sweep already?' : 'Skip the tone sweep?'} close={() => setWarnContinue(false)}>
-      <p>We know this part is tedious, but don’t rush past it. It’s normal to mark several spots.</p>
-      <p>Balance only shapes broad bass, mids and treble—narrow peaks and dips you leave behind can’t be fixed cleanly in the music step.</p>
-      <div className="row wrap">
-        <button className="primary" onClick={() => setWarnContinue(false)}>Keep sweeping</button>
-        <button className="ghost" onClick={() => { skipConfirmed.current = true; setWarnContinue(false); go('Balance') }}>
-          I’m sure, continue <Icon name="next" />
-        </button>
       </div>
     </Modal>}
     <div className="stage-head" ref={heading}>

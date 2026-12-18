@@ -55,7 +55,7 @@ export function Welcome({ session, title, go, choose, startOver }: {
         <p className="start-intro">Even a preset for your exact model can miss peaks and dips in the treble. What you hear depends on the shape of your ears and how your headphones fit.</p>
         <dl className="start-steps">
           <dt data-step="Sweep">Sweep</dt>
-          <dd>Mark sudden jumps or dips in volume as a tone rises. Unveil EQ works out the corrections for you.</dd>
+          <dd>Mark any sudden jumps or dips that bother you. Unveil EQ works out the adjustments.</dd>
           <dt data-step="Balance">Balance</dt>
           <dd>Play a song you know and slide between two EQ settings until the balance sounds right.</dd>
           <dt data-step="Fine tune">Fine tune</dt>

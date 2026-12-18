@@ -4,7 +4,11 @@ import { fresh, key, load, type Session } from '../src/session'
 import { changeModel, changeStartingEQ, deleteActive, duplicate, editSession, hasWork, importSession, initialLibrary, newSession, nextSessionTitle, recover, sessionJSON, switchSession } from '../src/sessions'
 import { stale, writer } from '../src/sessionStore'
 import { modelPreset, replaceStartingEQ } from '../src/startingEQ'
-import { undo } from '../src/sweep-history'
+import { remember, undo } from '../src/sweep-history'
+import { reviewedLayers } from '../src/sweepReview'
+import { add } from '../src/grid'
+import { limitEQ, previewEQ } from '../src/upperEQ'
+import { tuningPayload } from '../src/tuningResearch'
 
 function tuned(): Session {
   return {
@@ -64,6 +68,52 @@ test('session files and independent duplicates keep manual filters, but Retry Ba
   const retry = duplicate(restored, true)
   expect(retry.active.session).toEqual({ ...source, choices: [], balanceEnd: undefined, manual: undefined, resume: 'Balance' })
   expect(retry.others[0].session).toEqual(source)
+})
+
+test('reviewed correction and balance survive downloads and duplicates; Retry restores the original Sweep', () => {
+  const source: Session = { ...tuned(), upperHz: 9000, reviews: [
+    { indices: [0], strength: 0.5, after: 1, guided: true },
+    { indices: [0], strength: 0, after: 2, guided: false },
+    { indices: [0], strength: null, after: 2, guided: false },
+  ] }
+  const library = initialLibrary(source)
+  const restored = importSession(library, sessionJSON(library.active))
+  const session = restored.active.session
+  expect(session).toEqual(source)
+  const { correction, compensation } = reviewedLayers(session)
+  expect(correction).toEqual(new Float64Array(source.base))
+  expect(compensation.some(Boolean)).toBe(true)
+  const preferred = limitEQ(add(preference(session.choices), compensation), session.upperHz)
+  const last = session.choices.at(-1)!
+  const preview = previewEQ(limitEQ(correction, session.upperHz), preference(session.choices.slice(0, -1)),
+    last.direction, last.value!, session.upperHz, null, compensation)
+  expect(preview).toEqual(add(limitEQ(correction, session.upperHz), preferred))
+  expect(tuningPayload(session, correction, preferred, [], 'a1939999-eaa5-402a-a68f-dc528f36d2dc')).toBeNull()
+
+  const copy = duplicate(restored).active.session
+  expect(reviewedLayers(copy)).toEqual({ correction, compensation })
+  copy.reviews![1].strength = 1
+  expect(session.reviews![1].strength).toBe(0)
+  const retry = duplicate(restored, true)
+  expect(retry.active.session.reviews).toBeUndefined()
+  expect(reviewedLayers(retry.active.session)).toEqual(reviewedLayers(tuned()))
+  expect(retry.others[0].session).toEqual(source)
+})
+
+test('only changing the raw Sweep or starting EQ invalidates music reviews', () => {
+  const source: Session = { ...tuned(), reviews: [{ indices: [0], strength: 0, after: 1, guided: true }] }
+  const library = initialLibrary(source)
+  const unchanged = editSession(library, remember(source, 0, [{ ...source.marks[0] }]))
+  expect(editSession(unchanged, { upperHz: 12000, pass: 3 }).active.session.reviews).toEqual(source.reviews)
+  const revised = editSession(library, remember(source, 0, [{ ...source.marks[0], db: -2 }]))
+  expect(revised.active.session.reviews).toBeUndefined()
+  expect(revised.active.session.choices).toEqual(source.choices)
+  expect(editSession(library, undo(source)).active.session.reviews).toBeUndefined()
+  const preset = modelPreset(source.name)
+  for (const changed of [editSession(library, preset), recover(library, preset)]) {
+    expect(changed.active.session.reviews).toBeUndefined()
+    expect(changed.others[0].session).toEqual(source)
+  }
 })
 
 test('even bypassed manual-only work is backed up when changing starting sound and cleared on reset', () => {

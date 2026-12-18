@@ -2,17 +2,22 @@ import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type Ke
 import { EQPlot, position } from './EQPlot'
 import { ceilingHz, drawRange, floorHz, frequencyAt, minRatio, moveRange, type Grip } from './fine-range'
 import { at, index, N, OCT, type Curve } from './grid'
-import type { ChoiceRange } from './inference'
+import type { ChoiceRange, Mark } from './inference'
+import { LIVE_CLIP_SECONDS } from './liveRing'
 import { ManualFilters, ManualPoints, type Editor, type ManualProps } from './ManualFilters'
 import { Icon } from './ui'
 import type { Scope } from './peq'
-import { db, number } from './session'
+import { center, db, number } from './session'
 import './fineTune.css'
 
 type PlotProps = {
   layer: Scope
   curve: Curve; before?: Curve; range: ChoiceRange; onRangeChange: (range: ChoiceRange) => void
   solo: boolean; onSoloChange: (solo: boolean) => void; ready: boolean
+}
+type Review = {
+  marks: Mark[]; strengths: number[]; fixed: boolean; changed: boolean
+  onTry: (indices: number[]) => void; onSet: (indices: number[], strength: 0 | 1) => void; onReset: () => void
 }
 type Drag = { id: number; grip?: Grip; origin: number; left: number; width: number; range: ChoiceRange }
 const span = (N - 1) / OCT
@@ -30,9 +35,78 @@ const sounds = [
 
 const layerNames = { both: 'Full EQ', preference: 'Preference', correction: 'Correction', manual: 'Manual' }
 
+function useSweepMarks({ marks, strengths, fixed, changed, onTry, onSet, onReset }: Review,
+  visible: boolean, ready: boolean, upperHz?: number) {
+  const group = useId()
+  const [picked, setPicked] = useState<Set<number>>(() => new Set())
+  const spots = useMemo(() => {
+    const spots = []
+    if (visible) for (const [i, mark] of marks.entries()) {
+      if (mark.excluded || !mark.db) continue
+      const hz = center(mark)
+      if (upperHz !== undefined && hz >= upperHz) continue
+      const frequency = `${number(hz)} Hz`, kept = `${Math.round(strengths[i] * 100)}% kept`
+      const gain = `${mark.db > 0 ? '+' : ''}${mark.db} dB`
+      spots.push({ i, id: `${group}-${i}`, hz, frequency, gain, kept,
+        label: `Sweep mark ${i + 1}, ${frequency}, ${gain}, ${kept}` })
+    }
+    return spots.sort((a, b) => a.hz - b.hz)
+  }, [visible, marks, strengths, group, upperHz])
+  if (!visible || (!spots.length && !changed)) return
+
+  const selected: number[] = []
+  for (const { i } of spots) if (picked.has(i)) selected.push(i)
+  const off = selected.every(i => strengths[i] === 0)
+  function toggle(i: number) {
+    const next = new Set(picked)
+    if (!next.delete(i)) next.add(i)
+    setPicked(next)
+  }
+
+  // Each dot labels its checkbox below, so even coincident marks have distinct
+  // touch targets and just one tab stop per observation.
+  const points = (curve: Curve, top: number) => spots.map(({ i, id, hz, label }) =>
+    <label key={i} htmlFor={id} title={label} className="ft-dot" data-picked={picked.has(i) || undefined}
+      style={{ left: position(index(hz)), top: `${50 - at(curve, hz) * 50 / top}%` }}
+      onPointerDown={e => e.stopPropagation()} />)
+
+  const controls = <div className="ft-sweep" role="group" aria-label="Sweep corrections">
+    <div className="row wrap">
+      <div>
+        <h3>Sweep corrections</h3>
+        {!!spots.length && <small>Select marks on the graph or below. We adjust the surrounding range to keep the overall balance similar.</small>}
+      </div>
+      <div className="row wrap">
+        {changed && <button className="ghost" title="Restore all Sweep corrections to 100%" onClick={onReset}>Restore all</button>}
+        {!!selected.length && <>
+          <button className="ghost" onClick={() => onSet(selected, off ? 1 : 0)}>
+            {off ? 'Restore selected' : 'Disable selected'}
+          </button>
+          <button className="icon ghost" aria-label="Clear selection" title="Clear selection" onClick={() => setPicked(new Set())}>
+            <Icon name="close" size={16} />
+          </button>
+        </>}
+        {!!spots.length && <button disabled={!ready || !fixed} onClick={() => onTry(selected.length ? selected : spots.map(s => s.i))}>
+          <Icon name="headphones" size={16} />{selected.length ? `Compare selected (${selected.length})` : `Compare all (${spots.length})`}
+        </button>}
+      </div>
+    </div>
+    {!!spots.length && <>
+      {(!ready || !fixed) && <p>{ready ? <>Choose <strong>Loop last {LIVE_CLIP_SECONDS}s</strong> in the player first.</> : 'Choose music above to compare Sweep corrections.'}</p>}
+      <div className="ft-marks">
+        {spots.map(({ i, id, frequency, gain, kept, label }) => <label key={i} title={label}>
+          <input type="checkbox" id={id} aria-label={label} checked={picked.has(i)} onChange={() => toggle(i)} />
+          <span>{frequency}<small>{gain} · {kept}</small></span>
+        </label>)}
+      </div>
+    </>}
+  </div>
+  return { points, controls }
+}
+
 function FrequencyPlot({ curve, before, layer, range, onRangeChange, solo, onSoloChange, ready,
-  editor, manualReference, minTop }: PlotProps & {
-  manualReference: boolean; minTop: number; editor?: Editor
+  editor, manualReference, minTop, points }: PlotProps & {
+  manualReference: boolean; minTop: number; editor?: Editor; points?: (curve: Curve, top: number) => React.ReactNode
 }) {
   const { lowHz, highHz } = range
   const low = index(lowHz), high = index(highHz)
@@ -138,6 +212,7 @@ function FrequencyPlot({ curve, before, layer, range, onRangeChange, solo, onSol
         </div>
         {!solo && <div className="ft-guide" aria-hidden data-inspecting={cursor !== null || undefined}
           style={{ left: position(index(frequency)) }}><i style={{ top: `${50 - gain / top * 50}%` }} /></div>}
+        {points?.(curve, top)}
         {editor && <ManualPoints {...editor} curve={curve} top={top} />}
       </>}
     </EQPlot>
@@ -159,13 +234,14 @@ function FrequencyPlot({ curve, before, layer, range, onRangeChange, solo, onSol
   </>
 }
 
-export function FineTune({ onRangeChange, onTry, upperHz, setLayer, hasBase, hasCorrection, presets,
+export function FineTune({ onRangeChange, onTry, upperHz, setLayer, hasBase, hasCorrection, presets, review,
   filters, onFilters, manualOpen, setManualOpen, withoutManual, ...plot }: PlotProps & ManualProps & {
   onTry: () => void; upperHz?: number; setLayer?: (layer: Scope) => void; hasBase: boolean; hasCorrection: boolean
-  presets: React.ReactNode
+  presets: React.ReactNode; review: Review
 }) {
   const [selected, select] = useState(0)
   const { range, ready, solo, layer } = plot
+  const sweep = useSweepMarks(review, layer === 'correction', ready, upperHz)
   const editable = layer === 'both' || layer === 'manual'
   const manualReference = (manualOpen || !plot.before) && layer === 'both' && filters.some(f => f.enabled && f.gain !== 0)
   const editor = { filters, onFilters, selected, select }
@@ -236,11 +312,12 @@ export function FineTune({ onRangeChange, onTry, upperHz, setLayer, hasBase, has
       <small>{layer === 'both' ? 'You’ll hear the full EQ in every view.'
         : layer === 'preference' ? 'This shows your Balance and Fine tune changes. You still hear the full EQ.'
         : layer === 'manual' ? 'Manual filters only. A/B changes Preference, not these filters.'
-        : `${hasBase ? 'Starting EQ and Sweep' : 'Sweep'} only. Fine tune changes Preference, not this curve.`}</small>
+        : `${hasBase ? 'Starting EQ and Sweep' : 'Sweep'} only. Use Adjust above to change your preference instead.`}</small>
     </div>}
-    <FrequencyPlot {...plot} onRangeChange={change}
+    <FrequencyPlot {...plot} onRangeChange={change} points={sweep?.points}
       before={manualReference ? withoutManual : plot.before} manualReference={manualReference}
       minTop={filters.length && editable ? 10 : 0} editor={manualOpen && editable ? editor : undefined} />
+    {sweep?.controls}
     {presets}
     <ManualFilters {...editor} manualOpen={manualOpen} upperHz={upperHz} setManualOpen={open => {
       if (open && !editable) setLayer?.('both')

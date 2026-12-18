@@ -11,6 +11,9 @@ export const player = new Player()
 export const stages = ['Start', 'Sweep', 'Balance', 'Fine tune', 'Compare', 'Export'] as const
 export type Stage = typeof stages[number]
 export type Settings = { low: number; high: number; pace: number; delay: number; linearSeconds?: number }
+// A review follows `after` listening choices. Strength is an absolute fraction
+// of the original correction; a tie leaves the previous strength in place.
+export type SweepReview = { indices: number[]; strength: number | null; after: number; guided: boolean }
 // A model name alone never implies a correction. The saved curve is the
 // source of truth, including for older AutoEq and custom starting EQs.
 type StartingEQ = { name: string; base: number[]; startingTarget?: 'AutoEq' | 'Diamond' }
@@ -18,6 +21,7 @@ export type Session = StartingEQ & {
   version: 2
   marks: Mark[]; choices: (Choice & { music?: TrackKey[] })[]; pass: number; seed: number; settings: Settings
   balanceEnd?: number // History length at finish; each choice records its own stage.
+  reviews?: SweepReview[]
   originalEQ?: StartingEQ
   fit: { rate: number; tolerance: number }
   upperHz?: number
@@ -58,6 +62,27 @@ function validSession({ name, base, marks, choices, pass, seed, settings }: Sess
       && m.hi > m.lo && bounded(m.db, 36))
     && Array.isArray(choices) && choices.length <= 256 && choices.every(c => c && (c.value === null || bounded(c.value, 1))
       && Array.isArray(c.direction) && c.direction.length === N && c.direction.every(x => bounded(x, 7.000001)))
+}
+function decodeReviews(reviews: SweepReview[], marks: Mark[], choices: number) {
+  if (!Array.isArray(reviews)) throw new Error('Invalid sweep reviews')
+  const clean: SweepReview[] = []
+  let previous = 0, hadGuided = false
+  for (const review of reviews) {
+    if (!review) throw new Error('Invalid sweep review')
+    const { indices, strength, after, guided } = review
+    if (!Number.isInteger(after) || after < previous || after > choices
+      || typeof guided !== 'boolean' || guided && hadGuided
+      || strength !== null && (!Number.isFinite(strength) || strength < 0 || strength > 1)
+      || !Array.isArray(indices) || !indices.length || indices.length > marks.length
+      || indices.length > 1 && new Set(indices).size !== indices.length) throw new Error('Invalid sweep review')
+    for (const index of indices) {
+      if (!Number.isInteger(index) || !marks[index] || marks[index].excluded) throw new Error('Invalid sweep review mark')
+    }
+    clean.push({ indices: [...indices], strength, after, guided })
+    previous = after
+    hadGuided ||= guided
+  }
+  return clean
 }
 // Decode a private copy (JSON or an IndexedDB read). An invalid record must
 // never look like an empty session that can safely be saved over the original.
@@ -122,6 +147,7 @@ export function decodeSession(value: unknown): Session {
     ...(upperHz !== undefined ? { upperHz } : {}),
   }
   if (session.manual !== undefined) clean.manual = decodeManual(session.manual)
+  if (session.reviews !== undefined) clean.reviews = decodeReviews(session.reviews, marks, choices.length)
   normalizeTarget(clean)
   const original = session.originalEQ
   if (original !== undefined && typeof original?.name === 'string' && original.name.length <= 200 && validBase(original.base)) {
@@ -129,7 +155,9 @@ export function decodeSession(value: unknown): Session {
     normalizeTarget(cleanOriginal)
     clean.originalEQ = cleanOriginal
   }
+  const lastReview = clean.reviews?.at(-1)
   clean.resume = stages.some(step => step !== 'Start' && step === resume) ? resume
+    : lastReview?.after === choices.length ? lastReview.guided ? 'Balance' : 'Fine tune'
     : clean.manual?.length || choices.at(-1)?.fineTune ? 'Fine tune' : choices.length || balanceEnd !== undefined ? 'Balance'
       : marks.length || sweepUndo.length || clean.pass > 1 ? 'Sweep' : undefined
   return clean

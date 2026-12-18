@@ -436,7 +436,12 @@ function contrast(axis: Curve) {
   return Math.sqrt(squares / count - (sum / count) ** 2)
 }
 
-type Proposal = { direction: number[]; done: boolean; reason?: 'ties' | 'stable' | 'limit' }
+type Proposal = {
+  direction: number[]; done: boolean; reason?: 'ties' | 'stable' | 'limit'
+  // Predicted RMS change relative to stopping resolution. Only an exploratory
+  // refinement can give up its slot, never a survey, extension or drift check.
+  refinement?: number
+}
 
 export function propose(history: Choice[], seed: number): Proposal {
   const rounds = guidedCount(history)
@@ -458,6 +463,7 @@ export function propose(history: Choice[], seed: number): Proposal {
 
   let axis = basis.length < 4 ? survey(basis, heard, state) : missingBroad(basis)
   const broad = !!axis
+  let refinement: number | undefined
   if (!axis) {
     if (ties >= 2) return { direction: [], done: true, reason: 'ties' }
     axis = revisit(history, model)
@@ -472,10 +478,11 @@ export function propose(history: Choice[], seed: number): Proposal {
       const power = dot(axis, mean) ** 2 + dot(axis, cov)
       const resolution = tieNoise + sliderNoise / 2 * Math.min(quiet, 3)
       if (power < resolution ** 2) return { direction: [], done: true, reason: 'stable' }
+      refinement = Math.sqrt(power) / resolution
     }
   }
   const body = contrast(axis)
   const gain = Math.min(5 / peak(axis), (broad ? 2 : 1.65) / body)
   if (!broad && body * gain < 0.75) return { direction: [], done: true, reason: 'stable' }
-  return { direction: present(axis, gain, state), done: false }
+  return { direction: present(axis, gain, state), done: false, refinement }
 }

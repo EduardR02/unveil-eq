@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type RefObject } from 'react'
 import type { Recording } from './audio'
 import { clipSelector, passageSeconds, type WaveLevels } from './excerpts'
+import { reviewSelector, type ReviewSelector } from './passage'
 import type { Prepared, Samples } from './track.worker'
 import { adjust, ClipDrag, type Loop } from './clip'
 import { clamp, type Curve } from './grid'
@@ -18,7 +19,8 @@ import './deck.css'
 type LiveSource = { stream: MediaStream; label: string }
 type FrozenClip = { track: Track; label: string }
 type Track = {
-  buffer: Recording & { duration: number }; wave: WaveLevels; best: (direction: ArrayLike<number>) => number
+  buffer: Recording & { duration: number }; wave: WaveLevels
+  best: (direction: ArrayLike<number>) => number; review: ReviewSelector
 }
 const idleLive: LiveState = { active: false, level: 0, silentMs: 0 }
 function releaseStream(stream?: MediaStream | null) {
@@ -45,7 +47,7 @@ async function preparePcm(sampleRate: number, channels: Float32Array<ArrayBuffer
       worker.postMessage({ sampleRate, channels } satisfies Samples, channels.map(c => c.buffer))
     })
     const buffer = { sampleRate, numberOfChannels, length, duration, power, passages, getChannelData: (i: number) => out[i] }
-    return { buffer, wave: analysis.wave, best: clipSelector(analysis) }
+    return { buffer, wave: analysis.wave, best: clipSelector(analysis), review: reviewSelector(passages) }
   } finally { worker.terminate() }
 }
 
@@ -177,7 +179,7 @@ const Waveform = memo(function Waveform({ track, loop, head, elapsed, select, se
 })
 
 export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve, focus: ArrayLike<number>, comparison: Comparison, right?: Curve,
-  selection: ChoiceRange | null = null, alternate?: MusicProfile, firstBalance = false) {
+  selection: ChoiceRange | null = null, alternate?: MusicProfile, firstBalance = false, reviewing = false) {
   const [songs, setSongs] = useState<File[]>([])
   const [index, setIndex] = useState(0)
   const [musicView, setMusicView] = useState<'initial' | 'player' | 'guide'>('initial')
@@ -219,17 +221,28 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
   const [solo, setSolo] = useState(false)
   const playId = useRef(0), intent = useRef<'play' | 'preview' | null>(null)
   const seek = useCallback((at: number) => setCursor({ at }), [])
-  const suggested = useMemo(() => {
-    if (!track) return null
-    const start = track.best(focus)
-    return { start, end: Math.min(start + passageSeconds, track.buffer.duration) }
-  }, [track, focus])
-  const loop = manual ?? suggested
   const activeTrack = frozen?.track ?? (source && track)
-  const activeLoop = useMemo(() => {
-    if (frozen) return manual ?? { start: 0, end: frozen.track.buffer.duration }
-    return loop
-  }, [frozen, manual, loop])
+  const loop = useMemo(() => {
+    if (!activeTrack) return null
+    if (manual) return manual
+    if (reviewing) {
+      const phrase = activeTrack.review(focus)
+      if (phrase) return phrase
+    }
+    const { duration } = activeTrack.buffer
+    if (frozen) return { start: 0, end: duration }
+    // With no useful overlap, prefer lively music to a trace of in-band noise.
+    const start = activeTrack.best(reviewing ? [] : focus)
+    return { start, end: Math.min(start + passageSeconds, duration) }
+  }, [activeTrack, manual, reviewing, focus, frozen])
+  const reviewTrack = active ? activeTrack ?? null : null
+  const reviewSource: object | null = reviewTrack
+  const reviewCoverage = useCallback((direction: ArrayLike<number>) =>
+    reviewTrack?.review(direction, manual)?.coverage ?? 0, [reviewTrack, manual])
+  const startTime = loop?.start, endTime = loop?.end
+  const activeLoop = useMemo(() => startTime === undefined || endTime === undefined ? null
+    : { start: startTime, end: endTime }, [activeTrack, startTime, endTime])
+  const reviewLoop: object | null = reviewSource && activeLoop
   const last = useRef<{ loop: Loop; cursor: typeof cursor; comparison: Comparison; track: Track } | null>(null)
   const lastLive = useRef<{ stream: MediaStream; comparison: Comparison } | null>(null)
   const requested = active && run !== null
@@ -412,7 +425,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
       const id = ++playId.current
       intent.current = 'play'
       setFrozen({ track: prepared, label: currentLive.label })
-      setManual({ start: 0, end: prepared.buffer.duration })
+      setManual(null)
       setCursor({ at: 0 })
       setRun(id)
     } catch {
@@ -520,6 +533,14 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
         if (liveRef.current || frozenRef.current) setLiveError(msg); else setError(msg)
       }
     }
+  }
+  function replay() {
+    if (!reviewSource) return
+    // Zero resolves to the new loop's first frame even if this click also
+    // changes the question. A fresh cursor requests a crossfaded seek.
+    seek(0)
+    if (intent.current === 'preview') intent.current = 'play'
+    else void start()
   }
   // Stop a borrowed preview while it is still filtered. Otherwise the full
   // mix leaks into the fade to silence. Ongoing playback returns to full mix.
@@ -769,5 +790,5 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
     </div>
   </SongArea>
   return { panel, choosing, openGuide: () => setMusicView('guide'), back, live: liveMode, playing, audible, heardTrack, hasSource,
-    stop, start, toggle, skip, ready, solo: monitoring, setSolo }
+    stop, start, toggle, skip, ready, solo: monitoring, setSolo, reviewSource, reviewLoop, reviewCoverage, replay }
 }

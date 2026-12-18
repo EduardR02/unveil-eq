@@ -37,8 +37,9 @@ export function Welcome({ session, title, go, choose, startOver }: {
   session: Session; title: string; go: (stage: Stage) => void; choose: () => void; startOver: () => void
 }) {
   const { name, base, resume, marks, choices } = session
-  const rounds = guidedCount(choices)
-  const adjustments = choices.length - rounds
+  const guided = guidedCount(choices)
+  const rounds = guided + (session.reviews?.some(review => review.guided) ? 1 : 0)
+  const adjustments = choices.length - guided
   const selected = !!name || !!base.length
   const filters = session.manual?.length ?? 0
   const hasProgress = !!resume && (marks.length > 0 || choices.length > 0 || filters > 0)

@@ -1,3 +1,4 @@
+import type { Loop } from './clip'
 import { FFT } from './fft'
 import { clamp, index, N, OCT } from './grid'
 import { kWeight, type LoopPower } from './playback-dsp'
@@ -7,6 +8,7 @@ export type PassageIndex = {
   step: number
   columns: number
   sums: Float64Array<ArrayBuffer>
+  levels: Float64Array<ArrayBuffer>
   energy: Float64Array<ArrayBuffer>
 }
 
@@ -26,6 +28,7 @@ export function buildPassages(rate: number, left: Float32Array, right?: Float32A
   const columns = right ? 2 * N : N
   // Use doubles here too: a quiet verse may follow minutes of loud music.
   const sums = new Float64Array((frames + 1) * columns)
+  const levels = new Float64Array(frames)
   const energy = new Float64Array(frames === full ? frames * (parts + 1) : 0)
   const fft = new FFT(size), { real, imag } = fft
   const window = new Float64Array(size).fill(1)
@@ -85,8 +88,72 @@ export function buildPassages(rate: number, left: Float32Array, right?: Float32A
         sums[k + N] += r * lo[i]; sums[k + N + 1] += r * hi[i]
       }
     }
+    for (let i = 0; i < columns; i++) levels[f] += sums[row + i] - sums[row - columns + i]
   }
-  return { duration: left.length / rate, step: stride / rate, columns, sums, energy }
+  return { duration: left.length / rate, step: stride / rate, columns, sums, levels, energy }
+}
+
+const reviewSeconds = 6
+export type ReviewSelector = (focus: ArrayLike<number>, pin?: Loop | null) => (Loop & { coverage: number }) | null
+
+// Score the same fixed phrase we'll play. Unlike loudness matching, a review
+// can't borrow sound from outside a pin, even when the selection is silent.
+export function reviewSelector({ duration, step, columns, sums, levels, energy }: PassageIndex): ReviewSelector {
+  const pad = energy.length ? taper / (2 * (1 - taper)) : 0
+  const frames = levels.length
+  const span = duration <= reviewSeconds ? frames : Math.max(1, Math.floor(reviewSeconds / step - 2 * pad))
+  const floor = 0.1 * levels.reduce((sum, level) => sum + level, 0) / frames
+  const scores = new Float64Array(span)
+  const bins = new Uint16Array(N), weights = new Float64Array(N)
+  return (focus, pin) => {
+    const start = pin?.start ?? 0, end = pin?.end ?? duration
+    // Only whole transforms have a spectrum attributable to the selection.
+    const first = start ? Math.ceil(start / step + pad) : 0
+    const last = end < duration ? Math.floor(end / step - pad) : frames
+    if (end - start < 1 || last <= first) return null
+
+    // Ignore common gain and the low, broad skirts of a local change. The
+    // caller ranks its size separately; here only relative shape matters.
+    const n = Math.min(focus.length, N)
+    let mean = 0, peak = 0
+    for (let i = 0; i < n; i++) mean += focus[i] / n
+    for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(focus[i] - mean))
+    if (peak < 1e-6) return null
+    let count = 0
+    for (let i = 0; i < n; i++) {
+      const weight = ((focus[i] - mean) / peak) ** 2
+      if (weight < 0.1) continue
+      bins[count] = i
+      weights[count++] = weight
+    }
+
+    // Log compression rewards sustained energy over isolated attacks. Gate
+    // near-silence absolutely and quieter sections relative to the song.
+    let sum = 0, high = 0, winner = 0
+    for (let f = first; f < last; f++) {
+      const row = f * columns
+      let affected = 0
+      if (levels[f] > 1e-8) {
+        for (let k = 0; k < count; k++) {
+          const i = row + bins[k]
+          let power = sums[i + columns] - sums[i]
+          if (columns > N) power += sums[i + N + columns] - sums[i + N]
+          affected += weights[k] * power
+        }
+      }
+      const score = affected ? Math.log1p(1000 * affected / (levels[f] + floor)) : 0
+      sum += score
+      if (pin) continue
+      if (f >= span) sum -= scores[f % span]
+      scores[f % span] = score
+      if (f >= span - 1 && sum > high) { high = sum; winner = f - span + 1 }
+    }
+    const coverage = (pin ? sum / (last - first) : high / span) / Math.log1p(1000)
+    if (coverage < 0.08) return null
+    if (pin) return { start, end, coverage }
+    const from = clamp((winner - pad) * step, 0, Math.max(0, duration - reviewSeconds))
+    return { start: from, end: Math.min(duration, from + reviewSeconds), coverage }
+  }
 }
 
 // Coordinates in rows. A single prefix difference covers the interior;

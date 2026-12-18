@@ -475,6 +475,7 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
         holding={holding} ended={ended} seek={seek} {...{ scrub, endScrub, scrubbing }} place={({ lo, hi }) => {
           if (review) change({ ...review, mark: { ...review.mark, lo, hi } })
         }} />
+      {!!session.reviews?.length && <p className="sw-warning">Sweep plays your original marks. Adding, editing or deleting a mark clears all music reviews.</p>}
       {review && selected ? <div className="sw-editor" role="group" aria-label="Review marked spot" inert={scrubbing}>
         <div className="sw-editor-top">
           {playback}

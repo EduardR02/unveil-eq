@@ -60,10 +60,16 @@ export function changeStartingEQ(library: Library, preset: StartingPreset, sweep
   return add(library, { ...fresh(), ...preset, settings, fit, upperHz, resume: sweeping ? 'Sweep' : undefined }, title)
 }
 
+export function sameBase(a: number[], b: number[]) {
+  return a === b || a.length === b.length && a.every((v, i) => v === b[i])
+}
+
 export function editSession(library: Library, changes: Partial<Session>): Library {
   const { active } = library
   const before = active.session
   const session = { ...before, ...changes }
+  // Reviews address the original marks by position, not frequency.
+  if (session.reviews && (session.marks !== before.marks || !sameBase(session.base, before.base))) session.reviews = undefined
   if (changes.base && hasWork(before)) {
     // Save the previous version under its own name. Keep the active session
     // and deck in place. Immutable edits can share the untouched history.
@@ -75,13 +81,13 @@ export function editSession(library: Library, changes: Partial<Session>): Librar
 
 export function duplicate(library: Library, retry = false) {
   const { session, title, legacyModel } = library.active
-  const copy = retry ? { ...session, choices: [], manual: undefined, balanceEnd: undefined, resume: 'Balance' as const } : session
+  const copy = retry ? { ...session, choices: [], reviews: undefined, manual: undefined, balanceEnd: undefined, resume: 'Balance' as const } : session
   return add(library, structuredClone(copy), `${title} · ${retry ? 'Balance' : 'Copy'}`, legacyModel)
 }
 
 export function recover(library: Library, { name, base, startingTarget }: StartingPreset) {
   const { session, title } = library.active
-  const restored = { ...session, name, base, startingTarget, originalEQ: undefined }
+  const restored = { ...session, name, base, startingTarget, originalEQ: undefined, reviews: undefined }
   return add(library, restored, `${title} · ${startingLabel(restored)}`)
 }
 

@@ -25,8 +25,11 @@ export function limitEQ(curve: Curve, upperHz?: number): Curve {
 
 // Only the learned curve moves with the slider. Apply manual filters last,
 // outside the upper limit and the preference model's gain constraints.
-export function previewEQ(correction: Curve, rawPreference: Curve, direction: number[], value: number, upperHz?: number, manual?: Curve | null): Curve {
+export function previewEQ(correction: Curve, rawPreference: Curve, direction: number[], value: number, upperHz?: number,
+  manual?: Curve | null, compensation?: Curve): Curve {
   const next = audition(rawPreference, direction, value)
+  // Rebalancing a sweep must not change the slider's nonlinear gain limits.
+  if (compensation) for (let i = 0; i < next.length; i++) next[i] += compensation[i]
   if (upperHz !== undefined) fade(next, upperHz, false)
   for (let i = 0; i < next.length; i++) next[i] += correction[i]
   if (manual) for (let i = 0; i < next.length; i++) next[i] += manual[i]

@@ -218,7 +218,9 @@ export function Export({ session, title, correction, preference, manual, compile
           <option value="correction" disabled={!hasCorrection}>{scopes.correction}</option>
           <option value="preference" disabled={!hasPreference}>{scopes.preference}</option>
           {hasManual && <option value="manual">{scopes.manual}</option>}
-        </select><small>Correction includes your starting EQ and Sweep. Preference includes Balance and Fine tune edits.
+        </select><small>{session.reviews?.length
+          ? 'Correction includes your starting EQ and reviewed Sweep. Preference includes Balance, Fine tune and any rebalancing from reviews.'
+          : 'Correction includes your starting EQ and Sweep. Preference includes Balance and Fine tune edits.'}
           {hasManual && ' Manual filters stay separate.'}</small></label>
         <label>Sample rate<select value={rate} onChange={e => configure(+e.target.value, tolerance)}>
           {rates.map(r => <option value={r} key={r}>{r / 1000} kHz</option>)}

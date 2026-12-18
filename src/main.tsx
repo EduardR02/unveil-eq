@@ -10,15 +10,16 @@ import { ResearchSetting, useResearchEnabled } from './Research'
 import { cloud, useTraffic } from './traffic'
 import { useComparison } from './CompareEQ'
 import { Guide, Headphones, Icon, Modal, SettingsForm } from './ui'
-import { correction, idCurve, player, stages, type Session, type Stage, type Update } from './session'
+import { idCurve, player, stages, type Session, type Stage, type Update } from './session'
+import { reviewedLayers } from './sweepReview'
 import { Sessions } from './SessionManager'
-import { changeModel, changeStartingEQ, editSession, hasWork, newSession, type Library } from './sessions'
+import { changeModel, changeStartingEQ, editSession, hasWork, newSession, sameBase, type Library } from './sessions'
 import type { StartingPreset } from './startingEQ'
 import { openSessions, stale, writeFailed, type SessionStore } from './sessionStore'
 import { preference } from './inference'
 import { limitEQ } from './upperEQ'
 import { initialVolume } from './audio'
-import { clamp } from './grid'
+import { add, clamp } from './grid'
 import { compile, response, type FitRequest, type Layer, type Scope } from './peq'
 import type { ManualFilter } from './manual'
 
@@ -74,11 +75,14 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   const sweeping = stage === 'Sweep'
   // Sweep owns its live preview, including edits that have not been accepted.
   const baseline = useMemo(() => base === idCurve || sweeping ? null : limitEQ(base, upperHz), [base, sweeping, upperHz])
-  const rawCorrection = useMemo(() => sweeping ? idCurve : correction(base, session.marks), [sweeping, base, session.marks])
+  const { correction: rawCorrection, compensation } = useMemo(() => sweeping
+    ? { correction: idCurve, compensation: idCurve } : reviewedLayers(session, base),
+    [sweeping, base, session.marks, session.reviews, upperHz])
   const corrected = useMemo(() => rawCorrection === base && baseline ? baseline : limitEQ(rawCorrection, upperHz),
     [rawCorrection, base, baseline, upperHz])
   const rawPreference = useMemo(() => preference(session.choices), [session.choices])
-  const preferred = useMemo(() => limitEQ(rawPreference, upperHz), [rawPreference, upperHz])
+  const preferred = useMemo(() => limitEQ(compensation === idCurve ? rawPreference : add(rawPreference, compensation), upperHz),
+    [rawPreference, compensation, upperHz])
   // Drag previews share the normal listening path, never the fit workers,
   // saved session or exported preset until the pointer is released.
   const [draft, setDraft] = useState<ManualFilter[]>()
@@ -110,7 +114,7 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   function retry() { correctionFit.retry(); preferenceFit.retry() }
   const curves = { correction: corrected, preference: preferred, manual, compiled }
   const [scope, setScope] = useState<Scope>('both')
-  const comparison = useComparison(corrected, preferred, manual.gain, compiled, baseline, shown ? go : null, scope)
+  const comparison = useComparison(corrected, preferred, manual.gain, compiled, baseline, shown ? go : null, scope, !!session.reviews?.length)
   useEffect(() => {
     if (!compare && !exporting) setScope('both')
   }, [compare, exporting])
@@ -123,7 +127,7 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
       <Sweep active={active && sweeping} {...{ session, update, base, go, open }} />
     </div>
     <div hidden={!listening}>
-      <Music active={active && listening} {...{ session, update, compare, comparison, go, rawPreference, preferred }}
+      <Music active={active && listening} {...{ session, update, compare, comparison, go, rawPreference, compensation, preferred }}
         correction={corrected} filters={filters} onFilters={onFilters} manual={manual.gain} />
     </div>
     {exporting && <Export {...curves} {...fit} {...{ session, title, upperHz, scope, setScope, go, failed }} onImport={comparison.onImport}
@@ -254,8 +258,7 @@ function App({ store }: { store: SessionStore }) {
   }
   function switchStartingEQ(preset: StartingPreset) {
     const active = current.current.active.session
-    const sameBase = active.base.length === preset.base.length && active.base.every((v, i) => v === preset.base[i])
-    if (sameBase || !hasWork(active)) return false
+    if (sameBase(active.base, preset.base) || !hasWork(active)) return false
     const next = changeStartingEQ(current.current, preset, stage === 'Sweep')
     activate(next)
     void persist(next)

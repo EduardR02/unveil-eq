@@ -31,7 +31,7 @@ function sameShape(a: Curve, b: Curve, rightA?: Curve, rightB?: Curve) {
 
 // Keep comparison files and the selected pair in the studio, not in the saved tuning.
 export function useComparison(correction: Curve, preference: Curve, manual: Curve | null, compiled: Compiled | null, baseline: Curve | null,
-  go: ((stage: Stage) => void) | null, scope: Scope): Comparison {
+  go: ((stage: Stage) => void) | null, scope: Scope, reviewed: boolean): Comparison {
   const [imports, setImports] = useState<(Imported & { file: string; description: string })[]>([])
   const [selection, select] = useState<Selection>(initial)
   const withoutManual = useMemo(() => add(correction, preference), [correction, preference])
@@ -49,7 +49,8 @@ export function useComparison(correction: Curve, preference: Curve, manual: Curv
   const profiles: Profile[] = [
     { name: 'Original', description: 'No EQ', curve: idCurve },
     { name: 'Your tuning', description: 'All saved adjustments', curve: tuning },
-    { name: 'Correction', description: baseline ? 'Starting EQ and Sweep' : 'Sweep only', curve: before },
+    { name: 'Correction', description: baseline ? `Starting EQ and ${reviewed ? 'reviewed ' : ''}Sweep`
+      : reviewed ? 'Reviewed Sweep only' : 'Sweep only', curve: before },
     { name: `Export · ${scopes[scope]}`, description: 'Exported filters', curve: fitted },
     { name: 'Starting EQ', description: 'Preset before adjustments', curve: headphones },
     { name: 'Without manual filters', description: 'Correction and listening choices', curve: automatic },

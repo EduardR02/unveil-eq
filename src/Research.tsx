@@ -162,7 +162,7 @@ function FeedbackButton({ session, link }: { session: Session; link: boolean }) 
 export function useResearch(session: Session, correction: Curve, preference: Curve, full: boolean) {
   const checked = useResearchEnabled()
   const status = useSyncExternalStore(watchContribution, () => current(session)?.research)
-  if (!cloud) return null
+  if (!cloud || session.reviews?.length) return null
   const hasTuning = session.marks.length > 0 || session.choices.length > 0
   function onExport() {
     const latest = current(session)?.research

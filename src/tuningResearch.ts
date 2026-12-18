@@ -28,7 +28,8 @@ export type Feedback = { stock: Rating | null; previousEQ: Rating | null; commen
 export function tuningPayload(session: Session, correction: Curve, final: Curve, names: readonly string[], tuningRef: string): Tuning | null {
   const { base, name, startingTarget, settings, marks, choices, pass, upperHz, balanceEnd } = session
   const { low, high, pace, delay, linearSeconds } = settings
-  if (marks.length > maxMarks || choices.length > maxChoices) return null
+  // The v1 schema cannot reconstruct music reviews or their compensation.
+  if (session.reviews?.length || marks.length > maxMarks || choices.length > maxChoices) return null
 
   // Untagged saved profiles can be private files, even if a filename matches a model.
   // The actual correction incorporates the starting EQ, so withhold that too.

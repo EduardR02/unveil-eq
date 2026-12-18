@@ -36,6 +36,7 @@ export function Sessions({ library, apply, headphones, pending, warning, damaged
   const { session, legacyModel, title } = active
   const { name, marks, choices, originalEQ } = session
   const manualCount = session.manual?.length ?? 0
+  const reviews = session.reviews?.length ?? 0
   const [form, setForm] = useState<'new' | 'rename' | 'delete'>()
   const [returnTo, setReturnTo] = useState<typeof form>()
   const [draft, setDraft] = useState('')
@@ -130,6 +131,7 @@ export function Sessions({ library, apply, headphones, pending, warning, damaged
         </label> : <strong className="sessionTitle">{title}</strong>}
         <small>
           <strong>{marks.length}</strong> Sweep {marks.length === 1 ? 'mark' : 'marks'} · <strong>{choices.length}</strong> listening {choices.length === 1 ? 'choice' : 'choices'}
+          {reviews > 0 && <> · <strong>{reviews}</strong> Sweep {reviews === 1 ? 'review' : 'reviews'}</>}
           {manualCount > 0 && <> · <strong>{manualCount}</strong> manual {manualCount === 1 ? 'filter' : 'filters'}</>}
         </small>
         <div className="sessionButtons">
@@ -142,12 +144,15 @@ export function Sessions({ library, apply, headphones, pending, warning, damaged
           {name && `${name} · `}{startingLabel(session)}
         </SessionAction>
         <SessionAction icon="loop" label="Retry Balance" onClick={() => apply(duplicate(library, true))}>
-          Keep your Sweep and starting sound in a new session without listening choices{manualCount > 0 && ' or manual filters'}.
+          {reviews ? 'Start a new session with your original Sweep and starting sound, before music reviews or other edits.'
+            : <>Keep your Sweep and starting sound in a new session without listening choices{manualCount > 0 && ' or manual filters'}.</>}
         </SessionAction>
         {originalEQ?.base.length ? <SessionAction icon="rewind" label="Open copy with previous EQ" onClick={() => apply(recover(library, originalEQ))}>
           Restore the previous starting sound{originalEQ.name && ` for ${originalEQ.name}`} and keep your current {manualCount ? 'marks, listening choices and manual filters' : 'marks and listening choices'}.
+          {reviews > 0 && ' Sweep reviews stay in this session.'}
         </SessionAction> : known === name && <SessionAction icon="rewind" label="Reconstruct in a copy" onClick={() => read()}>
           No previous EQ was saved. Try the old AutoEq curve for {name} with your current marks and choices. It may not match what you heard before.
+          {reviews > 0 && ' Sweep reviews stay in this session.'}
         </SessionAction>}
       </div>
       <div className="sessionFiles">

@@ -86,6 +86,35 @@
 .ft-readout strong, .ft-readout b { font: 400 14px/1.5 var(--mono); color: var(--fg) }
 .ft-readout > b, .ft[data-solo] .ft-readout { color: var(--step) }
 
+.ft-dot {
+  position: absolute; transform: translate(-50%, -50%); cursor: pointer;
+  display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+}
+.ft-dot::before {
+  content: ''; width: 13px; height: 13px; border: 2px solid var(--step);
+  background: var(--bg); border-radius: 50%; box-shadow: 0 0 0 2px var(--bg);
+}
+.ft-dot[data-picked] { z-index: 1 }
+.ft[data-layer='correction'] [data-grip] { z-index: 2 }
+.ft-dot[data-picked]::before { background: var(--step) }
+.ft-dot:hover::before { border-color: var(--fg) }
+.ft-sweep { --step: var(--mint); display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px }
+.ft-sweep .row { gap: 4px 12px }
+.ft-sweep .ghost { padding-inline: 4px }
+.ft-sweep strong, .ft-sweep button:not(.ghost) svg { color: var(--step) }
+.ft-marks {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  max-height: 148px; overflow-y: auto; gap: 4px;
+}
+.ft-marks label {
+  display: flex; align-items: center; gap: 8px; cursor: pointer;
+  padding: 4px 8px; font-size: 14px; font-weight: 650; border-radius: 6px;
+}
+.ft-marks small { display: block; font-size: 12px; font-weight: 500 }
+.ft-marks input { flex: none }
+.ft-marks label:is(:hover, :focus-within) { background: var(--panel) }
+.ft-marks label:has(:checked) { color: var(--step); background: color-mix(in srgb, var(--step) 10%, transparent) }
+
 .ft-track .mf-point {
   position: absolute; transform: translate(-50%, -50%); touch-action: none;
   padding: 0; width: 44px; height: 44px; border: 0; border-radius: 50%;

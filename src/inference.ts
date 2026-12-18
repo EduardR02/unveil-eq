@@ -255,9 +255,8 @@ function removeHeard(axis: Curve, basis: Curve[], fraction = 1) {
   }
 }
 
-// Working observation scales, in log-frequency RMS dB. A tie is weaker
-// evidence than deliberately choosing a position (including the center).
-const sliderNoise = 0.18, tieNoise = 0.36
+// Working scales in log-frequency RMS dB, not listener-specific thresholds.
+const sliderNoise = 0.18, resolutionFloor = 0.36
 
 type Posterior = {
   basis: Curve[]
@@ -304,9 +303,16 @@ function posterior(history: Choice[]): Posterior {
     center(axis)
     const length = normalize(axis)
     if (length < 1e-8) continue
+    // A tie covers a direction for the survey, but doesn't identify an
+    // optimum. In particular a bass-free clip tells us little about bass.
+    if (value === null) {
+      levels.push(dot(axis, heard))
+      removeHeard(axis, basis)
+      if (normalize(axis) > 1e-6) basis.push(axis)
+      continue
+    }
     // For a locally quadratic preference, the optimum on this line tells us
-    // one projection of the unknown target. An end stop is only a lower bound;
-    // indifference is weaker evidence for staying put than choosing the center.
+    // one projection of the unknown target. An end stop is only a lower bound.
     // At a gain limit the audible change may depart from the proposed axis.
     // Learn the projection, but subtract the entire accepted change below.
     previous.set(heard)
@@ -314,11 +320,11 @@ function posterior(history: Choice[]): Posterior {
     const level = dot(axis, heard)
     levels.push(level)
     const movement = level - dot(axis, previous)
-    const edge = Math.abs(value ?? 0) >= 0.98
+    const edge = Math.abs(value) >= 0.98
     quiet = !edge && Math.abs(movement) < 0.35 ? quiet + 1 : 0
     const u = flat()
     covariance(axis, u)
-    const variance = dot(axis, u) + (value === null ? tieNoise : sliderNoise) ** 2
+    const variance = dot(axis, u) + sliderNoise ** 2
     const error = movement - dot(axis, mean)
     const gain = edge ? (error * movement > 0 ? error / variance : 0) : error / variance
     const certainty = Math.sqrt((edge ? 0.5 : 1) / variance)
@@ -387,8 +393,8 @@ function revisit(history: Choice[], { heard, levels }: Posterior) {
     const remaining = normalize(axis)
     if (remaining <= 1e-6) continue
     newer.push(axis)
-    const noise = history[i].value === null ? tieNoise : sliderNoise
-    const signal = drift * remaining / noise
+    if (history[i].value === null) continue
+    const signal = drift * remaining / sliderNoise
     if (signal > score) {
       best = axis
       score = signal
@@ -465,12 +471,11 @@ export function propose(history: Choice[], seed: number): Proposal {
       axis = refine(model, state)
       // Expected squared change along this candidate: projected residual
       // squared plus model variance, not a calibrated confidence interval.
-      // One tie's observation noise is our working resolution. Each recent
-      // small change raises the bar for spending another listening round.
+      // Small deliberate choices raise the bar for another listening round.
       const cov = flat()
       covariance(axis, cov)
       const power = dot(axis, mean) ** 2 + dot(axis, cov)
-      const resolution = tieNoise + sliderNoise / 2 * Math.min(quiet, 3)
+      const resolution = resolutionFloor + sliderNoise / 2 * Math.min(quiet, 3)
       if (power < resolution ** 2) return { direction: [], done: true, reason: 'stable' }
     }
   }

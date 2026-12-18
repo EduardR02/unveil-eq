@@ -7,31 +7,28 @@ export const diamondSource = 'https://peqdb.com/studio/'
 
 const { sources, calibration }: { sources: Record<string, string>; calibration: Record<string, number[]> } = fixtures
 
-async function fixture(name: string) {
-  const source = await measurementSource(name)
-  return source && sources[source]
+// Diamond is an acoustic response, not the smoothed, treble-limited starting EQ.
+export function diamondTarget(source: string | null) {
+  const rig = source && sources[source]
+  if (!rig) return null
+  const offset = rig === 'native' ? null : calibration[rig]
+  return (i: number) => diamondReference(hz(i)) + (offset === null ? 0 : offset[i])
 }
 
 export async function hasDiamond(name: string) {
-  return !!await fixture(name)
+  return !!diamondTarget(await measurementSource(name))
 }
 
 const fadeStart = index(4000), end = Math.floor(index(10000))
 const boostStep = 36 / OCT
 
 export async function diamond(name: string): Promise<Curve | null> {
-  const rig = await fixture(name)
-  if (!rig) return null
+  const target = diamondTarget(await measurementSource(name))
+  if (!target) return null
   const { curve: measured } = await loadMeasurement(name)
-  const offset = rig === 'native' ? null : calibration[rig]
 
-  // All three acoustic curves are relative to 1 kHz. Express Diamond in
-  // the measurement rig's frame before taking the difference in dB.
   const delta = new Float64Array(end)
-  for (let i = 0; i < end; i++) {
-    const target = diamondReference(hz(i)) + (offset === null ? 0 : offset[i])
-    delta[i] = clamp(target - measured[i], -12, 10)
-  }
+  for (let i = 0; i < end; i++) delta[i] = clamp(target(i) - measured[i], -12, 10)
 
   // Limit boosts from both sides: a narrow cancellation cannot justify
   // a big boost, but a broad bass deficit can. Leave cuts intact.

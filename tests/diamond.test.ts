@@ -1,8 +1,8 @@
 import { expect, spyOn, test } from 'bun:test'
-import { diamond, hasDiamond } from '../src/diamond'
+import { diamond, diamondTarget, hasDiamond } from '../src/diamond'
 import { diamondReference } from '../src/diamond-reference'
 import fixtures from '../src/fixtures.json'
-import { at, hz, N } from '../src/grid'
+import { at, hz, index, N } from '../src/grid'
 import { diamondPreset } from '../src/startingEQ'
 
 const nano = 'HIFIMAN Ananda Nano'
@@ -91,6 +91,15 @@ test('availability is local; unsupported rigs and missing measurements never fet
       expect(await diamond(name)).toBeNull()
     }
   })
+})
+
+test('graph target extends beyond the starting EQ cutoff in the correct rig coordinates', () => {
+  const native = diamondTarget('oratory1990/over-ear')!
+  const hms = diamondTarget('Rtings/HMS II.3 over-ear')!
+  const i = Math.round(index(12800))
+  expect(native(i)).toBeCloseTo(diamondReference(hz(i)), 6)
+  expect(hms(i)).toBeCloseTo(native(i) + fixtures.calibration['HMS II.3 over-ear'][i], 6)
+  expect(diamondTarget('Rtings/Bruel & Kjaer 5128 earbud')).toBeNull()
 })
 
 test('Ananda Nano measurement plus the new starting EQ follows original Diamond', async () => {

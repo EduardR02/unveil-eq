@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState }
 import { clamp, type Curve } from './grid'
 import { center, correction, number, player, suspect, type Session, type Settings, type Stage, type Update } from './session'
 import { duration, fraction } from './sweep-time'
-import { capture, context, fading, guarded, nudge, observe, refine, reviewMark, type Review } from './sweep-model'
+import { capture, context, describe, fading, guarded, nudge, observe, refine, resize, reviewMark, sizes, type Review } from './sweep-model'
 import { remember, undo, type Observations } from './sweep-history'
 import { SweepDisplay } from './SweepDisplay'
 import { limitEQ } from './upperEQ'
@@ -14,7 +14,6 @@ type Props = {
   open: (dialog: 'guide' | 'settings') => void; active: boolean
 }
 
-const sizes = [1, 2.5, 5] as const
 const strengths = ['Small', 'Medium', 'Large']
 const failure = 'Could not play audio. Check your output device and try again.'
 const reveal = { block: 'nearest', behavior: 'instant' } as const
@@ -289,9 +288,9 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
     setBefore(false)
     setReview(next.override && !suspect(next.mark) ? { ...next, override: false } : next)
   }
-  function describe(db: number) {
-    if (!review || db === review.mark.db) return
-    change({ ...review, step: 1, last: 0, override: review.override && Math.sign(db) === sign, mark: { ...review.mark, db } })
+  function adjust(size: number) {
+    if (!review || (!review.automatic && size === amount)) return
+    change({ ...review, ...describe(review, sign, size) })
   }
   function shift(left: boolean) {
     if (!review || (left ? atLow : atHigh)) return
@@ -420,6 +419,7 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
       if (!sign) return 'Compare the highlighted spot with both sides of the loop. Skip it if it sounds even.'
       if (protectedSpot) return protection
       if (before) return 'Choose Preview to hear the adjustment again.'
+      if (review.automatic && sign > 0 && amount < sizes[1]) return 'Narrow spots start with a smaller boost. Compare Before and Preview.'
       return editing ? 'Compare Before and Preview, then save your changes.' :
         'Compare Before and Preview. A smaller change may be enough, even if you still hear a difference.'
     }
@@ -442,7 +442,7 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
     <h3 id="sw-sound">{sign ? 'You heard' : 'How does the spot sound?'}</h3>
     <div className="seg">
       {[-1, 1].map(choice => <button key={choice} aria-pressed={sign === choice} onClick={() => {
-        if (choice !== sign) describe(choice * sizes[1])
+        if (choice !== sign) change({ ...review, ...describe(review, choice) })
       }}>
         <Icon name={choice < 0 ? 'peak' : 'dip'} />{choice < 0 ? 'Louder' : 'Quieter'}
       </button>)}
@@ -472,8 +472,8 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
     <div className="sw-instrument" ref={instrument}>
       <SweepDisplay key={loop ? 'review' : 'sweep'} settings={bounds} view={view} pass={selected?.pass ?? pass} reverse={reverse}
         playing={playing && !scrubbing} cursor={playhead} marks={others} selection={selected ?? undefined}
-        holding={holding} ended={ended} seek={seek} {...{ scrub, endScrub, scrubbing }} place={({ lo, hi }) => {
-          if (review) change({ ...review, mark: { ...review.mark, lo, hi } })
+        holding={holding} ended={ended} seek={seek} {...{ scrub, endScrub, scrubbing }} place={range => {
+          if (review) change({ ...review, mark: resize(review, range) })
         }} />
       {review && selected ? <div className="sw-editor" role="group" aria-label="Review marked spot" inert={scrubbing}>
         <div className="sw-editor-top">
@@ -526,14 +526,14 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
           <div role="group" aria-labelledby="sw-size">
             <h3 id="sw-size">Size of the difference</h3>
             <div className="seg">
-              {sizes.map((db, i) => <button key={db} aria-pressed={amount === db} onClick={() => describe(sign * db)}>{strengths[i]}</button>)}
+              {sizes.map((db, i) => <button key={db} aria-pressed={amount === db} onClick={() => adjust(db)}>{strengths[i]}</button>)}
             </div>
           </div>
           <div role="group" aria-labelledby="sw-step">
             <h3 id="sw-step">Amount · {amount} dB</h3>
             <div className="sw-refine">
-              <button disabled={amount <= 0.25} onClick={() => describe(sign * (amount - 0.25))}>−0.25 dB</button>
-              <button disabled={amount >= (sign < 0 ? 12 : 6)} onClick={() => describe(sign * (amount + 0.25))}>+0.25 dB</button>
+              <button disabled={amount <= 0.25} onClick={() => adjust(amount - 0.25)}>−0.25 dB</button>
+              <button disabled={amount >= (sign < 0 ? 12 : 6)} onClick={() => adjust(amount + 0.25)}>+0.25 dB</button>
             </div>
           </div>
           {!suspect(selected) && <>

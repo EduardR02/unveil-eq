@@ -1,11 +1,33 @@
 import { expect, test } from 'bun:test'
 import { flat, hz } from '../src/grid'
-import { buildPassages, passagePower } from '../src/passage'
+import { buildPassages, contrastStart, passagePower } from '../src/passage'
 import { measureSpectrum, musicTrimDb, type LoopPower } from '../src/playback-dsp'
 
 const rate = 8000
 const tau = 2 * Math.PI
 const bass = flat().map((_, i) => hz(i) < 500 ? 6 : 0)
+
+test('auto clip finds sustained A/B contrast in either order, not a louder single note', () => {
+  const song = Float32Array.from({ length: 32 * rate }, (_, i) => {
+    const t = i / rate
+    const low = (t < 16 ? 0.6 : 0.1) * Math.sin(tau * 125 * t)
+    return low + (t >= 18 ? 0.04 : 0) * Math.sin(tau * 2000 * t)
+  })
+  const track = buildPassages(rate, song, song.map(x => -x))
+  const dry = flat()
+  const start = contrastStart(track, bass, dry)!
+  expect(start).toBeGreaterThan(17)
+  expect(start).toBeLessThanOrEqual(20)
+  expect(contrastStart(track, dry, bass)).toBe(start)
+  expect(contrastStart(track, dry, flat().fill(6))).toBeNull()
+})
+
+test('auto clip falls back when a single hit or silence cannot show tonal contrast', () => {
+  const hit = Float32Array.from({ length: 18 * rate }, (_, i) => i >= rate && i < 1.1 * rate
+    ? 0.2 * (Math.sin(tau * 125 * i / rate) + Math.sin(tau * 2000 * i / rate)) : 0)
+  expect(contrastStart(buildPassages(rate, hit), bass, flat())).toBeNull()
+  expect(contrastStart(buildPassages(rate, hit.fill(0)), bass, flat())).toBeNull()
+})
 
 function trebleShare({ leftPower, rightPower, reference }: LoopPower) {
   let treble = 0, total = 0

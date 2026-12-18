@@ -3,17 +3,40 @@ import { center, held, region, suspect, width, type Settings } from './session'
 import { duration, shift } from './sweep-time'
 import type { Mark } from './inference'
 
+export const sizes = [1, 2.5, 5] as const
+
 export type Grip = 'lo' | 'center' | 'hi'
 export type Review = {
   mark: Mark
   index: number
+  automatic: boolean
   override: boolean
   step: number
   last: number
 }
 
 export function reviewMark(mark: Mark, index: number): Review {
-  return { mark, index, override: !mark.excluded && suspect(mark), step: 1, last: 0 }
+  return { mark, index, automatic: mark.db === 0, override: !mark.excluded && suspect(mark), step: 1, last: 0 }
+}
+
+function startingBoost(mark: Mark) {
+  // Start small for a brief dip, reaching Medium over a third of an octave.
+  const fraction = clamp((width(mark) - 1 / 16) / (1 / 3 - 1 / 16), 0, 1)
+  return Math.round(4 * (sizes[0] + fraction * (sizes[1] - sizes[0]))) / 4
+}
+
+export function describe(review: Review, sign: number, amount?: number): Review {
+  // Choosing a size pins it, even when it matches the current suggestion.
+  const automatic = review.automatic && amount === undefined
+  const db = automatic && sign > 0 ? startingBoost(review.mark) : sign * (amount ?? sizes[1])
+  const override = review.override && sign === Math.sign(review.mark.db)
+  return { ...review, automatic, step: 1, last: 0, override, mark: { ...review.mark, db } }
+}
+
+export function resize(review: Review, { lo, hi }: Pick<Mark, 'lo' | 'hi'>): Mark {
+  const mark = { ...review.mark, lo, hi }
+  if (review.automatic && mark.db > 0) mark.db = startingBoost(mark)
+  return mark
 }
 
 // Use audible sweep time, not wall time. A tap points at the sound that
@@ -59,7 +82,7 @@ export function refine(review: Review, direction: -1 | 1): Review {
   const { last, step, mark } = review
   const size = last && last !== direction ? Math.max(0.25, step / 2) : step
   const db = clamp(mark.db + direction * size, mark.db < 0 ? -12 : 0.25, mark.db < 0 ? -0.25 : 6)
-  return { ...review, step: size, last: direction, mark: { ...mark, db } }
+  return { ...review, automatic: false, step: size, last: direction, mark: { ...mark, db } }
 }
 
 // Without a return to a louder shoulder, a disappearing tone is not evidence for a boost.

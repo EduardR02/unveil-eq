@@ -1,5 +1,6 @@
+import { passageSeconds } from './excerpts'
 import { FFT } from './fft'
-import { clamp, index, N, OCT } from './grid'
+import { clamp, hz, index, N, OCT, type Curve } from './grid'
 import { kWeight, type LoopPower } from './playback-dsp'
 
 export type PassageIndex = {
@@ -7,6 +8,7 @@ export type PassageIndex = {
   step: number
   columns: number
   sums: Float64Array<ArrayBuffer>
+  levels: Float64Array<ArrayBuffer>
   energy: Float64Array<ArrayBuffer>
 }
 
@@ -26,6 +28,7 @@ export function buildPassages(rate: number, left: Float32Array, right?: Float32A
   const columns = right ? 2 * N : N
   // Use doubles here too: a quiet verse may follow minutes of loud music.
   const sums = new Float64Array((frames + 1) * columns)
+  const levels = new Float64Array(frames)
   const energy = new Float64Array(frames === full ? frames * (parts + 1) : 0)
   const fft = new FFT(size), { real, imag } = fft
   const window = new Float64Array(size).fill(1)
@@ -85,8 +88,75 @@ export function buildPassages(rate: number, left: Float32Array, right?: Float32A
         sums[k + N] += r * lo[i]; sums[k + N + 1] += r * hi[i]
       }
     }
+    for (let i = 0; i < columns; i++) levels[f] += sums[row + i] - sums[row - columns + i]
   }
-  return { duration: left.length / rate, step: stride / rate, columns, sums, energy }
+  return { duration: left.length / rate, step: stride / rate, columns, sums, levels, energy }
+}
+
+const minContrast = 0.1 // dB RMS; skip traces, not a threshold of hearing
+
+// Score tonal contrast after removing the shared gain. Fall back to the
+// ordinary coverage selector if the song doesn't reveal this difference.
+export function contrastStart({ duration, step, columns, sums, levels, energy }: PassageIndex, a: Curve, b: Curve) {
+  if (duration <= passageSeconds) return 0
+  const pad = energy.length ? taper / (2 * (1 - taper)) : 0
+  const frames = levels.length
+  const tail = duration - passageSeconds
+  const stride = step * Math.ceil(frames / 256)
+  // In sparse mode the step no longer gives the FFT size; bins are at most 4 Hz.
+  const binHz = energy.length ? (1 - taper) / step : 4
+  const gain = new Float64Array(N)
+  // Geometric mean of endpoint power gains; independent of A/B order.
+  for (let i = 0; i < N; i++) gain[i] = 10 ** ((a[i] + b[i]) / 20)
+
+  function power(from: number, to: number, i: number) {
+    let value = sums[to + i] - sums[from + i]
+    if (columns > N) value += sums[to + N + i] - sums[from + N + i]
+    return value
+  }
+
+  const windows = Math.ceil(tail / stride)
+  let best = minContrast ** 2, winner: number | null = null
+  for (let w = 0; w <= windows; w++) {
+    const start = w === windows ? tail : w * stride
+    const first = start ? Math.ceil(start / step + pad) : 0
+    const last = w === windows ? frames : Math.floor((start + passageSeconds) / step - pad)
+    const count = last - first
+    if (count < 2) continue
+
+    // Reject silence and isolated hits by counting equivalent full-level frames.
+    let level = 0, squares = 0
+    for (let f = first; f < last; f++) {
+      level += levels[f]
+      squares += levels[f] ** 2
+    }
+    if (level < count * 1e-8 || level ** 2 < squares * count / 3) continue
+
+    const from = first * columns, to = last * columns
+    let total = 0, sum = 0, sum2 = 0, loudest = 0, bin = 0
+    for (let i = 0; i < N; i++) {
+      const dry = power(from, to, i)
+      if (dry > loudest) { loudest = dry; bin = i }
+      const weight = dry * gain[i], delta = a[i] - b[i]
+      total += weight
+      sum += weight * delta
+      sum2 += weight * delta ** 2
+    }
+    const variance = sum2 / total - (sum / total) ** 2
+    if (variance <= best) continue
+
+    // Don't mistake one note spread across neighboring FFT bins for contrast.
+    const pitch = hz(bin)
+    const left = Math.max(0, Math.floor(index(Math.max(20, pitch - 6 * binHz))) - 1)
+    const right = Math.min(N - 1, Math.ceil(index(pitch + 6 * binHz)) + 1)
+    let note = 0
+    for (let i = left; i <= right; i++) note += power(from, to, i)
+    if (note > 0.995 * level) continue
+
+    best = variance
+    winner = start
+  }
+  return winner
 }
 
 // Coordinates in rows. A single prefix difference covers the interior;

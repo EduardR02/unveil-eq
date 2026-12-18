@@ -107,8 +107,8 @@ export function StartingSound({ session, update, dialog }: Props) {
         {hasWork(session) && <small>Changing the starting EQ opens a new session. Your current tuning stays in Sessions.</small>}
         {model && <details className="preset-about">
           <summary>What is PEQdB Diamond?</summary>
-          <p><a href={diamondSource} target="_blank" rel="noreferrer">PEQdB Diamond</a> is a target curve based on listening tests. Choosing a headphone model alone doesn’t change the sound. If you select Diamond, we download a <a href="https://github.com/jaakkopasanen/AutoEq/tree/7ae0f56d53074872b028649617a22bbb4232feb7/measurements" target="_blank" rel="noreferrer">measurement of your model</a> from AutoEq and use it to calculate a starting EQ.</p>
-          <p>In the upper treble, even a small change in fit can move a peak or dip. We smooth the correction and gradually reduce it above 4 kHz. From 10 kHz up, Diamond leaves the sound unchanged.</p>
+          <p><a href={diamondSource} target="_blank" rel="noreferrer">PEQdB Diamond</a> is a target curve based on listening tests. Choosing a headphone model alone doesn’t change the sound. If you select this target, we download a <a href="https://github.com/jaakkopasanen/AutoEq/tree/7ae0f56d53074872b028649617a22bbb4232feb7/measurements" target="_blank" rel="noreferrer">measurement of your model</a> from AutoEq and use it to calculate a starting EQ.</p>
+          <p>In the upper treble, even a small change in fit can move a peak or dip. We smooth the correction and gradually reduce it above 4 kHz. From 10 kHz up, the starting EQ leaves the sound unchanged.</p>
           <p>You’ll hear that starting EQ during the sweep and can adjust the overall balance with music afterwards. We use AutoEq’s measurements, not its presets. <a href="./autoeq-license.txt" target="_blank" rel="noreferrer">AutoEq license</a></p>
         </details>}
       </>}

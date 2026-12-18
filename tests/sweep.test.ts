@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { at, flat } from '../src/grid'
 import { center, correction, held, region, width, type Settings } from '../src/session'
-import { capture, context, guarded, move, nudge, observe, refine, reviewMark } from '../src/sweep-model'
+import { capture, context, describe, guarded, move, nudge, observe, refine, resize, reviewMark } from '../src/sweep-model'
 import { remember, undo, validUndo } from '../src/sweep-history'
 import { duration, fraction, linearDefault, pitch } from '../src/sweep-time'
 
@@ -160,6 +160,43 @@ test('moving preserves bandwidth; crossing an edge never flips the region or mov
   const widened = move(peak, 'hi', 2, settings)
   expect(widened.lo).toBe(peak.lo)
   expect(width(widened)).toBeCloseTo(1)
+})
+
+test('only new quiet spots start with a smaller adjustment as their width narrows', () => {
+  const tap = reviewMark({ ...capture(4000, 4000, settings, false), pass: 1 }, 0)
+  const quiet = describe(tap, 1)
+  expect(quiet.mark.db).toBe(1)
+  const middle = resize(quiet, region(4000, 0.2, settings))
+  expect(middle.db).toBeGreaterThan(quiet.mark.db)
+  expect(middle.db).toBeLessThan(2.5)
+  expect(middle.db % 0.25).toBe(0)
+  for (const span of [1 / 3, 1]) {
+    const wide = resize(quiet, region(4000, span, settings))
+    expect(wide.db).toBe(2.5)
+    expect(resize({ ...quiet, mark: wide }, tap.mark).db).toBe(1)
+  }
+  const loud = describe(tap, -1)
+  expect(loud.mark.db).toBe(-2.5)
+  expect(resize(loud, region(4000, 1 / 3, settings)).db).toBe(-2.5)
+})
+
+test('resizing keeps explicit amounts, refinements and saved boosts even when they match a suggestion', () => {
+  const narrow = region(4000, 1 / 32, settings)
+  const wide = region(4000, 1 / 3, settings)
+  const quiet = describe(reviewMark({ ...peak, ...narrow, db: 0 }, 0), 1)
+  for (const amount of [1, 1.25, 2.5, 5]) {
+    const chosen = describe(quiet, 1, amount)
+    expect(chosen.mark.db).toBe(amount)
+    expect(resize(chosen, wide).db).toBe(amount)
+    expect(resize(chosen, narrow).db).toBe(amount)
+  }
+  for (const direction of [-1, 1] as const) {
+    const adjusted = refine(quiet, direction)
+    expect(resize(adjusted, wide).db).toBe(adjusted.mark.db)
+  }
+  const saved = reviewMark({ ...quiet.mark, db: 2.5, excluded: true }, 0)
+  expect(resize(saved, region(4000, 0.1, settings))).toMatchObject({ db: 2.5, excluded: true })
+  expect(resize(reviewMark(quiet.mark, 0), wide).db).toBe(1)
 })
 
 test('severe peaks and dips near 7.7 kHz default to protection until explicitly overridden', () => {

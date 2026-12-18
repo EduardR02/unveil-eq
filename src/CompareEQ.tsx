@@ -16,7 +16,8 @@ export type Comparison = Selection & {
   total: Curve; withoutManual: Curve; onImport: LoadEQ | null
 }
 
-const initial: Selection = { pair: [0, 1], uploaded: false }
+const original: Selection = { pair: [0, 1], uploaded: false }
+const starting: Selection = { pair: [4, 1], uploaded: false }
 
 // A fixed gain over the whole frequency range disappears during loudness matching.
 function sameShape(a: Curve, b: Curve, rightA?: Curve, rightB?: Curve) {
@@ -33,7 +34,7 @@ function sameShape(a: Curve, b: Curve, rightA?: Curve, rightB?: Curve) {
 export function useComparison(correction: Curve, preference: Curve, manual: Curve | null, compiled: Compiled | null, baseline: Curve | null,
   go: ((stage: Stage) => void) | null, scope: Scope): Comparison {
   const [imports, setImports] = useState<(Imported & { file: string; description: string })[]>([])
-  const [selection, select] = useState<Selection>(initial)
+  const [requested, select] = useState<Selection | null>(null)
   const withoutManual = useMemo(() => add(correction, preference), [correction, preference])
   const total = useMemo(() => manual ? add(withoutManual, manual) : withoutManual, [withoutManual, manual])
   const tuning = useMemo(() => sameShape(total, idCurve) ? null : total, [total])
@@ -51,7 +52,7 @@ export function useComparison(correction: Curve, preference: Curve, manual: Curv
     { name: 'Your tuning', description: 'All saved adjustments', curve: tuning },
     { name: 'Correction', description: baseline ? 'Starting EQ and Sweep' : 'Sweep only', curve: before },
     { name: `Export · ${scopes[scope]}`, description: 'Exported filters', curve: fitted },
-    { name: 'Starting EQ', description: 'Preset before adjustments', curve: headphones },
+    { name: 'Starting EQ', description: 'Before Sweep and Balance', curve: headphones },
     { name: 'Without manual filters', description: 'Correction and listening choices', curve: automatic },
   ]
   const firstImport = profiles.length
@@ -69,6 +70,7 @@ export function useComparison(correction: Curve, preference: Curve, manual: Curv
     select({ pair: [index < 0 ? profiles.length : firstImport + index, tuning ? 1 : 0], uploaded: true })
     go('Compare')
   })
+  const selection = requested ?? (headphones ? starting : original)
   // Keep the requested pair while a preview refits, but never render a hidden selection.
   const fallback = selection.pair.some(i => !profiles[i].curve)
     ? Math.max(0, profiles.findIndex((profile, i) => i > 0 && profile.curve)) : null

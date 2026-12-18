@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type RefObject } from 'react'
 import type { Recording } from './audio'
 import { clipSelector, passageSeconds, type WaveLevels } from './excerpts'
+import { contrastStart } from './passage'
 import type { Prepared, Samples } from './track.worker'
 import { adjust, ClipDrag, type Loop } from './clip'
 import { clamp, type Curve } from './grid'
@@ -219,12 +220,18 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
   const [solo, setSolo] = useState(false)
   const playId = useRef(0), intent = useRef<'play' | 'preview' | null>(null)
   const seek = useCallback((at: number) => setCursor({ at }), [])
-  const suggested = useMemo(() => {
-    if (!track) return null
-    const start = track.best(focus)
-    return { start, end: Math.min(start + passageSeconds, track.buffer.duration) }
-  }, [track, focus])
-  const loop = manual ?? suggested
+  // Keep the passage fixed while blending, adjusting levels or switching sides.
+  const { a, b } = comparison
+  const loop = useMemo(() => {
+    if (manual || !track) return manual
+    const { duration, passages } = track.buffer
+    if (duration <= passageSeconds) return { start: 0, end: duration }
+    // Preserve the selected Fine tune excerpt and stereo-specific focus.
+    const contrast = (stage === 'Balance' || stage === 'Compare') && !a.right && !b.right && a.curve !== b.curve
+      ? contrastStart(passages, a.curve, b.curve) : null
+    const start = contrast ?? track.best(focus)
+    return { start, end: Math.min(start + passageSeconds, duration) }
+  }, [track, manual, stage, a, b, focus])
   const activeTrack = frozen?.track ?? (source && track)
   const activeLoop = useMemo(() => {
     if (frozen) return manual ?? { start: 0, end: frozen.track.buffer.duration }

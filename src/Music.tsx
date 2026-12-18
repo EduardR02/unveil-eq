@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState }
 import { add, clamp, type Curve } from './grid'
 import { focusDirection, focusOf, preference, propose, rangeDirection, roundLimit, widen, type ChoiceRange, type Focus } from './inference'
 import { reviewedLayers, reviewStrengths } from './sweepReview'
-import { balanceRounds, reviewCurve, reviewPair, selectReview, strengthAt, withReview, type ReviewRound } from './reviewRound'
+import { balanceRounds, reviewCurve, reviewDue, reviewPair, selectReview, strengthAt, withReview, type ReviewRound } from './reviewRound'
 import { limitEQ, previewEQ } from './upperEQ'
 import { FineTune } from './FineTune'
 import type { Scope } from './peq'
@@ -275,9 +275,9 @@ export function Music({ session, update, correction, rawPreference, compensation
     if (!value) return endpoints.center.curve
     if (value === -1) return endpoints.a.curve
     if (value === 1) return endpoints.b.curve
-    return review ? reviewCurve(session, review, value, rawPreference, manual)
+    return review ? reviewCurve(endpoints, value)
       : previewEQ(correction, rawPreference, direction!, value, upperHz, manual, compensation)
-  }, [correction, rawPreference, compensation, direction, review, session, value, upperHz, manual, total, endpoints])
+  }, [correction, rawPreference, compensation, direction, review, value, upperHz, manual, total, endpoints])
   const same = diff?.same
   const ordered = trial?.flip ? [right, left] : [left, right]
   const side = compare ? (channel === 2 ? trial!.x : channel) : null
@@ -292,11 +292,17 @@ export function Music({ session, update, correction, rawPreference, compensation
   const reviewLoop = review && deck.reviewLoop
   const fixed = !!deck.reviewSource
   const reviewReady = deck.ready && fixed && !checkedPair?.same
-  const weakPassage = useMemo(() => checkedPair && reviewReady && !deck.reviewCoverage(checkedPair.focus),
+  const weakPassage = useMemo(() => checkedPair && reviewReady && !deck.reviewCoverage(checkedPair.focus, checkedPair.center.curve),
     [checkedPair, reviewReady, deck.reviewCoverage])
+  // A listener can finish while streaming, then capture a loop, or come
+  // back with a better song. Don't replace their current question on load.
+  const [capturedCheck, setCapturedCheck] = useState(false)
+  const offerCheck = complete && active && reviewDue(session, true)
+  const suggested = useMemo(() => offerCheck && fixed ? selectReview(session, total, deck.reviewCoverage) : undefined,
+    [offerCheck, fixed, session, total, deck.reviewCoverage])
   const abx = trial?.mode === 'Match X', answered = trial && trial.vote !== null
   const unchanged = !profiles[1].curve
-  const position = !value ? 'Center' : Math.abs(value) === 1 ? value < 0 ? 'A' : 'B'
+  const position = !value ? review ? 'Even blend' : 'Center' : Math.abs(value) === 1 ? value < 0 ? 'A' : 'B'
     : `${Math.round(Math.abs(value) * 100)}% toward ${value < 0 ? 'A' : 'B'}`
   const currentSide = compare ? letters[channel] : value < 0 ? 'A' : value > 0 ? 'B' : undefined
 
@@ -324,6 +330,11 @@ export function Music({ session, update, correction, rawPreference, compensation
     if (checking && (!review || deck.live)) preview(null)
   }, [checking, review, deck.live])
   useLayoutEffect(() => { if (outside) preview(null) }, [outside])
+  useLayoutEffect(() => {
+    if (!capturedCheck) return
+    setCapturedCheck(false)
+    if (suggested) checkMarks(suggested, true)
+  }, [capturedCheck, suggested])
   useLayoutEffect(() => {
     // When the editor replaces the explorer (or vice versa), the old control
     // unmounts. Keep keyboard focus and the current task below the sticky bar.
@@ -370,6 +381,8 @@ export function Music({ session, update, correction, rawPreference, compensation
   function checkMarks(indices: number[], guided: boolean) {
     preview(null)
     setChecking({ indices, guided, flip: Math.random() < 0.5 })
+    // Start on a randomized endpoint, not an unchosen 50% correction.
+    setValue(-1)
     setHeard(0)
   }
   function saveReview(strength: number | null) {
@@ -399,7 +412,7 @@ export function Music({ session, update, correction, rawPreference, compensation
     preview({ direction, range: band, fineTune: true })
   }
   function compareSaved() {
-    if (!pair.includes(1) && !unchanged) setPair([0, 1])
+    if (!pair.includes(1) && !unchanged) setPair([profiles[4].curve ? 4 : 0, 1])
     go('Compare')
   }
   function move(t: number) {
@@ -426,8 +439,9 @@ export function Music({ session, update, correction, rawPreference, compensation
     preview(null)
     // Only at a round boundary. Changing songs or dragging the current loop
     // must never replace a question that someone has already started judging.
-    if (!fine && fixed && marks.length && !reviews?.length && rounds >= 3) {
-      const indices = selectReview(next, propose(next.choices, seed), deck.reviewCoverage)
+    if (!fine && fixed && marks.length && !reviews?.length && rounds >= 3 && reviewDue(next, propose(next.choices, seed).done)) {
+      // A tie keeps the saved sound, even when the slider is still at A or B.
+      const indices = selectReview(next, t ? balance : total, deck.reviewCoverage)
       if (indices) checkMarks(indices, true)
     }
   }
@@ -580,10 +594,9 @@ export function Music({ session, update, correction, rawPreference, compensation
       <div className="row mu-decide">
         <div>
           <h2>{unchanged ? 'Your tuning matches the original' : 'Balance complete'}</h2>
-          <p>{lastReview?.guided && lastReview.strength !== null
-            ? <>Your last choice kept {Math.round(100 * lastReview.strength)}% of the {lastReview.indices.length === 1 ? 'sweep correction' : 'sweep corrections'} you just compared. You can revisit {lastReview.indices.length === 1 ? 'it' : 'them'} in Fine tune under Correction.</>
-            : unchanged ? 'Adjust one range in Fine tune, or compare with another EQ.'
-            : 'Compare your tuning with the original, or use Fine tune to adjust one range.'}</p>
+          {lastReview?.guided && lastReview.strength !== null && <p>You kept {Math.round(100 * lastReview.strength)}% of the {lastReview.indices.length === 1 ? 'sweep adjustment' : 'sweep adjustments'} you compared.</p>}
+          <p>{unchanged ? 'Adjust one range in Fine tune, or compare with another EQ.'
+            : 'Try a different song in Compare to see if you still prefer this tuning.'}</p>
         </div>
         <div className="row mu-actions">
           <button className={unchanged ? 'primary' : undefined} onClick={() => go('Fine tune')}>Fine tune {unchanged && <Icon name="next" />}</button>
@@ -591,15 +604,21 @@ export function Music({ session, update, correction, rawPreference, compensation
         </div>
       </div>
       <div className="row wrap mu-history">
+        {offerCheck && (deck.live
+          ? <button className="ghost" disabled={!deck.canFreeze} onClick={async () => {
+            if (await deck.freezeClip()) setCapturedCheck(true)
+          }}><Icon name="loop" size={15} />Loop &amp; check sweep</button>
+          : suggested ? <button className="ghost" onClick={() => checkMarks(suggested, true)}>Check sweep adjustments</button>
+          : fixed && <small>No clear sweep comparison here. Try a different passage or song.</small>)}
         {!proposal?.done && rounds < roundLimit ? <button className="ghost" onClick={() => update({ balanceEnd: undefined })}>Resume guided rounds</button>
-          : proposal?.reason === 'ties' && <small>The last two rounds were ties. Your earlier choices are saved.</small>}
+          : !lastReview && proposal?.reason === 'ties' && <small>Balance stopped after two ties. Your earlier choices are saved.</small>}
         {undoButton}
       </div>
     </section> : review ? <section className="mu-balance">
       <div className="row mu-question">
         <div>
-          <h2 ref={question} tabIndex={-1}>Which sounds more natural?</h2>
-          <p>Play A and B to hear the same passage from the start. You can also blend them with the slider.</p>
+          <h2 ref={question} tabIndex={-1}>Which would you keep?</h2>
+          <p>One version leaves out {review.indices.length === 1 ? 'a sweep adjustment' : 'some sweep adjustments'}. Play A and B to hear the same passage, or blend them with the slider.</p>
         </div>
         {keys}
       </div>
@@ -607,7 +626,7 @@ export function Music({ session, update, correction, rawPreference, compensation
       <div className="row mu-decide">
         <div>{playback}
           <small role="status">{checkedPair?.same ? 'These marks have no effect within your EQ limits.'
-            : weakPassage ? 'This passage has little sound in the selected range. Try another part or song.'
+            : weakPassage ? 'The difference may be hard to hear here. Try another passage or song.'
             : !heardAll ? 'Listen to both ends before saving a change.'
             : review.guided ? 'No preference keeps your current tuning.' : 'Cancel to keep your current tuning.'}</small>
         </div>
@@ -636,7 +655,7 @@ export function Music({ session, update, correction, rawPreference, compensation
         <div>{playback}
           <small>{firstRound ? <>Use <span data-side="A">A</span> and <span data-side="B">B</span> to hear the extremes, then blend between them with the slider.</>
             : fine ? 'Center is your saved sound. Move the slider to make a change.'
-            : 'Center is your current sound. Choose Tie if you have no preference.'}</small>
+            : 'Keep center if it sounds best. Choose Tie if you can’t decide.'}</small>
         </div>
         <div className="row mu-actions">
           {fine ? <button className="ghost" onClick={() => preview(null)}>Cancel</button>

@@ -5,6 +5,8 @@ import { audition, focusDirection, preference, propose, rangeDirection, type Cho
 import { musicProfile } from '../src/musicProfile'
 import { compile, fit, fitLayer, format, preamp, presetFor, response, type Compiled, type Scope } from '../src/peq'
 import { correction, fresh, load } from '../src/session'
+import { reviewedLayers } from '../src/sweepReview'
+import { reviewCurve, reviewPair, strengthAt, withReview } from '../src/reviewRound'
 
 // Independent check against the unnormalized RBJ coefficients on the unit circle.
 function reference({ type, freq, gain, q }: Filter, rate: number, f: number) {
@@ -258,6 +260,27 @@ test('repeated plot edits, bass shelf and undo stay in Preference across reloads
   for (const { direction, value } of choices) heard = audition(heard, direction, value)
   expect(maxError(p.curve, heard)).toBeLessThan(0.5)
   expect(reopen(render(restored.choices, []), 'preference').text).toBe(p.text)
+})
+
+test('a blended review exports the EQ that was heard, with the replay in the preference layer', () => {
+  const { fit } = fresh()
+  const session = {
+    ...fresh(), marks: [{ lo: 4300, hi: 5250, db: 5, pass: 1, excluded: false }],
+    choices: [{ direction: focusDirection('high', 0), value: 0.3 }],
+  }
+  const raw = preference(session.choices)
+  const round = { indices: [0], guided: true, flip: true }
+  const heard = reviewCurve(reviewPair(session, round, raw, null), 0.55)
+  const saved = withReview(session, round, strengthAt(round, 0.55))
+  const layers = reviewedLayers(load({ getItem: () => JSON.stringify(saved) }))
+  const p = add(raw, layers.compensation)
+  const output = compile(fitLayer({ target: layers.correction, ...fit }), fitLayer({ target: p, ...fit }), fit.rate)
+  const cFile = reopen(output, 'correction'), pFile = reopen(output, 'preference')
+  expect(maxError(cFile.curve, layers.correction)).toBeLessThan(3 * fit.tolerance)
+  expect(maxError(pFile.curve, p)).toBeLessThan(3 * fit.tolerance)
+  const full = reopen(output, 'both')
+  expect(maxError(full.curve, add(cFile.curve, pFile.curve))).toBeLessThan(1e-10)
+  expect(maxError(full.curve, heard)).toBeLessThan(6 * fit.tolerance)
 })
 
 test('reusing a correction recalculates headroom for the current preference', () => {

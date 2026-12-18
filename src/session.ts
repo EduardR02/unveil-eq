@@ -193,7 +193,7 @@ export function held(a: number, b: number, settings: Settings, reverse: boolean)
 export function suspect(m: Mark) {
   return Math.abs(m.db) >= 4 && m.hi >= 6500 && m.lo <= 10500
 }
-export function correction(base: Curve, marks: Mark[]) {
+export function correction(base: Curve, marks: Mark[], innovations?: Curve[]) {
   if (!marks.length) return base
   // Exclusions are a set, while accepted observations must stay in listening order.
   // Merge before inference so shared edges also get just one fade.
@@ -209,7 +209,7 @@ export function correction(base: Curve, marks: Mark[]) {
     marks = marks.filter(m => !m.excluded)
     marks.push(...protectedSpots)
   }
-  const curve = correct(marks)
+  const curve = correct(marks, innovations)
   if (base === idCurve) return curve
   for (let i = 0; i < curve.length; i++) curve[i] += base[i]
   // Bridge each protected span in log frequency, using the unedited baseline.

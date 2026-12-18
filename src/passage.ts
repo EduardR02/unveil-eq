@@ -1,6 +1,6 @@
 import type { Loop } from './clip'
 import { FFT } from './fft'
-import { clamp, index, N, OCT } from './grid'
+import { clamp, hz, index, N, OCT } from './grid'
 import { kWeight, type LoopPower } from './playback-dsp'
 
 export type PassageIndex = {
@@ -94,65 +94,90 @@ export function buildPassages(rate: number, left: Float32Array, right?: Float32A
 }
 
 const reviewSeconds = 6
-export type ReviewSelector = (focus: ArrayLike<number>, pin?: Loop | null) => (Loop & { coverage: number }) | null
+const minContrast = 0.1 // dB RMS; skip traces, not a threshold of hearing
+export type ReviewSelector = (focus: ArrayLike<number>, midpoint: ArrayLike<number>, pin?: Loop | null) =>
+  (Loop & { coverage: number }) | null
 
 // Score the same fixed phrase we'll play. Unlike loudness matching, a review
 // can't borrow sound from outside a pin, even when the selection is silent.
 export function reviewSelector({ duration, step, columns, sums, levels, energy }: PassageIndex): ReviewSelector {
   const pad = energy.length ? taper / (2 * (1 - taper)) : 0
   const frames = levels.length
-  const span = duration <= reviewSeconds ? frames : Math.max(1, Math.floor(reviewSeconds / step - 2 * pad))
-  const floor = 0.1 * levels.reduce((sum, level) => sum + level, 0) / frames
-  const scores = new Float64Array(span)
-  const bins = new Uint16Array(N), weights = new Float64Array(N)
-  return (focus, pin) => {
-    const start = pin?.start ?? 0, end = pin?.end ?? duration
-    // Only whole transforms have a spectrum attributable to the selection.
-    const first = start ? Math.ceil(start / step + pad) : 0
-    const last = end < duration ? Math.floor(end / step - pad) : frames
-    if (end - start < 1 || last <= first) return null
+  const tail = Math.max(0, duration - reviewSeconds)
+  const stride = step * Math.ceil(frames / 256)
+  // In sparse mode the step no longer gives the FFT size; bins are at most 4 Hz.
+  const binHz = energy.length ? (1 - taper) / step : 4
+  const gain = new Float64Array(N)
 
-    // Ignore common gain and the low, broad skirts of a local change. The
-    // caller ranks its size separately; here only relative shape matters.
-    const n = Math.min(focus.length, N)
-    let mean = 0, peak = 0
-    for (let i = 0; i < n; i++) mean += focus[i] / n
-    for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(focus[i] - mean))
-    if (peak < 1e-6) return null
-    let count = 0
-    for (let i = 0; i < n; i++) {
-      const weight = ((focus[i] - mean) / peak) ** 2
-      if (weight < 0.1) continue
-      bins[count] = i
-      weights[count++] = weight
+  function power(from: number, to: number, i: number) {
+    let value = sums[to + i] - sums[from + i]
+    if (columns > N) value += sums[to + N + i] - sums[from + N + i]
+    return value
+  }
+
+  return (focus, midpoint, pin) => {
+    if ((pin ? pin.end - pin.start : duration) < 1) return null
+    let low = Infinity, high = -Infinity, peak = -Infinity
+    for (let i = 0; i < N; i++) {
+      low = Math.min(low, focus[i])
+      high = Math.max(high, focus[i])
+      peak = Math.max(peak, midpoint[i])
     }
+    if (high - low < 2 * minContrast) return null
+    // The geometric mean of the two EQ power gains is independent of order.
+    for (let i = 0; i < N; i++) gain[i] = 10 ** ((midpoint[i] - peak) / 10)
 
-    // Log compression rewards sustained energy over isolated attacks. Gate
-    // near-silence absolutely and quieter sections relative to the song.
-    let sum = 0, high = 0, winner = 0
-    for (let f = first; f < last; f++) {
-      const row = f * columns
-      let affected = 0
-      if (levels[f] > 1e-8) {
-        for (let k = 0; k < count; k++) {
-          const i = row + bins[k]
-          let power = sums[i + columns] - sums[i]
-          if (columns > N) power += sums[i + N + columns] - sums[i + N]
-          affected += weights[k] * power
-        }
+    // Bound the search on long tracks, always including both ends.
+    const windows = pin ? 0 : Math.ceil(tail / stride)
+    let best = 0, winner = 0
+    for (let w = 0; w <= windows; w++) {
+      const start = pin?.start ?? (w === windows ? tail : w * stride)
+      const end = pin?.end ?? (w === windows ? duration : start + reviewSeconds)
+      // Only whole transforms have a spectrum attributable to the selection.
+      const first = start ? Math.ceil(start / step + pad) : 0
+      const last = end < duration ? Math.floor(end / step - pad) : frames
+      const count = last - first
+      if (count < 2) continue
+
+      // Reject silence and isolated hits. (sum p)^2 / sum p^2 is the
+      // equivalent number of equally loud frames, independent of level.
+      let level = 0, squares = 0
+      for (let f = first; f < last; f++) {
+        level += levels[f]
+        squares += levels[f] ** 2
       }
-      const score = affected ? Math.log1p(1000 * affected / (levels[f] + floor)) : 0
-      sum += score
-      if (pin) continue
-      if (f >= span) sum -= scores[f % span]
-      scores[f % span] = score
-      if (f >= span - 1 && sum > high) { high = sum; winner = f - span + 1 }
+      if (level < count * 1e-8 || level ** 2 < squares * Math.max(0.5 / step, count / 3)) continue
+
+      // Pool K-weighted power across ears and apply the midpoint EQ. The
+      // weighted mean endpoint difference is just a gain on this phrase;
+      // only the remaining variation in dB can change its tonal balance.
+      const from = first * columns, to = last * columns
+      let total = 0, sum = 0, sum2 = 0, loudest = 0, bin = 0
+      for (let i = 0; i < N; i++) {
+        const dry = power(from, to, i)
+        if (dry > loudest) { loudest = dry; bin = i }
+        const weight = dry * gain[i], delta = focus[i] - focus[0]
+        total += weight
+        sum += weight * delta
+        sum2 += weight * delta ** 2
+      }
+      const variance = sum2 / total - (sum / total) ** 2
+      if (variance < minContrast ** 2 || variance <= best) continue
+
+      // Even one sinusoid spreads across the taper's sidelobes and two
+      // log-grid neighbors. Don't score an EQ slope through that one note.
+      const pitch = hz(bin)
+      const left = Math.max(0, Math.floor(index(Math.max(20, pitch - 6 * binHz))) - 1)
+      const right = Math.min(N - 1, Math.ceil(index(pitch + 6 * binHz)) + 1)
+      let note = 0
+      for (let i = left; i <= right; i++) note += power(from, to, i)
+      if (note > 0.995 * level) continue
+
+      best = variance
+      winner = start
     }
-    const coverage = (pin ? sum / (last - first) : high / span) / Math.log1p(1000)
-    if (coverage < 0.08) return null
-    if (pin) return { start, end, coverage }
-    const from = clamp((winner - pad) * step, 0, Math.max(0, duration - reviewSeconds))
-    return { start: from, end: Math.min(duration, from + reviewSeconds), coverage }
+    if (!best) return null
+    return { start: winner, end: pin?.end ?? Math.min(duration, winner + reviewSeconds), coverage: Math.sqrt(best) }
   }
 }
 

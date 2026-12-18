@@ -74,7 +74,7 @@ function useSweepMarks({ marks, strengths, fixed, changed, onTry, onSet, onReset
     <div className="row wrap">
       <div>
         <h3>Sweep corrections</h3>
-        {!!spots.length && <small>Select marks on the graph or below. We adjust the surrounding range to keep the overall balance similar.</small>}
+        {!!spots.length && <small>Select marks on the graph or below. When you change them, we use your Balance choices to estimate how much to adjust the rest of the EQ.</small>}
       </div>
       <div className="row wrap">
         {changed && <button className="ghost" title="Restore all Sweep corrections to 100%" onClick={onReset}>Restore all</button>}

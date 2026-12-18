@@ -222,23 +222,26 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
   const playId = useRef(0), intent = useRef<'play' | 'preview' | null>(null)
   const seek = useCallback((at: number) => setCursor({ at }), [])
   const activeTrack = frozen?.track ?? (source && track)
+  // Follow the endpoints, not the current side, slider position or trim.
+  const reviewA = reviewing ? comparison.a.curve : null, reviewB = reviewing ? comparison.b.curve : null
   const loop = useMemo(() => {
     if (!activeTrack) return null
     if (manual) return manual
-    if (reviewing) {
-      const phrase = activeTrack.review(focus)
+    if (reviewA && reviewB) {
+      const midpoint = reviewA.map((db, i) => (db + reviewB[i]) / 2)
+      const phrase = activeTrack.review(focus, midpoint)
       if (phrase) return phrase
     }
     const { duration } = activeTrack.buffer
     if (frozen) return { start: 0, end: duration }
-    // With no useful overlap, prefer lively music to a trace of in-band noise.
+    // With no useful contrast, prefer lively music to a trace of in-band noise.
     const start = activeTrack.best(reviewing ? [] : focus)
     return { start, end: Math.min(start + passageSeconds, duration) }
-  }, [activeTrack, manual, reviewing, focus, frozen])
+  }, [activeTrack, manual, reviewing, reviewA, reviewB, focus, frozen])
   const reviewTrack = active ? activeTrack ?? null : null
   const reviewSource: object | null = reviewTrack
-  const reviewCoverage = useCallback((direction: ArrayLike<number>) =>
-    reviewTrack?.review(direction, manual)?.coverage ?? 0, [reviewTrack, manual])
+  const reviewCoverage = useCallback((direction: ArrayLike<number>, midpoint: ArrayLike<number>) =>
+    reviewTrack?.review(direction, midpoint, manual)?.coverage ?? 0, [reviewTrack, manual])
   const startTime = loop?.start, endTime = loop?.end
   const activeLoop = useMemo(() => startTime === undefined || endTime === undefined ? null
     : { start: startTime, end: endTime }, [activeTrack, startTime, endTime])
@@ -398,9 +401,10 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
     }
   }
 
+  const canFreeze = liveMode && !freezing && bufferedSec >= MIN_LIVE_CLIP_SECONDS
   async function freezeClip() {
     const currentLive = liveRef.current, recorder = recorderRef.current
-    if (!currentLive || !recorder || freezing || bufferedSec < MIN_LIVE_CLIP_SECONDS) return
+    if (!currentLive || !recorder || !canFreeze) return
     setFreezing(true)
     setLiveError('')
     recorder.setRecording(false)
@@ -428,6 +432,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
       setManual(null)
       setCursor({ at: 0 })
       setRun(id)
+      return true
     } catch {
       if (mounted.current && !ac.signal.aborted) {
         setLiveError('Couldn’t capture that clip. Keep playing and try again.')
@@ -618,7 +623,6 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
       : 'We estimate loudness from the music in your loop and update it as you trim. For very short or sparse loops, we also use nearby music.'}</p>
     <p>Choose a mode in <strong>Listening options</strong>. All modes ignore fixed volume offsets in EQs and can lower both sounds together to avoid clipping. This only affects playback.</p>
   </div>
-  const canFreeze = bufferedSec >= MIN_LIVE_CLIP_SECONDS && !freezing
   const freezeSeconds = Math.min(LIVE_CLIP_SECONDS, Math.floor(bufferedSec))
   const freezeLabel = freezing ? 'Capturing…'
     : bufferedSec >= LIVE_CLIP_SECONDS - 0.5 ? `Loop last ${LIVE_CLIP_SECONDS}s`
@@ -790,5 +794,5 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
     </div>
   </SongArea>
   return { panel, choosing, openGuide: () => setMusicView('guide'), back, live: liveMode, playing, audible, heardTrack, hasSource,
-    stop, start, toggle, skip, ready, solo: monitoring, setSolo, reviewSource, reviewLoop, reviewCoverage, replay }
+    stop, start, toggle, skip, ready, solo: monitoring, setSolo, canFreeze, freezeClip, reviewSource, reviewLoop, reviewCoverage, replay }
 }

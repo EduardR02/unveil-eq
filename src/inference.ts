@@ -19,10 +19,13 @@ function smooth(rhs: Curve, precision: Curve, stiffness: number) {
   for (let i = N - 2; i >= 0; i--) rhs[i] += stiffness * precision[i] * rhs[i + 1]
 }
 
-export function correct(marks: Mark[]): Curve {
+// For review, retain the actual clipped innovation of each accepted mark,
+// in listening order. Live Sweep needs only one reusable workspace.
+export function correct(marks: Mark[], innovations?: Curve[]): Curve {
   const field = flat()
   if (!marks.length) return field
-  const information = flat(), precision = flat(), change = flat()
+  const information = flat(), precision = flat(), work = innovations ? undefined : flat()
+  const boosts = innovations ? flat() : undefined
   for (const { lo, hi, db, excluded } of marks) {
     if (excluded) continue
     const a = index(lo), b = index(hi), center = (a + b) / 2
@@ -34,7 +37,7 @@ export function correct(marks: Mark[]): Curve {
     // Prior: small, smooth changes, stiffer where other observations agree on
     // the field. Cap accumulated precision: a fresh replay can always revise it.
     // Likelihood: confident at the center, equal to baseline at the two edges.
-    change.fill(0)
+    const change = work ? work.fill(0) : flat()
     for (let i = 0; i < N; i++) precision[i] = 1 + 2 * information[i] / (2 + information[i])
     for (let i = left; i <= right; i++) {
       const r = (i - center) / radius
@@ -45,7 +48,26 @@ export function correct(marks: Mark[]): Curve {
       change[i] = weight * db
     }
     smooth(change, precision, 3)
-    for (let i = 0; i < N; i++) field[i] = clamp(field[i] + change[i], -12, 6)
+    for (let i = 0; i < N; i++) {
+      const next = clamp(field[i] + change[i], -12, 6)
+      if (boosts) {
+        change[i] = next - field[i]
+        if (change[i] > 0) boosts[i] += change[i]
+      }
+      field[i] = next
+    }
+    innovations?.push(change)
+  }
+
+  // An alternating series can have more than 6 dB of boosts or 12 dB
+  // of cuts. Cancel the minimum equal amounts within each sign so even
+  // muting every opposing report is safe, without changing their sum.
+  if (boosts && innovations) for (let i = 0; i < N; i++) {
+    const up = boosts[i], down = up - field[i]
+    const excess = Math.max(up - 6, down - 12)
+    if (excess <= 0) continue
+    const positive = 1 - excess / up, negative = 1 - excess / down
+    for (const change of innovations) change[i] *= change[i] > 0 ? positive : negative
   }
 
   // Deliberate holes override even later observations. Include both samples
@@ -55,7 +77,9 @@ export function correct(marks: Mark[]): Curve {
     const a = Math.floor(index(lo)), b = Math.ceil(index(hi)), fade = OCT / 16
     for (let i = Math.max(0, a - fade); i <= Math.min(N - 1, b + fade); i++) {
       const t = Math.max(0, a - i, i - b) / fade
-      field[i] *= t * t * (3 - 2 * t)
+      const gain = t * t * (3 - 2 * t)
+      field[i] *= gain
+      if (innovations) for (const change of innovations) change[i] *= gain
     }
   }
   return field
@@ -255,9 +279,8 @@ function removeHeard(axis: Curve, basis: Curve[], fraction = 1) {
   }
 }
 
-// Working observation scales, in log-frequency RMS dB. A tie is weaker
-// evidence than deliberately choosing a position (including the center).
-const sliderNoise = 0.18, tieNoise = 0.36
+// Working scales in log-frequency RMS dB, not listener-specific thresholds.
+const sliderNoise = 0.18, resolutionFloor = 0.36
 
 type Posterior = {
   basis: Curve[]
@@ -304,9 +327,16 @@ function posterior(history: Choice[]): Posterior {
     center(axis)
     const length = normalize(axis)
     if (length < 1e-8) continue
+    // A tie covers a direction for the survey, but doesn't identify an
+    // optimum. In particular a bass-free clip tells us little about bass.
+    if (value === null) {
+      levels.push(dot(axis, heard))
+      removeHeard(axis, basis)
+      if (normalize(axis) > 1e-6) basis.push(axis)
+      continue
+    }
     // For a locally quadratic preference, the optimum on this line tells us
-    // one projection of the unknown target. An end stop is only a lower bound;
-    // indifference is weaker evidence for staying put than choosing the center.
+    // one projection of the unknown target. An end stop is only a lower bound.
     // At a gain limit the audible change may depart from the proposed axis.
     // Learn the projection, but subtract the entire accepted change below.
     previous.set(heard)
@@ -314,11 +344,11 @@ function posterior(history: Choice[]): Posterior {
     const level = dot(axis, heard)
     levels.push(level)
     const movement = level - dot(axis, previous)
-    const edge = Math.abs(value ?? 0) >= 0.98
+    const edge = Math.abs(value) >= 0.98
     quiet = !edge && Math.abs(movement) < 0.35 ? quiet + 1 : 0
     const u = flat()
     covariance(axis, u)
-    const variance = dot(axis, u) + (value === null ? tieNoise : sliderNoise) ** 2
+    const variance = dot(axis, u) + sliderNoise ** 2
     const error = movement - dot(axis, mean)
     const gain = edge ? (error * movement > 0 ? error / variance : 0) : error / variance
     const certainty = Math.sqrt((edge ? 0.5 : 1) / variance)
@@ -387,8 +417,8 @@ function revisit(history: Choice[], { heard, levels }: Posterior) {
     const remaining = normalize(axis)
     if (remaining <= 1e-6) continue
     newer.push(axis)
-    const noise = history[i].value === null ? tieNoise : sliderNoise
-    const signal = drift * remaining / noise
+    if (history[i].value === null) continue
+    const signal = drift * remaining / sliderNoise
     if (signal > score) {
       best = axis
       score = signal
@@ -438,9 +468,6 @@ function contrast(axis: Curve) {
 
 type Proposal = {
   direction: number[]; done: boolean; reason?: 'ties' | 'stable' | 'limit'
-  // Predicted RMS change relative to stopping resolution. Only an exploratory
-  // refinement can give up its slot, never a survey, extension or drift check.
-  refinement?: number
 }
 
 export function propose(history: Choice[], seed: number): Proposal {
@@ -463,7 +490,6 @@ export function propose(history: Choice[], seed: number): Proposal {
 
   let axis = basis.length < 4 ? survey(basis, heard, state) : missingBroad(basis)
   const broad = !!axis
-  let refinement: number | undefined
   if (!axis) {
     if (ties >= 2) return { direction: [], done: true, reason: 'ties' }
     axis = revisit(history, model)
@@ -471,18 +497,16 @@ export function propose(history: Choice[], seed: number): Proposal {
       axis = refine(model, state)
       // Expected squared change along this candidate: projected residual
       // squared plus model variance, not a calibrated confidence interval.
-      // One tie's observation noise is our working resolution. Each recent
-      // small change raises the bar for spending another listening round.
+      // Small deliberate choices raise the bar for another listening round.
       const cov = flat()
       covariance(axis, cov)
       const power = dot(axis, mean) ** 2 + dot(axis, cov)
-      const resolution = tieNoise + sliderNoise / 2 * Math.min(quiet, 3)
+      const resolution = resolutionFloor + sliderNoise / 2 * Math.min(quiet, 3)
       if (power < resolution ** 2) return { direction: [], done: true, reason: 'stable' }
-      refinement = Math.sqrt(power) / resolution
     }
   }
   const body = contrast(axis)
   const gain = Math.min(5 / peak(axis), (broad ? 2 : 1.65) / body)
   if (!broad && body * gain < 0.75) return { direction: [], done: true, reason: 'stable' }
-  return { direction: present(axis, gain, state), done: false, refinement }
+  return { direction: present(axis, gain, state), done: false }
 }

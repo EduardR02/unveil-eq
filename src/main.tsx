@@ -77,7 +77,7 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   const baseline = useMemo(() => base === idCurve || sweeping ? null : limitEQ(base, upperHz), [base, sweeping, upperHz])
   const { correction: rawCorrection, compensation } = useMemo(() => sweeping
     ? { correction: idCurve, compensation: idCurve } : reviewedLayers(session, base),
-    [sweeping, base, session.marks, session.reviews, upperHz])
+    [sweeping, base, session.marks, session.reviews, session.reviews?.length ? session.choices : null, upperHz])
   const corrected = useMemo(() => rawCorrection === base && baseline ? baseline : limitEQ(rawCorrection, upperHz),
     [rawCorrection, base, baseline, upperHz])
   const rawPreference = useMemo(() => preference(session.choices), [session.choices])

@@ -262,18 +262,19 @@ test('repeated plot edits, bass shelf and undo stay in Preference across reloads
   expect(reopen(render(restored.choices, []), 'preference').text).toBe(p.text)
 })
 
-test('a blended review exports the EQ that was heard, with the replay in the preference layer', () => {
+for (const sweepMode of ['full', 'partial'] as const) test(`a blended ${sweepMode} sweep exports the EQ heard without changing preference`, () => {
   const { fit } = fresh()
   const session = {
-    ...fresh(), marks: [{ lo: 4300, hi: 5250, db: 5, pass: 1, excluded: false }],
+    ...fresh(), sweepMode, marks: [{ lo: 4300, hi: 5250, db: 5, pass: 1, excluded: false }],
     choices: [{ direction: focusDirection('high', 0), value: 0.3 }],
   }
   const raw = preference(session.choices)
-  const round = { indices: [0], guided: true, flip: true }
+  const round = { indices: [0], guided: false, flip: sweepMode === 'full', restore: sweepMode === 'full' }
   const heard = reviewCurve(reviewPair(session, round, raw, null), 0.55)
   const saved = withReview(session, round, strengthAt(round, 0.55))
   const layers = reviewedLayers(load({ getItem: () => JSON.stringify(saved) }))
   const p = add(raw, layers.compensation)
+  expect(p).toEqual(raw)
   const output = compile(fitLayer({ target: layers.correction, ...fit }), fitLayer({ target: p, ...fit }), fit.rate)
   const cFile = reopen(output, 'correction'), pFile = reopen(output, 'preference')
   expect(maxError(cFile.curve, layers.correction)).toBeLessThan(3 * fit.tolerance)

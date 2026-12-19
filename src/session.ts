@@ -15,7 +15,7 @@ export type Settings = { low: number; high: number; pace: number; delay: number;
 // levels when restoring disabled marks. Earlier rebalanced judgments include
 // their Balance projection, which must stay frozen under subsequent edits.
 export type SweepReview = {
-  indices: number[]; strength: number | null; after: number; guided: boolean; local?: 'scale' | 'set'
+  indices: number[]; strength: number | null; after: number; guided: boolean; local?: 'scale' | 'estimatedScale' | 'set'
   direct?: true // Disable/restore without a listening comparison.
   // Two absolute settings from one gesture share one place in the history.
   second?: { indices: number[]; strength: number }
@@ -29,6 +29,7 @@ export type Session = StartingEQ & {
   balanceEnd?: number // History length at finish; each choice records its own stage.
   finishedEarly?: true // An explicit finish, not a pause caused by editing in Fine tune.
   reviews?: SweepReview[]
+  sweepMode?: 'partial' | 'full'
   originalEQ?: StartingEQ
   fit: { rate: number; tolerance: number }
   upperHz?: number
@@ -39,7 +40,7 @@ export type Session = StartingEQ & {
 export const defaults: Settings = { low: 1000, high: 20000, pace: 6, delay: 190 }
 const defaultFit = { rate: 48000, tolerance: 0.25 }
 export function fresh(): Session {
-  return { version: 2, name: '', base: [], marks: [], choices: [], pass: 1, seed: Math.floor(Math.random() * 1e8),
+  return { version: 2, sweepMode: 'partial', name: '', base: [], marks: [], choices: [], pass: 1, seed: Math.floor(Math.random() * 1e8),
     settings: { ...defaults }, fit: { ...defaultFit }, sweepUndo: [], balanceEnd: undefined,
     startingTarget: undefined, originalEQ: undefined, resume: undefined }
 }
@@ -90,7 +91,7 @@ function decodeReviews(reviews: SweepReview[], marks: Mark[], choices: number) {
     if (!review) throw new Error('Invalid sweep review')
     const { indices, strength, after, guided, local, second, direct } = review
     if (!Number.isInteger(after) || after < previous || after > choices
-      || (local !== undefined && local !== 'scale' && local !== 'set')
+      || (local !== undefined && local !== 'scale' && local !== 'estimatedScale' && local !== 'set')
       || typeof guided !== 'boolean' || guided && hadGuided
       || direct !== undefined && (direct !== true || guided || local !== 'set' || second || strength !== 0 && strength !== 1)
       || !validStrength(strength, second === undefined)
@@ -189,6 +190,9 @@ export function decodeSession(value: unknown): Session {
     sweepUndo,
     ...(upperHz !== undefined ? { upperHz } : {}),
   }
+  // A saved tuning from before estimates existed was heard at full strength.
+  if (session.sweepMode === 'partial' || session.sweepMode === 'full') clean.sweepMode = session.sweepMode
+  else if (!marks.length && !sweepUndo.length && !choices.length && !session.reviews?.length) clean.sweepMode = 'partial'
   if (balanceEnd !== undefined && session.finishedEarly === true) clean.finishedEarly = true
   if (session.manual !== undefined) clean.manual = decodeManual(session.manual)
   if (session.reviews !== undefined) clean.reviews = decodeReviews(session.reviews, marks, choices.length)
@@ -233,9 +237,6 @@ export function held(a: number, b: number, settings: Settings, reverse: boolean)
   const x = clamp(a + offset, settings.low, settings.high)
   const y = clamp(b + offset, settings.low, settings.high)
   return { ...region(Math.sqrt(x * y), Math.abs(Math.log2(x / y)), settings), db: 0, excluded: false }
-}
-export function suspect(m: Mark) {
-  return Math.abs(m.db) >= 4 && m.hi >= 6500 && m.lo <= 10500
 }
 export function correction(base: Curve, marks: Mark[], innovations?: Curve[]) {
   if (!marks.length) return base

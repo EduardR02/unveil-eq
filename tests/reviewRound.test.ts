@@ -10,6 +10,7 @@ import { padReview, refinement, splitMarks, suggestAxes, type Axes } from '../sr
 
 function marked(): Session {
   const session = fresh()
+  session.sweepMode = 'full'
   session.seed = 81
   session.marks = [
     { lo: 4290, hi: 5150, db: 5, pass: 1, excluded: false },
@@ -20,6 +21,33 @@ function marked(): Session {
 }
 
 const round = { indices: [0], guided: true, flip: false }
+
+test('after Balance, estimates stay identical across preview, save, reload and explicit overrides', () => {
+  const s = marked()
+  s.sweepMode = 'partial'
+  s.choices = [{ direction: focusDirection('high', 0), value: 0.4 }]
+  const mix = (s: Session) => add(reviewedLayers(s).correction, preference(s.choices))
+  const levels = reviewStrengths(s)
+  const before = mix(s)
+  const manual = { ...round, guided: false, restore: true }
+  const pair = reviewPair(s, manual, preference(s.choices), null)
+  const delta = (a: Float64Array, b: Float64Array) => Math.max(...a.map((v, i) => Math.abs(v - b[i])))
+  expect(delta(reviewCurve(pair, 2 * levels[0] - 1), before)).toBeLessThan(1e-10)
+  const saved = decodeSession(JSON.parse(JSON.stringify(withReview(s, manual, 0.64))))
+  expect(delta(reviewCurve(pair, 0.28), mix(saved))).toBeLessThan(1e-10)
+  expect(reviewStrengths(saved)).toEqual([0.64, levels[1], 1])
+  expect(reviewStrengths({ ...saved, sweepMode: 'full' })).toEqual([0.64, 1, 1])
+  const kept = withReview(s, round, 1)
+  expect(mix(kept)).toEqual(before)
+  expect(reviewStrengths({ ...kept, sweepMode: 'full' })).toEqual([levels[0], 1, 1])
+  const full = { ...s, sweepMode: 'full' as const }
+  expect(reviewStrengths({ ...withReview(full, round, 1), sweepMode: 'partial' })).toEqual([1, levels[1], 1])
+  const pad = refinement(s, [[0], [1]], levels, before)
+  const point = { x: 0.8, y: 0.3 }
+  const both = { ...s, reviews: [padReview([[0], [1]], point, 1)] }
+  expect(delta(pad.curve(point), mix(both))).toBeLessThan(1e-10)
+  expect(reviewedLayers(both).compensation).toEqual(flat())
+})
 
 test('two-axis edits save both strengths atomically and replay the exact full mix after a reload', () => {
   const s = marked()
@@ -35,7 +63,7 @@ test('two-axis edits save both strengths atomically and replay the exact full mi
     const { correction, compensation } = reviewedLayers(session)
     return add(add(limitEQ(correction, session.upperHz), limitEQ(add(raw, compensation), session.upperHz)), manual)
   }
-  const levels = reviewStrengths(s.marks, s.reviews), total = mix(s)
+  const levels = reviewStrengths(s), total = mix(s)
   const axes = splitMarks(s.marks, levels, [3, 0, 1])!
   expect(axes).toEqual([[0], [1, 3]])
   const pad = refinement(s, axes, levels, total)
@@ -43,7 +71,7 @@ test('two-axis edits save both strengths atomically and replay the exact full mi
   for (const point of [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 }, { x: 0.26, y: 0.92 }]) {
     const heard = pad.curve(point)
     const saved = decodeSession(JSON.parse(JSON.stringify({ ...s, reviews: [...s.reviews!, padReview(axes, point, 1)] })))
-    expect(reviewStrengths(saved.marks, saved.reviews)).toEqual([point.x, point.y, 1, point.y])
+    expect(reviewStrengths(saved)).toEqual([point.x, point.y, 1, point.y])
     const replay = mix(saved)
     expect(Math.max(...heard.map((db, i) => Math.abs(db - replay[i])))).toBeLessThan(1e-10)
     expect(at(heard, 9000)).toBe(at(manual, 9000))
@@ -137,7 +165,7 @@ test('a music check changes only the sweep, including for previously adjusted ov
   expect(pair.b.curve).toEqual(add(before.correction, raw))
   expect(pair.a.curve).toEqual(raw)
   const half = decodeSession(JSON.parse(JSON.stringify(withReview(current, group, 0.5))))
-  expect(reviewStrengths(half.marks, half.reviews)).toEqual([0.3, 0.5, 1])
+  expect(reviewStrengths(half)).toEqual([0.3, 0.5, 1])
   expect(reviewedLayers(half).compensation).toEqual(flat())
   const off = withReview(half, group, 0)
   const restored = withReview(off, { ...group, restore: true }, 1)

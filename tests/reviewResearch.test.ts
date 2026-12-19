@@ -8,7 +8,7 @@ import { limitEQ } from '../src/upperEQ'
 
 const ref = 'a1939999-eaa5-402a-a68f-dc528f36d2dc'
 const session: Session = {
-  ...fresh(), upperHz: 9000, balanceEnd: 1,
+  ...fresh(), sweepMode: 'full', upperHz: 9000, balanceEnd: 1,
   marks: [
     { lo: 3900, hi: 7200, db: 6, pass: 1, excluded: false },
     { lo: 800, hi: 1200, db: -3, pass: 1, excluded: false },
@@ -32,6 +32,20 @@ function samples(curve: Curve) {
   const limited = limitEQ(curve, session.upperHz)
   return Array.from(limited.filter((_, i) => i % (OCT / 24) === 0), db => Math.round(db * 100) || 0)
 }
+
+test('estimated strengths are not listening votes, even if a later switch restores untouched marks', () => {
+  const s: Session = { ...session, sweepMode: 'partial' }
+  const payload = (source: Session) => tuningPayload(source, reviewedLayers(source).correction, preference(source.choices), [], ref)
+  const data = payload(s)
+  expect(validTuning(data)).toBe(true)
+  expect(data).toMatchObject({ version: 3, estimatedStrengths: [0.5, 0.75, null], reviews: [], sweepMode: 'partial' })
+  for (const invalid of [[0.5, 0.75], [0.5, 0.75, 1], [0.5, 'private', null]]) {
+    expect(validTuning({ ...data, estimatedStrengths: invalid })).toBe(false)
+  }
+  const switched = payload({ ...session, reviews: [{ guided: true, after: 1, strength: 1, indices: [1], local: 'estimatedScale' }] })
+  expect(validTuning(switched)).toBe(true)
+  expect(switched).toMatchObject({ version: 3, sweepMode: 'full', reviews: [{ mode: 4 }] })
+})
 
 test('automatic rebalancing stays separate from guided and fine-tuned choices, even after a local review', () => {
   const source: Session = { ...session, reviews: [

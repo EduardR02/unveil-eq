@@ -5,6 +5,7 @@ import { reviewedLayers, reviewStrengths } from './sweepReview'
 import { reviewCurve, reviewDue, reviewPair, selectReview, strengthAt, withReview, type ReviewRound } from './reviewRound'
 import { limitEQ, previewEQ } from './upperEQ'
 import { FineTune } from './FineTune'
+import { SweepStrength } from './SweepStrength'
 import { RefineGraph, RefinePad } from './RefinePad'
 import { graphCeiling, padReview, refinement, suggestAxes, type Axes, type Point } from './refinement'
 import type { Scope } from './peq'
@@ -181,13 +182,14 @@ export function Music({ session, update, correction, rawPreference, compensation
   const rounds = onBalance ? guidedCount(choices) : 0
   const reviewedSpot = lastReview && (lastReview.indices.length === 1
     ? `${formatNumber(center(marks[lastReview.indices[0]]))} Hz` : `${lastReview.indices.length} marks`)
-  const strengths = useMemo(() => reviewStrengths(marks, reviews), [marks, reviews])
+  const { sweepMode } = session
+  const strengths = useMemo(() => reviewStrengths({ marks, reviews, sweepMode }), [marks, reviews, sweepMode])
   const [checking, setChecking] = useState<ReviewRound | null>(null)
   const [picked, setPicked] = useState(() => new Set<number>())
-  const [editing, setEditing] = useState<{ axes: Axes; marks: typeof marks; reviews: typeof reviews; upperHz?: number } | null>(null)
+  const [editing, setEditing] = useState<{ axes: Axes; strengths: number[]; upperHz?: number } | null>(null)
   // Undo on another stage can leave members of a group at different strengths.
   // Never preview a stale group, even on the first frame back in Fine tune.
-  const axes = editing?.marks === marks && editing.reviews === reviews && editing.upperHz === upperHz ? editing.axes : null
+  const axes = editing?.strengths === strengths && editing.upperHz === upperHz ? editing.axes : null
   const [point, setPoint] = useState<Point | null>(null)
   const [hearSaved, setHearSaved] = useState(false)
   const review = checking && (checking.guided ? onBalance : fine) ? checking : null
@@ -358,7 +360,7 @@ export function Music({ session, update, correction, rawPreference, compensation
     setPicked(previous => previous.size ? new Set() : previous)
     closePad()
     preview(null)
-  }, [session.base, marks])
+  }, [session.base, marks, sweepMode])
   useLayoutEffect(() => {
     if (editing && !axes) closePad()
   }, [editing, axes])
@@ -378,14 +380,14 @@ export function Music({ session, update, correction, rawPreference, compensation
   }, [fine, exploring])
   useEffect(() => {
     setTrial(null); setChannel(0); setHeard(0)
-  }, [compare, choices, session.base, marks, direction, upperHz, review, reviewLoop])
+  }, [compare, choices, session.base, marks, sweepMode, direction, upperHz, review, reviewLoop])
   useEffect(() => {
     roundMusic.clear()
-  }, [roundMusic, sharing, choices, session.base, session.marks, direction, upperHz])
+  }, [roundMusic, sharing, choices, session.base, session.marks, sweepMode, direction, upperHz])
   const audition = sharing && !compare && direction && value !== 0 ? deck.heardTrack : null
   useEffect(() => {
     if (audition !== null) roundMusic.add(audition instanceof File ? fileNumber(audition) : audition)
-  }, [audition, roundMusic, fileNumber, choices, session.base, session.marks, direction, upperHz])
+  }, [audition, roundMusic, fileNumber, choices, session.base, session.marks, sweepMode, direction, upperHz])
   // Don't carry an audible side across pairs or in from a Balance round.
   const heardPair = useRef<{ key: symbol; sides: number } | null>(null)
   useEffect(() => {
@@ -402,8 +404,8 @@ export function Music({ session, update, correction, rawPreference, compensation
     } else if (review) {
       // Require both extremes on the same stream or excerpt. Merely
       // dragging through the midpoint doesn't qualify as hearing both.
-      if (Math.abs(value) !== 1 || !reviewLoop) return
-      const timer = window.setTimeout(() => setHeard(mask => mask | (value < 0 ? 1 : 2)), 450)
+      if (!review.guided || Math.abs(value) !== 1 || !reviewLoop) return
+      const timer = window.setTimeout(() => setHeard(mask => mask | (value < 0 ? 1 : 2)), 180)
       return () => clearTimeout(timer)
     } else if (value !== 0) setHeard(mask => mask | (value < 0 ? 1 : 2))
   }, [deck.audible, compare, channel, pairKey, value, choices, session.base, marks, direction, upperHz, matchMode, review, reviewLoop, manualDb])
@@ -426,7 +428,7 @@ export function Music({ session, update, correction, rawPreference, compensation
     setManualOpen(false)
     setGraphLayer('correction')
     setPicked(new Set([...next[0], ...next[1]]))
-    setEditing({ axes: next, marks, reviews, upperHz })
+    setEditing({ axes: next, strengths, upperHz })
     setPoint(null)
     setHearSaved(false)
     countAction('review_start')
@@ -450,15 +452,18 @@ export function Music({ session, update, correction, rawPreference, compensation
       setManualOpen(false)
       setPicked(new Set(indices))
     }
-    setChecking({ indices, guided, flip: Math.random() < 0.5,
-      restore: !guided && indices.every(i => strengths[i] === strengths[indices[0]]) })
-    // Start on a randomized endpoint, not an unchosen 50% correction.
-    setValue(-1)
+    const restore = !guided && indices.every(i => strengths[i] === strengths[indices[0]])
+    setChecking({ indices, guided, flip: guided && Math.random() < 0.5, restore })
+    // Blind checks start on a random endpoint. Manual editing starts on
+    // the saved mix, with off on the left and more correction on the right.
+    setValue(guided ? -1 : restore ? strengths[indices[0]] * 2 - 1 : 1)
     setHeard(0)
     countAction('review_start')
   }
+  const manualStrength = review && !review.guided ? strengthAt(review, value) : null
+  const changedStrength = manualStrength !== null && Math.abs(manualStrength - (review?.restore ? strengths[review.indices[0]] : 1)) > 1e-8
   function saveReview(strength: number | null) {
-    if (!review || (strength !== null && (!reviewReady || heard !== 3))) return
+    if (!review || (strength !== null && (!reviewReady || (review.guided ? heard !== 3 : !changedStrength)))) return
     const next = withReview(session, review, strength)
     update({ reviews: next.reviews, balanceEnd: next.balanceEnd })
     preview(null)
@@ -638,6 +643,7 @@ export function Music({ session, update, correction, rawPreference, compensation
       {fine && !exploring && <span className="mu-progress">{review || pad ? 'Sweep check' : adjustmentLabel} <small>Full mix</small></span>}
       {compare && !unchanged && <button onClick={() => go('Export')}>Export tuning <Icon name="next" /></button>}
     </header>
+    {onBalance && !review && <SweepStrength session={session} update={update} compact={!firstRound || complete} />}
     {empty ? <p>Your tuning matches the original. Add an EQ file or try a round in Balance.</p> : deck.panel}
     {pad ? <section className="mu-listen">
       <div className="row wrap mu-question">
@@ -666,7 +672,7 @@ export function Music({ session, update, correction, rawPreference, compensation
             <span role="status"><Icon name="check" size={16}/> Sweep · {lastReview.second
               ? `Saved ${lastReview.indices.length + lastReview.second.indices.length} adjustments`
               : <>{reviewedSpot} · {lastReview.strength === null ? 'No change'
-              : lastReview.strength === 0 ? 'Off' : lastReview.local === 'scale'
+              : lastReview.strength === 0 ? 'Off' : lastReview.local === 'scale' || lastReview.local === 'estimatedScale'
               ? lastReview.strength === 1 ? 'Unchanged' : `Reduced by ${Math.round(100 * (1 - lastReview.strength))}%`
               : `${Math.round(100 * lastReview.strength)}% strength`}</>}</span>
           <div className="row">
@@ -688,7 +694,9 @@ export function Music({ session, update, correction, rawPreference, compensation
         layer={layer} setLayer={hasCorrection || filters.length ? setGraphLayer : undefined} hasBase={!!session.base.length}
         {...{ filters, onFilters, manualOpen, setManualOpen, withoutManual, hasCorrection }}
         solo={deck.solo} onSoloChange={deck.setSolo} ready={deck.ready} onTry={() => tryRange(selection)}
-        review={{ marks, strengths, fixed, picked, setPicked, pairSuggestion, openPad, onTry: indices => checkMarks(indices, false), changed: strengths.some(s => s !== 1),
+        review={{ marks, strengths, fixed, picked, setPicked, pairSuggestion, openPad, onTry: indices => checkMarks(indices, false),
+          options: <SweepStrength session={session} update={update} compact />,
+          changed: !!reviews?.some(r => r.strength !== null) && strengths.some(s => s !== 1),
           onSet: setStrength, onReset: () => setStrength(strengths.flatMap((s, i) => s !== 1 ? [i] : []), 1) }}
         presets={<BroadPresets onChoose={tryPair} />} />
     </> : complete ? <section className="mu-complete">
@@ -721,9 +729,10 @@ export function Music({ session, update, correction, rawPreference, compensation
     </section> : review ? <section className="mu-balance">
       <div className="row mu-question">
         <div>
-          <h2 ref={question} tabIndex={-1}>Which would you keep?</h2>
+          <h2 ref={question} tabIndex={-1}>{review.guided ? 'Which would you keep?' :
+            `Adjust ${review.indices.length === 1 ? `${formatNumber(center(marks[review.indices[0]]))} Hz` : `${review.indices.length} sweep marks`}`}</h2>
           <p>{review.guided ? 'One version is your current EQ. The other leaves out one Sweep correction. Switch a few times to compare.'
-            : <>Play A and B to hear the selected {review.indices.length === 1 ? 'adjustment' : 'adjustments'} {review.restore ? 'off and at original strength' : 'on and off'}, or use the slider to blend them.</>}</p>
+            : <>A turns the correction off. B uses {review.restore ? 'the full sweep adjustment' : 'the current strengths'}. Drag to choose how much to keep.</>}</p>
         </div>
         {keys}
       </div>
@@ -733,11 +742,13 @@ export function Music({ session, update, correction, rawPreference, compensation
           <Icon name="play" size={17} /> {letters[side]}
         </button>)}</div> : <BalanceSlider value={value} move={move} play={playSide} ready={reviewReady} />}
       <div className="row mu-decide">
-        <div>{playback}
+        <div>{manualStrength === null ? playback : <span className="mu-playing">
+          {Math.round(manualStrength * 100)}% {review.restore ? 'of the sweep adjustment' : 'of the current strengths'}</span>}
           <small role="status">{checkedPair?.same ? 'These marks have no effect within your EQ limits.'
             : weakPassage ? 'The difference may be hard to hear here. Try another passage or song.'
+            : !review.guided ? null
             : !heardAll ? deck.live ? 'Try both versions while the same voice or instrument is playing.' : 'Listen to both versions before choosing.'
-            : review.guided ? 'No preference keeps your current tuning.' : 'Cancel to keep your current tuning.'}</small>
+            : 'No preference keeps your current tuning.'}</small>
         </div>
         <div className="row mu-actions">
           {review.guided ? <>
@@ -746,8 +757,8 @@ export function Music({ session, update, correction, rawPreference, compensation
             <button className="ghost" onClick={() => heardAll ? saveReview(null) : preview(null)}>{heardAll ? 'No preference' : 'Skip'}</button>
           </> : <>
             <button onClick={() => preview(null)}>Cancel</button>
-            <button className="primary" onClick={() => saveReview(strengthAt(review, value))} disabled={!heardAll || !reviewReady}>
-              Save choice <Icon name="check" size={17} />
+            <button className="primary" onClick={() => saveReview(manualStrength)} disabled={!changedStrength || !reviewReady}>
+              Save changes <Icon name="check" size={16} />
             </button>
           </>}
         </div>

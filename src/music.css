@@ -10,6 +10,22 @@
 .mu-title { justify-content: flex-start; gap: 4px 18px }
 .mu-preference { display: block; color: var(--step); font-weight: 650 }
 .mu-slider-cue { color: var(--fine); font-weight: 680 }
+.mu-strength { --step: var(--mint); border-block: 1px solid var(--line); padding-block: 16px }
+.mu-strength-row { display: flex; align-items: center; justify-content: space-between; gap: 12px 28px }
+.mu-strength .seg { flex: none }
+.mu-strength .ghost { color: var(--step); min-height: 28px; padding: 0; gap: 9px; font-size: 15px; font-weight: 720 }
+.mu-strength .ghost[aria-expanded=true] svg:last-child { transform: rotate(180deg) }
+.mu-strength p { max-width: 80ch; font-size: 14px; margin-top: 6px; text-wrap: pretty }
+.mu-strength strong { color: var(--fg) }
+.mu-strength small { display: block; margin-top: 4px }
+.mu-strength > div[id] { padding-block: 6px 2px }
+.mu-strength[data-compact] { border-top: 0; padding-block: 0 12px }
+.mu-strength[data-compact] .ghost { font-size: 14px }
+@media (max-width: 670px) {
+  .mu-strength-row { flex-wrap: wrap }
+  .mu-strength .seg { width: 100% }
+  .mu-strength .seg button { flex: 1 }
+}
 .mu-round { display: flex; align-items: center; gap: 12px }
 .mu-round button { padding: 6px; font-size: 13px }
 .mu-axis-x { color: var(--pink) }

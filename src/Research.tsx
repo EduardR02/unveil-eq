@@ -51,7 +51,7 @@ export function ResearchSetting({ checked, status }: { checked: boolean; status?
       What gets shared? <Icon name="chevron" size={16} />
     </button>
     <div id={details} hidden={!open}>
-      <p>We study how people tune the same headphones. When you export, we save the date, headphone model if listed, starting target, Sweep settings and marks, listening choices, fine adjustments, upper EQ limit and EQ curves.</p>
+      <p>We study how people tune the same headphones. When you export, we save the date, headphone model if listed, starting target, sweep settings, marks and strength estimates, listening choices, fine adjustments, upper EQ limit and EQ curves.</p>
       <p>If you review Sweep marks, we include which marks you checked together, the type and order of each check, how much you kept or whether you heard a tie, and any automatic rebalancing.</p>
       <p>For saved comparisons, we include how many different local files you played, whether you used tab audio and how many rounds these counts cover. We can’t identify songs in a shared tab.</p>
       <p>Ratings and comments are only sent through Give feedback. A random code lets us match feedback to this tuning if sharing is on when you send it.</p>
@@ -76,7 +76,7 @@ function current(session: Session) {
   const entry = contributions.get(session.choices)
   const last = entry?.session
   return last && last.marks === session.marks && last.upperHz === session.upperHz
-    && last.reviews === session.reviews && last.settings === session.settings
+    && last.reviews === session.reviews && last.sweepMode === session.sweepMode && last.settings === session.settings
     && last.base === session.base && last.name === session.name && last.startingTarget === session.startingTarget
     && last.pass === session.pass && last.balanceEnd === session.balanceEnd ? entry : undefined
 }

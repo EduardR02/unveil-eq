@@ -1,5 +1,6 @@
 import { clamp } from './grid'
-import { center, held, region, suspect, width, type Settings } from './session'
+import { center, held, region, width, type Settings } from './session'
+import { suspect } from './sweep-strength'
 import { duration, fraction, shift } from './sweep-time'
 import type { Mark } from './inference'
 

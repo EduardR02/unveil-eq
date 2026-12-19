@@ -35,7 +35,8 @@ export function selectReview(session: Session, current: Curve, contrast?: (focus
 
 export function withReview(session: Session, { indices, guided, restore }: ReviewRound, strength: number | null): Session {
   const after = session.choices.length
-  const review: SweepReview = { indices, guided, strength, after, local: restore ? 'set' : 'scale' }
+  const local = restore ? 'set' : session.sweepMode === 'partial' ? 'estimatedScale' : 'scale'
+  const review: SweepReview = { indices, guided, strength, after, local }
   return { ...session, reviews: [...(session.reviews ?? []), review], balanceEnd: session.balanceEnd ?? after }
 }
 

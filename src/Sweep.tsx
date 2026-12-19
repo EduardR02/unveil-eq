@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { clamp, type Curve } from './grid'
-import { center, correction, number, player, suspect, type Session, type Settings, type Stage, type Update } from './session'
+import { center, correction, number, player, type Session, type Settings, type Stage, type Update } from './session'
+import { suspect } from './sweep-strength'
 import { duration } from './sweep-time'
 import { capture, context, describe, fading, guarded, loopOffset, nudge, observe, refine, resize, reviewMark, sizes, type Review } from './sweep-model'
 import { remember, undo, type Observations } from './sweep-history'
@@ -596,7 +597,7 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
     </div>
     {error && <p className="sw-warning" role="alert">{error}</p>}
     {(!!session.choices.length || session.balanceEnd !== undefined || !!session.reviews?.length) && <p className="sw-note">
-      Sweep plays your original marks without Balance or music check edits.
+      Sweep plays your original marks at full strength, without Balance or music edits.
       {!!session.reviews?.length && ' Changing a mark resets only its own music adjustment.'}
     </p>}
     {!review && <div inert={scrubbing}>

@@ -10,7 +10,9 @@ During the tone sweep, hold **Space** or **Mark spot** through a sudden jump or 
 
 Use your own music files, or share a tab in desktop Chrome or Edge to listen to a song from [the playlist](https://www.youtube.com/playlist?list=PLeL_TpPY9tg8) or another site. You can loop the last few seconds of tab audio. The loop stays available if you close the music tab.
 
-Unveil EQ keeps the sweep corrections separate from your music preferences, so you can fine-tune the balance without redoing the sweep. Compare the result with your previous EQ and export a parametric EQ preset in Equalizer APO format.
+Sweep plays your full corrections. On music, new sessions start with smaller adjustments because a sweep alone can’t distinguish your ears’ natural response from the headphones’ sound. Choose **Full · 100%** in Balance to skip the estimate, or set individual strengths in **Fine tune → Review sweep marks**. Those settings carry through to export and stay separate from your musical preferences.
+
+Compare the result with your previous EQ and export a parametric EQ preset in Equalizer APO format.
 
 To match loudness by ear, open **Listening options → Manual**. Switch between A and B on the same passage and adjust the slider until they sound equally loud. In **Compare**, do this in **Listen** before starting a blind test. The adjustment affects playback only, not your exported EQ.
 

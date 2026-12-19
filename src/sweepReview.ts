@@ -1,20 +1,31 @@
 import { clamp, flat, index, N, OCT, type Curve } from './grid'
 import type { Choice, Mark } from './inference'
-import { correction, idCurve, type Session, type SweepReview } from './session'
+import { correction, idCurve, type Session } from './session'
 import { limitEQ } from './upperEQ'
+import { estimatedStrengths } from './sweep-strength'
 
 function setStrength(levels: number[], marks: Mark[], indices: number[], strength: number, scale = false) {
   for (const i of indices) if (!marks[i].excluded) levels[i] = scale ? levels[i] * strength : strength
 }
 
-export function reviewStrengths(marks: Mark[], reviews?: SweepReview[]): number[] {
-  const strengths = new Array<number>(marks.length).fill(1)
-  if (!reviews) return strengths
+export function reviewStrengths({ marks, reviews, sweepMode }: Pick<Session, 'marks' | 'reviews' | 'sweepMode'>): number[] {
+  const estimated = sweepMode === 'partial' || reviews?.some(r => r.local === 'estimatedScale')
+    ? estimatedStrengths(marks) : undefined
+  if (!reviews?.length) return estimated ?? new Array<number>(marks.length).fill(1)
+  const strengths = new Array<number>(marks.length)
   for (const { indices, strength, local, second } of reviews) {
     if (strength === null) continue
-    setStrength(strengths, marks, indices, strength, local === 'scale')
+    // A group blend scales what was actually playing when the vote was
+    // recorded. Switching modes later only affects unreviewed marks.
+    if (local === 'scale' || local === 'estimatedScale') {
+      for (const i of indices) {
+        const original = local === 'estimatedScale' ? estimated![i] : 1
+        strengths[i] = (strengths[i] ?? original) * strength
+      }
+    } else setStrength(strengths, marks, indices, strength)
     if (second) setStrength(strengths, marks, second.indices, second.strength)
   }
+  for (let i = 0; i < marks.length; i++) strengths[i] ??= sweepMode === 'partial' ? estimated![i] : 1
   return strengths
 }
 
@@ -59,7 +70,8 @@ export function reviewableMarks(marks: Mark[], upperHz?: number) {
   return parts.map(part => reachesMix(part, fade))
 }
 
-function replay({ marks, reviews, choices, upperHz }: Session) {
+function replay(session: Session) {
+  const { marks, reviews, choices, upperHz } = session
   const { original, parts, fade } = contributions(marks, upperHz)
   const end = audibleBins(upperHz)
   let sweep = original, compensation = idCurve
@@ -67,10 +79,12 @@ function replay({ marks, reviews, choices, upperHz }: Session) {
   // Local checks don't depend on Balance. Reuse the same contributions for
   // all saved levels and skip projection work entirely in that case.
   if (!reviews?.some(r => !r.local && r.strength !== null)) {
-    const levels = reviewStrengths(marks, reviews)
+    const levels = reviewStrengths(session)
     return { sweep: render(levels), compensation, strengths: levels, parts, fade }
   }
-  const strengths = reviewStrengths(marks)
+  // Older projection-based decisions were all made on a full-strength sweep.
+  // Preserve their compensation before applying modern music-only edits.
+  const strengths = new Array<number>(marks.length).fill(1)
   const mask = protection(marks, end), axes: Axis[] = []
   // A deliberate interior position gives a line optimum, not an absolute
   // target. Remember the sweep and compensation actually playing at the time
@@ -191,13 +205,14 @@ function replay({ marks, reviews, choices, upperHz }: Session) {
   }
   commit()
 
-  if (reviews?.some(r => r.local)) sweep = render(strengths)
-  return { sweep, compensation, strengths, parts, fade }
+  const final = reviewStrengths(session)
+  return { sweep: render(final), compensation, strengths: final, parts, fade }
 }
 
 export function reviewedLayers(session: Session, base = session.base.length ? new Float64Array(session.base) : idCurve) {
   const { marks, reviews } = session
-  if (!reviews?.some(r => r.strength !== null && (r.strength !== 1 || r.second && r.second.strength !== 1))) {
+  if (!marks.length || (session.sweepMode !== 'partial' && !reviews?.some(r =>
+    r.strength !== null && (r.local === 'estimatedScale' || r.strength !== 1 || r.second && r.second.strength !== 1)))) {
     return { correction: correction(base, marks), compensation: idCurve }
   }
   const { sweep, compensation } = replay(session)

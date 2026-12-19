@@ -19,6 +19,7 @@ type PlotProps = {
 }
 type Review = {
   marks: Mark[]; strengths: number[]; fixed: boolean; changed: boolean
+  options: React.ReactNode
   picked: Set<number>; setPicked: (next: Set<number>) => void
   pairSuggestion?: Axes; openPad: (axes: Axes) => void
   onTry: (indices: number[]) => void; onSet: (indices: number[], strength: 0 | 1) => void; onReset: () => void
@@ -76,7 +77,7 @@ function useSweepMarks({ marks, strengths, fixed, changed, picked, setPicked, pa
   }
 
   const guidance = !spots.length ? 'None of these marks affect the current EQ. Check the upper limit in Settings.'
-    : !count ? <>Some peaks and dips come from the shape of your ears. <strong>A smoother sweep doesn’t always sound better in music.</strong> Listen with and without a correction to decide how much to keep.</>
+    : !count ? <>A smoother sweep doesn’t always sound better in music. <strong>Choose a mark to adjust its strength</strong> while you listen to your full EQ.</>
     : !ready ? 'Choose music above to hear how the selected corrections affect your tuning.'
     : mixed && !axes ? 'Some marks are off. Restore them to compare the whole selection, or pick two marks to adjust separately.'
     : axes ? <>Compare {grouped ? 'all selected marks' : 'both marks'} together, or adjust the two {grouped ? 'groups' : 'marks'} independently. The rest of your EQ stays the same.</>
@@ -93,7 +94,7 @@ function useSweepMarks({ marks, strengths, fixed, changed, picked, setPicked, pa
 
   const actions = <div className="ft-actions" role="group" aria-label="Sweep corrections">
     {!count && !!spots.length && <small>Select {spots.length === 1 ? 'the mark' : 'marks'} on the graph or below to compare {spots.length === 1 ? 'it' : 'them'} in your music.</small>}
-    {!count && changed && <button className="ghost" title="Restore all Sweep corrections to 100%" onClick={onReset}>Restore all</button>}
+    {!count && changed && <button className="ghost" onClick={onReset}>Set all to 100%</button>}
     {!!count && <>
       <button className="ghost ft-clear" aria-label="Clear selection" title="Clear selection" onClick={() => setPicked(new Set())}>
         {count} selected <Icon name="close" size={15} />
@@ -103,7 +104,7 @@ function useSweepMarks({ marks, strengths, fixed, changed, picked, setPicked, pa
     </>}
     {!!spots.length && !mixed && <button className={count && ready && !axes ? 'primary' : undefined}
       disabled={!count || !ready} onClick={() => onTry(selected)}>
-      <Icon name="headphones" size={16} />{count > 1 ? 'Compare together' : 'Compare on vs. off'}
+      <Icon name="headphones" size={16} />{count > 1 ? 'Compare together' : 'Adjust strength'}
     </button>}
     {!count && pairSuggestion && <button className="ghost ft-suggest" title={suggestionHint} onClick={() => {
       if (ready) openPad(pairSuggestion)
@@ -341,6 +342,7 @@ export function FineTune({ onRangeChange, onTry, upperHz, setLayer, hasBase, has
         <Icon name="wave" size={20} />Review sweep marks
       </button>
     </div>}
+    {sweep && review.options}
     <p className="ft-guidance">{sweep ? sweep.guidance : <>
       <strong>Does anything still sound off?</strong>{' '}
       {ready ? <>Drag on the graph to hear a range alone. Choose <b>Adjust</b> to compare changes to your preference in the full mix.</>

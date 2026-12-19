@@ -22,11 +22,35 @@ function heard(session: Session) {
 
 const peak = (curve: Curve) => Math.max(...curve.map(Math.abs))
 
+test('music weights the original adjustments, never the starting EQ, and old sessions retain full strength', () => {
+  const base = focusDirection('low', 1)
+  const marks = [mark(1300, 3, 18), mark(2700, -4, 18), mark(6300, 3), mark(8100, 5), mark(11500, -2)]
+  const session = { ...fresh(), base, marks }
+  const original = correction(new Float64Array(base), marks)
+  const heard = reviewedLayers(session)
+  const levels = reviewStrengths(session)
+  expect(levels).toEqual([0.5, 0.75, 0.25, 0, 0.6])
+  for (const [i, f] of [1300, 2700, 6300, 8100, 11500].entries()) {
+    const baseline = at(new Float64Array(base), f)
+    expect(at(heard.correction, f) - baseline).toBeCloseTo((at(original, f) - baseline) * levels[i], 4)
+  }
+  expect(heard.compensation).toEqual(flat())
+  expect(reviewedLayers({ ...session, sweepMode: 'full' }).correction).toEqual(original)
+  expect(reviewedLayers(decodeSession({ ...session, sweepMode: undefined })).correction).toEqual(original)
+  expect(correction(new Float64Array(base), session.marks)).toEqual(original)
+})
+
+test('repeated opposite marks do not introduce a new peak when weakened for music', () => {
+  const marks = [mark(6600, 3), { ...mark(6600, -3), pass: 2 }]
+  const current = reviewedLayers({ ...fresh(), marks }).correction
+  expect(peak(current)).toBeLessThan(0.1)
+})
+
 test('absolute strengths retain the actually heard innovations and ignore ties', () => {
   const marks = [mark(4000, 2), mark(4000, -4), mark(4040, 3)]
   const reviews = [review([0, 1, 2], 0.5), review([0], 0), review([2], 1), review([0, 1], null)]
   const session = { ...fresh(), marks, reviews }
-  expect(reviewStrengths(marks, reviews)).toEqual([0, 0.5, 1])
+  expect(reviewStrengths(session)).toEqual([0, 0.5, 1])
   const result = reviewedLayers(session)
   const first = correction(flat(), marks.slice(0, 1)), second = correction(flat(), marks.slice(0, 2))
   const original = correction(flat(), marks)
@@ -59,7 +83,7 @@ test('protected spans still bridge the starting EQ, without compensating through
 
 test('the broad treble contrast stays near its original value while a local boost goes away', () => {
   const shelf = focusDirection('high', 0)
-  const session = { ...fresh(), marks: [mark(5600, 6)], choices: [{ direction: shelf, value: 0 }] }
+  const session: Session = { ...fresh(), sweepMode: 'full', marks: [mark(5600, 6)], choices: [{ direction: shelf, value: 0 }] }
   const original = heard(session)
   const { correction, compensation } = reviewedLayers({ ...session, reviews: [review([0], 0, 1)] })
   const contrast = (curve: Curve) => curve.reduce((sum, db, i) => sum + db * shelf[i], 0)
@@ -107,7 +131,7 @@ test('interior optima replay in listening order, not as an orthogonal basis', ()
 test('later decisions leave a review frozen and hear its edits as their own baseline', () => {
   const marks = [mark(5200, 3, 24), mark(8500, 2, 18)]
   const first = review([0], 0, 0)
-  const session = { ...fresh(), marks, reviews: [first] }
+  const session: Session = { ...fresh(), sweepMode: 'full', marks, reviews: [first] }
   const before = reviewedLayers(session)
   const direction = focusDirection('high', 0)
   const choices = [{ direction, value: 0.3 }]
@@ -127,7 +151,7 @@ test('a later interior choice anchors to the earlier bounded compensation as wel
   const direction = Array.from(correction(flat(), marks.slice(0, 1)), db => db / 2)
   const choices = [{ direction, value: 0.8 }, { direction, value: 0 }]
   const reviews = [review([0], 0.5, 1)]
-  const session = { ...fresh(), marks, choices, reviews }
+  const session: Session = { ...fresh(), sweepMode: 'full', marks, choices, reviews }
   const before = heard(session)
   reviews.push(review([1], 0, 2))
   const after = heard(session)
@@ -157,7 +181,7 @@ test('restoring an unrelated mark brings back the prior saturated mix, not a fre
   const marks = [mark(2400, 5, 14), mark(5300, -3, 10)]
   const direction = Array.from(correction(flat(), marks.slice(0, 1)), db => db / 2)
   const choices = [{ direction, value: 0.8 }]
-  const session = { ...fresh(), marks, choices, reviews: [review([0], 0.5, 1)] }
+  const session: Session = { ...fresh(), sweepMode: 'full', marks, choices, reviews: [review([0], 0.5, 1)] }
   const current = reviewedLayers(session)
   const next = (strength: number) => reviewedLayers({ ...session, reviews: [...session.reviews, review([1], strength, 1)] })
   expect(next(1)).toEqual(current)
@@ -238,7 +262,7 @@ test('one question never bundles unrelated spots, even when both are boosts', ()
 test('a consequential narrow boost outranks many cuts and repeated passes stay together', () => {
   const cuts = Array.from({ length: 20 }, (_, i) => mark(hz(50 + 30 * i), -3))
   const marks = [mark(7000, 3), ...cuts, { ...mark(7000, 2), pass: 2 }]
-  const candidates = reviewCandidates({ ...fresh(), marks })
+  const candidates = reviewCandidates({ ...fresh(), sweepMode: 'full', marks })
   expect(candidates[0].indices).toEqual([0, marks.length - 1])
   expect(candidates.every(c => c.indices.length <= 2)).toBe(true)
   for (let i = 1; i < candidates.length; i++) expect(candidates[i].score).toBeLessThanOrEqual(candidates[i - 1].score)

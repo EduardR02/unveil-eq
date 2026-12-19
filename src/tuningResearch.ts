@@ -5,6 +5,7 @@ import { codes, fingerprint } from './measurementIndex'
 import type { Session, SweepReview } from './session'
 import { listeningSummary, type ListeningSummary } from './listening'
 import { limitEQ, maxUpperHz, minUpperHz } from './upperEQ'
+import { estimatedStrengths } from './sweep-strength'
 
 // Sample i is at 20 * 2 ** (i / binsPerOctave) Hz, including both endpoints.
 // Save the curves in hundredths of a dB. A/B axes are smoother and use tenths.
@@ -21,9 +22,9 @@ function sample(curve: ArrayLike<number>, binsPerOctave: number, scale: number, 
 
 const hundredths = (n: number) => Math.round(n * 100) / 100
 
-const reviewMode = { rebalanced: 0, scale: 1, set: 2, direct: 3 } as const
+const reviewMode = { rebalanced: 0, scale: 1, set: 2, direct: 3, estimatedScale: 4 } as const
 type ReviewData = {
-  indices: number[]; strength: number | null; after: number; guided: 0 | 1; mode: 0 | 1 | 2 | 3
+  indices: number[]; strength: number | null; after: number; guided: 0 | 1; mode: typeof reviewMode[keyof typeof reviewMode]
   second: { indices: number[]; strength: number } | null
 }
 
@@ -60,10 +61,16 @@ export function tuningPayload(session: Session, correction: Curve, final: Curve,
   // EQ, Sweep correction or manual filters. Local reviews add no projection.
   const projected = reviews?.some(r => !r.local && r.strength !== null)
   const tonal = projected ? limitEQ(preference(choices), upperHz) : final
-  const schema = reviews?.length ? {
-    version: 2 as const, reviews: reviews.map(reviewData),
+  const estimates = session.sweepMode === 'partial' && marks.some(m => !m.excluded && m.db)
+    || reviews?.some(r => r.local === 'estimatedScale')
+  const history = {
+    reviews: reviews?.map(reviewData) ?? [],
     compensation: projected ? sample(final, curveBins, 100, tonal) : null,
-  } : { version: 1 as const }
+  }
+  const schema = estimates ? {
+    version: 3 as const, ...history, sweepMode: session.sweepMode ?? 'full',
+    estimatedStrengths: estimatedStrengths(marks).map((level, i) => marks[i].excluded ? null : level),
+  } : reviews?.length ? { version: 2 as const, ...history } : { version: 1 as const }
 
   // A listener can resume Balance after fine-tuning. Replay the actual prefix
   // through the last guided choice, including edits already heard at that point.
@@ -98,7 +105,8 @@ type Tuning = {
   choices: { fineTune: boolean; range: number[] | null; value: number | null; direction: number[] }[]
   correction: number[] | null; afterBalance: number[]; preference: number[]
   tuningRef: string
-} & ({ version: 1 } | { version: 2; reviews: ReviewData[]; compensation: number[] | null })
+} & ({ version: 1 } | ({ reviews: ReviewData[]; compensation: number[] | null } &
+  ({ version: 2 } | { version: 3; sweepMode: 'partial' | 'full'; estimatedStrengths: (number | null)[] })))
 
 // Check the exact JSON shape on both sides. No free text or extension fields,
 // including inside settings, observations and choices that become JSON columns.
@@ -132,8 +140,8 @@ function validStrength(value: unknown): value is number {
   return between(value, 0, 1) && value === hundredths(value)
 }
 
-function validReviews(reviews: unknown, marks: Session['marks'], choices: number, compensation: unknown) {
-  if (!Array.isArray(reviews) || !reviews.length || reviews.length > maxReviews) return false
+function validReviews(reviews: unknown, marks: Session['marks'], choices: number, compensation: unknown, estimates: boolean) {
+  if (!Array.isArray(reviews) || (!estimates && !reviews.length) || reviews.length > maxReviews) return false
   let previous = 0, hadGuided = false, projected = false
   const used = new Set<number>()
   function group(indices: unknown) {
@@ -149,7 +157,7 @@ function validReviews(reviews: unknown, marks: Session['marks'], choices: number
     const { indices, strength, after, guided, mode, second } = review
     used.clear()
     if (!group(indices) || !integer(after, previous, choices) || !integer(guided, 0, 1) || guided && hadGuided
-      || !integer(mode, reviewMode.rebalanced, reviewMode.direct)
+      || !integer(mode, reviewMode.rebalanced, estimates ? reviewMode.estimatedScale : reviewMode.direct)
       || mode === reviewMode.direct && (guided || strength !== 0 && strength !== 1)
       || !(strength === null && second === null || validStrength(strength))) return false
     if (second !== null && (guided || mode !== reviewMode.set || !fields(second, ['indices', 'strength'])
@@ -180,13 +188,15 @@ export function validFeedback(data: unknown): data is Feedback & { tuningRef: st
 const tuningKeys = ['version', 'catalog', 'model', 'target', 'settings', 'pass', 'upperHz', 'marks', 'balanceEnd',
   'balanceComplete', 'choices', 'correction', 'afterBalance', 'preference', 'tuningRef', 'listening']
 const reviewedKeys = [...tuningKeys, 'reviews', 'compensation']
+const estimatedKeys = [...reviewedKeys, 'sweepMode', 'estimatedStrengths']
 
 export function validTuning(data: unknown): data is Tuning {
-  if (!fields(data, tuningKeys) && !fields(data, reviewedKeys)) return false
+  if (!fields(data, tuningKeys) && !fields(data, reviewedKeys) && !fields(data, estimatedKeys)) return false
   if (!validRef(data.tuningRef)) return false
   const { model, target, settings, pass, upperHz, marks, balanceEnd, balanceComplete, choices, correction } = data
   const reviewed = Object.hasOwn(data, 'reviews')
-  if (data.version !== (reviewed ? 2 : 1) || data.catalog !== fingerprint || !(model === null || integer(model, 0, codes.length - 1))) return false
+  const estimates = Object.hasOwn(data, 'estimatedStrengths')
+  if (data.version !== (estimates ? 3 : reviewed ? 2 : 1) || data.catalog !== fingerprint || !(model === null || integer(model, 0, codes.length - 1))) return false
   const usage = data.listening
   if (usage !== null && !(fields(usage, ['rounds', 'files', 'tab'])
     && Array.isArray(choices) && integer(usage.rounds, 1, choices.length)
@@ -202,7 +212,10 @@ export function validTuning(data: unknown): data is Tuning {
       && between(m.lo, 20, 20000) && between(m.hi, 20, 20000) && m.lo < m.hi
       && between(m.db, -36, 36) && integer(m.pass, 1, pass) && typeof m.excluded === 'boolean')
     && Array.isArray(choices) && choices.length <= maxChoices && choices.every(validChoice)
-    && (!reviewed || validReviews(data.reviews, marks, choices.length, data.compensation))
+    && (!estimates || (data.sweepMode === 'partial' || data.sweepMode === 'full')
+      && Array.isArray(data.estimatedStrengths) && data.estimatedStrengths.length === marks.length
+      && data.estimatedStrengths.every((level, i) => marks[i].excluded ? level === null : validStrength(level)))
+    && (!reviewed || validReviews(data.reviews, marks, choices.length, data.compensation, estimates))
     && typeof balanceComplete === 'boolean' && (balanceEnd === null || balanceComplete && integer(balanceEnd, 0, choices.length))
     && (marks.length > 0 || choices.length > 0 || target === 'Diamond' || target === 'AutoEq')
     && (target === null ? correction === null : samples(correction, curveBins, -4800, 4200))

@@ -4,8 +4,8 @@ import { MusicFilter, outputGain, renderSweep, soloSections, spliceLoop, sweepLe
 import { fraction, pitch } from './sweep-time'
 import { passagePower, type PassageIndex } from './passage'
 import { matchLoop, playbackTrim, usesMusicMatch, type Comparison, type Match, type Setting } from './loudness'
-import { LIVE_SILENCE_RMS, LiveSpectrum, type LiveState } from './liveMatch'
-import { LiveRecorder } from './liveRing'
+import { LiveSpectrum, type LiveState } from './liveMatch'
+import { LIVE_SILENCE_RMS, LiveRecorder } from './liveRing'
 
 const FADE = 0.009
 const GLIDE = 0.003
@@ -27,7 +27,7 @@ type Excerpt = Window & { loop: AudioBuffer; power: Match['power'] }
 type Branch = Setting & { filter: ConvolverNode; mix: GainNode; trim: GainNode; bakedDb: number; trimDb: number }
 type Signal = {
   input: GainNode; eq: MusicFilter; bank: EQBank; monitor: Monitor
-  changing: boolean; pending?: Setting & { alternate?: Setting }
+  changing: boolean; pending?: Setting & { alternate?: Setting; blind: boolean }
 }
 type Playhead = { from: number; duration: number; offset: number; started: number }
 type Music = Voice & Playhead & { kind: 'music'; signal: Signal }
@@ -114,13 +114,32 @@ function sameCurve(a?: Curve, b?: Curve) {
   return true
 }
 
+type ProfileFade = { start: number; from: number; center?: number; end: number }
+
+// Blind draws and A/B/X switches always pass through the same brief equal
+// blend, even when both labels mean the same EQ. The two warm, phase-aligned
+// paths sum to unity throughout. Retarget from the mix at the scheduled frame.
+export function profileFade(start: number, swap: boolean, blind: boolean, previous?: ProfileFade): ProfileFade {
+  let active = 1
+  if (previous && start < previous.end) {
+    const { from, center, end } = previous
+    if (center === undefined) active = 1 - (end - start) / EQ_FADE
+    else if (start < center) active = 0.5 + (from - 0.5) * (center - start) / EQ_FADE
+    else active = 1 - 0.5 * Math.min(1, (end - start) / EQ_FADE)
+  }
+  const from = clamp(swap ? 1 - active : active, 0, 1)
+  if (!blind) return { start, from, end: start + (1 - from) * EQ_FADE }
+  const center = start + EQ_FADE
+  return { start, from, center, end: center + 0.05 + EQ_FADE }
+}
+
 // Feed both Compare filters from the first source frame. A newly connected
 // convolver lacks the preceding bass cycles, even with a short warm-up.
 class EQBank {
   readonly mix: GainNode
   active: Branch
   private alternate?: Branch
-  private fadeEnd = 0
+  private fade?: ProfileFade
   private position: number | null
 
   constructor(private readonly input: GainNode, output: GainNode, private readonly eq: MusicFilter,
@@ -188,7 +207,7 @@ class EQBank {
     branch.trimDb = db
     const now = this.input.context.currentTime
     const gain = 10 ** ((db - branch.bakedDb) / 20)
-    if (branch !== this.active && now >= this.fadeEnd) {
+    if (branch !== this.active && (!this.fade || now >= this.fade.end)) {
       branch.trim.gain.cancelScheduledValues(now).setValueAtTime(gain, now)
     } else {
       branch.trim.gain.setTargetAtTime(gain, now, time)
@@ -199,37 +218,40 @@ class EQBank {
     return sameCurve(this.active.curve, curve) && sameCurve(this.active.right, right)
   }
 
-  select(curve: Curve, right?: Curve, alternate?: Setting) {
+  select(curve: Curve, right?: Curve, alternate?: Setting, blind = false) {
     const { active, alternate: other } = this
     if (!other || !alternate) return !other && !alternate && this.matches(curve, right)
     const same = active.curve === curve && active.right === right
-    if (same && other.curve === alternate.curve && other.right === alternate.right) return true
-    const now = this.input.context.currentTime
-    if (same && now >= this.fadeEnd) {
-      // Only the silent profile changed. Preserve the playing filter's history.
-      this.alternate = this.branch(this.mix, 0, alternate.curve, alternate.right)
-      this.disconnect(other)
-      return true
+    if (same) {
+      if (other.curve !== alternate.curve || other.right !== alternate.right) {
+        // Only the silent profile changed. Preserve the playing filter's history.
+        if (this.fade && this.input.context.currentTime < this.fade.end) return false
+        this.alternate = this.branch(this.mix, 0, alternate.curve, alternate.right)
+        this.disconnect(other)
+        return true
+      }
+      if (!blind) return true
+    } else {
+      if (other.curve !== curve || other.right !== right ||
+          active.curve !== alternate.curve || active.right !== alternate.right) return false
+      this.active = other
+      this.alternate = active
     }
-    if (other.curve !== curve || other.right !== right ||
-        active.curve !== alternate.curve || active.right !== alternate.right) return false
 
-    // The target rises at a fixed rate, so the remaining time gives the
-    // other side's current gain, including a reversal partway through a fade.
     // Put both channel ramps on the same future render block. Cancelling
     // an in-flight ramp at currentTime can rewind it by a quantum.
-    const when = playbackStart(this.input.context)
-    const incoming = clamp((this.fadeEnd - when) / EQ_FADE, 0, 1)
-    this.fadeEnd = when + (1 - incoming) * EQ_FADE
-    const ramp = (gain: AudioParam, start: number, end: number) => {
-      if (gain.cancelAndHoldAtTime) gain.cancelAndHoldAtTime(when)
-      else gain.cancelScheduledValues(when).linearRampToValueAtTime(start, when)
-      gain.setValueAtTime(start, when).linearRampToValueAtTime(end, this.fadeEnd)
+    const fade = this.fade = profileFade(playbackStart(this.input.context), !same, blind, this.fade)
+    const ramp = (gain: AudioParam, from: number, to: number) => {
+      if (gain.cancelAndHoldAtTime) gain.cancelAndHoldAtTime(fade.start)
+      else gain.cancelScheduledValues(fade.start).linearRampToValueAtTime(from, fade.start)
+      gain.setValueAtTime(from, fade.start)
+      if (fade.center !== undefined) {
+        gain.linearRampToValueAtTime(0.5, fade.center).setValueAtTime(0.5, fade.end - EQ_FADE)
+      }
+      gain.linearRampToValueAtTime(to, fade.end)
     }
-    ramp(active.mix.gain, 1 - incoming, 0)
-    ramp(other.mix.gain, incoming, 1)
-    this.active = other
-    this.alternate = active
+    ramp(this.active.mix.gain, fade.from, 1)
+    ramp(this.alternate!.mix.gain, 1 - fade.from, 0)
     return true
   }
 
@@ -403,8 +425,8 @@ export class Player {
     this.detachLiveBuffer()
     const ctx = this.context
     const source = ctx.createMediaStreamSource(stream)
-    const recorder = new LiveRecorder(ctx, source, onSeconds)
     const meter = new LiveSpectrum(ctx.sampleRate)
+    const recorder = new LiveRecorder(ctx, source, onSeconds, meter)
     this.liveTap = { stream, source, recorder, meter, eq: new MusicFilter(meter.base) }
     return recorder
   }
@@ -669,12 +691,12 @@ export class Player {
     gate.gain.value = 0
     const splitter = ctx.createChannelSplitter(2)
     const left = ctx.createAnalyser(), rightAnalyser = ctx.createAnalyser()
-    left.fftSize = rightAnalyser.fftSize = 4096
+    // A mute is not a new song. Reuse this tab's spectrum and level anchor.
+    const meter = tap?.meter ?? new LiveSpectrum(ctx.sampleRate)
+    left.fftSize = rightAnalyser.fftSize = meter.size
     source.connect(splitter)
     splitter.connect(left, 0)
     splitter.connect(rightAnalyser, 1)
-    // A mute is not a new song. Reuse this tab's spectrum and level anchor.
-    const meter = tap?.meter ?? new LiveSpectrum(ctx.sampleRate)
     const eq = tap?.eq ?? new MusicFilter(meter.base)
     const input = ctx.createGain()
     const monitor = new Monitor(ctx, this.master, this.solo)
@@ -685,7 +707,8 @@ export class Player {
 
     const bufL = new Float32Array(left.fftSize)
     const bufR = new Float32Array(rightAnalyser.fftSize)
-    let silentMs = 0, ticks = 0, dirty = false
+    let silentMs = 0, dirty = false
+    let sampledAt = ctx.currentTime, rematchAt = sampledAt + 0.6
     const voice: Live = {
       kind: 'live', stream, source, gate, splitter, left, right: rightAnalyser,
       meter, signal, comparison, onState, timer: 0,
@@ -712,32 +735,35 @@ export class Player {
     openGate()
     voice.timer = window.setInterval(() => {
       if (this.current !== voice) return
+      const now = ctx.currentTime, dt = now - sampledAt
+      if (dt <= 0) return
+      sampledAt = now
       left.getFloatTimeDomainData(bufL)
       rightAnalyser.getFloatTimeDomainData(bufR)
-      const { rms, updated } = meter.push(bufL, bufR, 0.2)
+      const { rms, updated } = meter.push(bufL, bufR, dt)
       const active = rms >= LIVE_SILENCE_RMS
-      silentMs = active ? 0 : silentMs + 200
+      silentMs = active ? 0 : silentMs + meter.intervalMs
       voice.onState?.({ active, level: Math.min(1, rms * 4), silentMs })
       if (updated) dirty = true
-      ticks++
-      if (ticks % 3 === 0 && dirty && usesMusicMatch(voice.comparison.mode)) {
+      if (now >= rematchAt && dirty && usesMusicMatch(voice.comparison.mode)) {
         dirty = false
+        rematchAt = now + 0.6
         signal.bank.rematch(matchLoop(meter.power, voice.comparison, signal.bank))
       }
-    }, 200)
+    }, meter.intervalMs)
     this.current = voice
   }
 
-  tune(curve: Curve, right?: Curve, alternate?: Setting): void {
+  tune(curve: Curve, right?: Curve, alternate?: Setting, blind = false): void {
     if (this.current?.kind !== 'music' && this.current?.kind !== 'live') return
     const music = this.current.signal, old = music.bank
-    if (old.select(curve, right, alternate)) {
+    if (old.select(curve, right, alternate, blind)) {
       music.pending = undefined
       return
     }
     // A different profile needs a fresh filter. Bound rapid
     // edits to two banks, retaining only the latest outstanding request.
-    if (music.changing) { music.pending = { curve, right, alternate }; return }
+    if (music.changing) { music.pending = { curve, right, alternate, blind }; return }
     const next = new EQBank(music.input, music.monitor.input, music.eq, old.match, 0, curve, right, alternate)
     music.bank = next
     music.changing = true
@@ -752,7 +778,7 @@ export class Player {
       music.changing = false
       const pending = music.pending
       music.pending = undefined
-      if (pending) this.tune(pending.curve, pending.right, pending.alternate)
+      if (pending) this.tune(pending.curve, pending.right, pending.alternate, pending.blind)
     }
     setTimeout(finish, 32)
   }

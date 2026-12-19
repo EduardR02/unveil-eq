@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test'
 import { flat, hz } from '../src/grid'
 import { matchLoop, playbackTrim, type Comparison } from '../src/loudness'
-import { LIVE_SILENCE_RMS, LiveSpectrum } from '../src/liveMatch'
-import { MIN_LIVE_CLIP_SECONDS, trimLiveClip } from '../src/liveRing'
-import { MusicFilter, musicTrimDb } from '../src/playback-dsp'
+import { LiveSpectrum } from '../src/liveMatch'
+import { LIVE_CLIP_SECONDS, LIVE_SILENCE_RMS, MIN_LIVE_CLIP_SECONDS, trimLiveClip } from '../src/liveRing'
+import { measureSpectrum, MusicFilter, musicTrimDb } from '../src/playback-dsp'
 
 const rate = 48000
 const tau = 2 * Math.PI
-const frameSize = 4096
+const frameSize = 16384
 
 function sineFrame(freqHz: number, amplitude = 0.25, phaseOffset = 0) {
   return Float32Array.from({ length: frameSize }, (_, i) =>
@@ -16,15 +16,16 @@ function sineFrame(freqHz: number, amplitude = 0.25, phaseOffset = 0) {
 
 test('LiveSpectrum prior produces finite musicTrimDb matching typical music and 0.5 headroom', () => {
   const meter = new LiveSpectrum(rate)
-  expect(meter.base.binHz).toBe(rate / frameSize)
-  expect(meter.base.leftPower.length).toBe(frameSize / 2 + 1)
-  expect(meter.base.rightPower.length).toBe(frameSize / 2 + 1)
+  const file = measureSpectrum(rate, rate, sineFrame(440))
+  expect(meter.base.binHz).toBe(file.binHz)
+  expect(meter.base.leftPower.length).toBe(file.leftPower.length)
+  expect(meter.base.rightPower.length).toBe(file.rightPower.length)
   expect(meter.base.reference).toBeCloseTo(0.0144, 6)
   expect(meter.power.reference).toBeCloseTo(0.0144, 6)
 
   // MusicFilter master = min(0.5, 0.06 / sqrt(0.0144)) = 0.5
   const filter = new MusicFilter(meter.base)
-  expect(filter.size).toBe(frameSize)
+  expect(filter.size).toBe(meter.size)
   const impulse = new Float32Array(filter.size)
   expect(filter.impulse(flat(), impulse)).toBeCloseTo(0, 6)
   let dc = 0
@@ -50,7 +51,7 @@ test('LiveSpectrum.push converges on 80 Hz bass vs 4 kHz treble so musicTrimDb m
   const bassBoost = flat().map((_, i) => hz(i) < 250 ? 6 : 0)
   const trebleBoost = flat().map((_, i) => hz(i) > 1500 ? 6 : 0)
 
-  // Fast warm-up within first 2 seconds (10 frames at 0.2s)
+  // Early match within the first 2 seconds (10 frames at 0.2s)
   for (let i = 0; i < 10; i++) {
     const frame = sineFrame(80, 0.25, i * 0.7)
     const res = meter.push(frame, frame, 0.2)
@@ -122,10 +123,10 @@ test('stereo L/R channels stay independent when L has bass and R has treble', ()
     expect(res.updated).toBe(true)
   }
 
-  const { leftPower, rightPower, binHz } = meter.power
+  const { leftPower, rightPower } = meter.power
   let leftLow = 0, leftHigh = 0, rightLow = 0, rightHigh = 0
   for (let i = 0; i < leftPower.length; i++) {
-    const f = i * binHz
+    const f = hz(i)
     if (f < 250) { leftLow += leftPower[i]; rightLow += rightPower[i] }
     else if (f > 1500) { leftHigh += leftPower[i]; rightHigh += rightPower[i] }
   }
@@ -141,6 +142,46 @@ test('stereo L/R channels stay independent when L has bass and R has treble', ()
   const leftBass = flat().map((_, i) => hz(i) < 250 ? 12 : 0)
   const rightTreble = flat().map((_, i) => hz(i) > 1500 ? 12 : 0)
   expect(musicTrimDb(meter.power, leftBass, rightTreble)).toBeLessThan(0.5)
+})
+
+test('live trims agree with the captured passage through quiet fills and beat-synchronous attacks', () => {
+  const meter = new LiveSpectrum(rate)
+  const hop = Math.round(rate * meter.intervalMs / 1000)
+  const song = Float32Array.from({ length: 20 * hop }, (_, i) => {
+    const t = i / rate
+    // A kick in the first 80 ms of every other tick would always fall
+    // between 4096-sample snapshots. The quiet treble continues throughout.
+    const kick = Math.max(0, 1 - (i % (2 * hop)) / (0.08 * rate))
+    return 0.45 * kick * Math.sin(tau * 75 * t) + 0.018 * Math.sin(tau * 6000 * t)
+  })
+  const file = measureSpectrum(rate, rate, song)
+  const input = new Float32Array(meter.size + song.length)
+  input.set(song, meter.size)
+  let last = 0
+  for (let i = 1; i <= 20; i++) {
+    const end = i * hop + (i % 2 ? 128 : 0)
+    meter.push(input.subarray(end, end + meter.size), undefined, (end - last) / rate)
+    last = end
+  }
+  for (const curve of [flat().map((_, i) => hz(i) < 200 ? 9 : 0), flat().map((_, i) => hz(i) > 4000 ? 9 : 0)]) {
+    expect(Math.abs(musicTrimDb(meter.power, curve) - musicTrimDb(file, curve))).toBeLessThan(0.1)
+  }
+})
+
+test('old music ages out during silence without rewriting a playing comparison', () => {
+  const meter = new LiveSpectrum(rate)
+  const bass = flat().map((_, i) => hz(i) < 200 ? 8 : 0)
+  meter.push(sineFrame(80))
+  const playing = meter.power
+  // A suspended context hasn't delivered any new PCM.
+  meter.push(sineFrame(4000), undefined, 0)
+  expect(meter.power).toBe(playing)
+  const silence = new Float32Array(meter.size)
+  meter.push(silence, silence, LIVE_CLIP_SECONDS)
+  expect(meter.power).toBe(playing)
+  meter.push(sineFrame(4000, 0.01))
+  expect(musicTrimDb(meter.power, bass)).toBeGreaterThan(7.9)
+  expect(musicTrimDb(playing, bass)).toBeLessThan(0.1)
 })
 
 test('matchLoop keeps the active side steady while updating the alternate EQ trim', () => {

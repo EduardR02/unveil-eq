@@ -1,18 +1,15 @@
 import { FFT } from './fft'
-import { kWeight, type Spectrum } from './playback-dsp'
+import { N } from './grid'
+import { LIVE_CLIP_SECONDS, LIVE_SILENCE_RMS } from './liveRing'
+import { passageBins, type PassageBins } from './passage'
+import { kWeight, type LoopPower, type Spectrum } from './playback-dsp'
 
 export type LiveState = { active: boolean; level: number; silentMs: number }
 
-export const LIVE_SILENCE_RMS = 0.0018
-
-const FFT_SIZE = 4096
-const BINS = FFT_SIZE / 2 + 1
+const columns = 2 * N
 // Gives MusicFilter master = min(0.5, 0.06 / sqrt(0.0144)) = 0.5,
 // matching bundled tracks' headroom without clipping.
 const TARGET_REFERENCE = 0.0144
-const WARMUP_SECONDS = 2
-const WARMUP_TAU = 0.65
-const STEADY_TAU = 4.5
 
 export function canCaptureTab(): boolean {
   if (typeof navigator === 'undefined') return false
@@ -52,123 +49,114 @@ export async function captureTabAudio(): Promise<{ stream: MediaStream; label: s
 
 export class LiveSpectrum {
   readonly base: Spectrum
-  private readonly binHz: number
-  private readonly fft = new FFT(FFT_SIZE)
-  private readonly window = new Float64Array(FFT_SIZE)
-  private readonly kWeights = new Float64Array(BINS)
-  private readonly frameLeft = new Float64Array(BINS)
-  private readonly frameRight = new Float64Array(BINS)
-  private readonly leftPower = new Float64Array(BINS)
-  private readonly rightPower = new Float64Array(BINS)
-  private _power: Spectrum
-  private activeSeconds = 0
+  readonly size: number
+  readonly intervalMs: number
+  private readonly fft: FFT
+  private readonly taper: Float64Array
+  private readonly project: PassageBins
+  private readonly history: Float64Array
+  private readonly times: Float64Array
+  private readonly sum = new Float64Array(columns)
+  private first = 0
+  private count = 0
+  private clock = 0
+  private snapshot?: LoopPower
 
-  constructor(rate: number) {
-    const binHz = rate / FFT_SIZE
-    this.binHz = binHz
-    for (let i = 0; i < FFT_SIZE; i++) {
-      this.window[i] = 0.5 * (1 - Math.cos(2 * Math.PI * i / FFT_SIZE))
-    }
-    const weight = kWeight(rate)
-    for (let i = 0; i < BINS; i++) {
-      const w = weight(i * binHz)
-      this.kWeights[i] = Number.isFinite(w) ? w : 0
-    }
-    const baseLeft = new Float64Array(BINS)
+  constructor(private readonly rate: number) {
+    // Match the file filter's bass resolution up to AnalyserNode's limit.
+    // Leave room for the overlap and timer jitter even at high output rates.
+    const size = this.size = Math.min(32768, 2 ** Math.ceil(Math.log2(rate / 3)))
+    this.intervalMs = Math.min(200, Math.floor(750 * size / rate))
+    this.fft = new FFT(size)
+    this.taper = Float64Array.from({ length: size / 8 }, (_, i) =>
+      Math.sin(Math.PI / 2 * (i + 0.5) / (size / 8)))
+    this.project = passageBins(rate, size, Math.round(rate * this.intervalMs / 1000))
+    this.times = new Float64Array(Math.ceil(LIVE_CLIP_SECONDS * 1000 / this.intervalMs) + 2)
+    this.history = new Float64Array(this.times.length * columns)
+
+    // Start immediately with a shared prior. Only the filter master uses
+    // this fixed level once actual tab audio is available.
+    const binHz = rate / size, weight = kWeight(rate)
+    const power = new Float64Array(size / 2 + 1)
     let sum = 0
-    for (let i = 1; i < BINS; i++) {
+    for (let i = 1; i < power.length; i++) {
       const hz = i * binHz
-      const v = this.kWeights[i] / (Math.max(hz, 40) * (1 + (hz / 14000) ** 2))
-      baseLeft[i] = v
-      sum += v
+      power[i] = weight(hz) / (Math.max(hz, 40) * (1 + (hz / 14000) ** 2))
+      sum += power[i]
     }
-    const channelScale = (TARGET_REFERENCE / 2) / (sum || 1)
-    for (let i = 1; i < BINS; i++) baseLeft[i] *= channelScale
-    const baseRight = new Float64Array(baseLeft)
-    this.base = { leftPower: baseLeft, rightPower: baseRight, reference: TARGET_REFERENCE, binHz }
-    this.leftPower.set(baseLeft)
-    this.rightPower.set(baseRight)
-    this._power = { leftPower: this.leftPower, rightPower: this.rightPower, reference: TARGET_REFERENCE, binHz }
+    const scale = TARGET_REFERENCE / (2 * sum)
+    for (let i = 1; i < power.length; i++) power[i] *= scale
+    this.base = { leftPower: power, rightPower: power, reference: TARGET_REFERENCE, binHz }
   }
 
-  get power(): Spectrum {
-    return this._power
+  get power(): LoopPower {
+    if (!this.count) return this.base
+    if (this.snapshot) return this.snapshot
+    // Never mutate a playing bank's reference between rematches. Normalize
+    // the whole passage once, not every quiet fill as if it were a chorus.
+    let total = 0
+    for (const value of this.sum) total += value
+    const scale = TARGET_REFERENCE / total
+    const power = this.sum.map(value => value * scale)
+    return this.snapshot = { leftPower: power.subarray(0, N), rightPower: power.subarray(N), reference: TARGET_REFERENCE }
   }
 
   reset(): void {
-    this.leftPower.set(this.base.leftPower)
-    this.rightPower.set(this.base.rightPower)
-    this.activeSeconds = 0
-    this._power = {
-      leftPower: this.leftPower,
-      rightPower: this.rightPower,
-      reference: this.base.reference,
-      binHz: this.binHz,
-    }
+    this.first = this.count = this.clock = 0
+    this.sum.fill(0)
+    this.snapshot = undefined
   }
 
-  push(left: Float32Array, right?: Float32Array, dtSeconds = 0.2): { rms: number; updated: boolean } {
-    const n = right ? Math.min(left.length, right.length, FFT_SIZE) : Math.min(left.length, FFT_SIZE)
-    if (!n) return { rms: 0, updated: false }
+  push(left: Float32Array, right?: Float32Array, dtSeconds = this.intervalMs / 1000): { rms: number; updated: boolean } {
+    const hop = Math.round(dtSeconds * this.rate)
+    if (hop <= 0) return { rms: 0, updated: false }
+    this.clock += hop
+    const { size, taper, fft } = this
+    const length = Math.min(left.length, right?.length ?? left.length, size)
+    if (!length) return { rms: 0, updated: false }
+    // Read the new samples plus a short overlap. The falling edge from
+    // the previous tick and this rising edge sum to unity in power, even
+    // when the audio clock advances by a different number of samples.
+    const edge = Math.min(taper.length, Math.floor(length / 2))
+    const n = Math.min(length, hop + edge)
+    const { real, imag } = fft
     let sumSq = 0
-    if (right) {
-      for (let i = 0; i < n; i++) {
-        const l = left[i], r = right[i]
-        sumSq += l * l + r * r
+    for (let i = 0, j = length - n; i < n; i++, j++) {
+      let w = i < edge ? taper[i] : 1
+      if (i >= n - edge) {
+        // A late timer can be followed by a very short hop. Where the
+        // two ramps overlap, count only the advance in cumulative power.
+        w = i < edge ? Math.sqrt(w * w - taper[i - hop] ** 2) : taper[n - 1 - i]
       }
-      sumSq /= 2 * n
-    } else {
-      for (let i = 0; i < n; i++) sumSq += left[i] * left[i]
-      sumSq /= n
+      const l = left[j], r = right ? right[j] : l
+      real[i] = l * w
+      imag[i] = r * w
+      sumSq += l * l + r * r
     }
-    const rms = Math.sqrt(sumSq)
+    const rms = Math.sqrt(sumSq / (2 * n))
     if (!Number.isFinite(rms) || rms < LIVE_SILENCE_RMS) {
       return { rms: Number.isFinite(rms) ? rms : 0, updated: false }
     }
+    real.fill(0, n)
+    imag.fill(0, n)
+    fft.transform()
 
-    const { real, imag } = this.fft
-    const { window, kWeights, frameLeft, frameRight, leftPower, rightPower } = this
-    for (let i = 0; i < n; i++) {
-      const w = window[i]
-      real[i] = left[i] * w
-      imag[i] = right ? right[i] * w : 0
+    // Silence ages the window but never replaces the last useful match.
+    const { times, history, sum } = this
+    const cutoff = this.clock - LIVE_CLIP_SECONDS * this.rate
+    while (this.count && (times[this.first] <= cutoff || this.count === times.length)) {
+      const row = this.first * columns
+      for (let i = 0; i < columns; i++) sum[i] = Math.max(0, sum[i] - history[row + i])
+      this.first = (this.first + 1) % times.length
+      this.count--
     }
-    if (n < FFT_SIZE) {
-      real.fill(0, n)
-      imag.fill(0, n)
-    }
-    this.fft.transform()
-
-    let frameTotal = 0
-    for (let i = 0; i < BINS; i++) {
-      const mirror = i ? FFT_SIZE - i : 0
-      const factor = i === mirror ? 0.25 : 0.5
-      const w = kWeights[i]
-      const pL = factor * ((real[i] + real[mirror]) ** 2 + (imag[i] - imag[mirror]) ** 2) * w
-      const pR = right
-        ? factor * ((real[i] - real[mirror]) ** 2 + (imag[i] + imag[mirror]) ** 2) * w
-        : pL
-      frameLeft[i] = pL
-      frameRight[i] = pR
-      frameTotal += pL + pR
-    }
-    if (frameTotal <= 1e-18) return { rms, updated: false }
-
-    const scale = TARGET_REFERENCE / frameTotal
-    const dt = Math.max(0.01, dtSeconds)
-    this.activeSeconds += dt
-    const tau = this.activeSeconds <= WARMUP_SECONDS ? WARMUP_TAU : STEADY_TAU
-    const alpha = 1 - Math.exp(-dt / tau)
-    const keep = 1 - alpha
-    let reference = 0
-    for (let i = 0; i < BINS; i++) {
-      const l = keep * leftPower[i] + alpha * frameLeft[i] * scale
-      const r = keep * rightPower[i] + alpha * frameRight[i] * scale
-      leftPower[i] = l
-      rightPower[i] = r
-      reference += l + r
-    }
-    this._power = { leftPower, rightPower, reference, binHz: this.binHz }
+    const next = (this.first + this.count) % times.length, row = next * columns
+    history.fill(0, row, row + columns)
+    this.project(fft, true, history, row)
+    for (let i = 0; i < columns; i++) sum[i] += history[row + i]
+    times[next] = this.clock
+    this.count++
+    this.snapshot = undefined
     return { rms, updated: true }
   }
 }

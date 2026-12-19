@@ -1,5 +1,6 @@
-import { LIVE_SILENCE_RMS } from './liveMatch'
+import type { LiveSpectrum } from './liveMatch'
 
+export const LIVE_SILENCE_RMS = 0.0018
 export const LIVE_CLIP_SECONDS = 15
 export const MIN_LIVE_CLIP_SECONDS = 1.5
 
@@ -73,7 +74,7 @@ export class LiveRecorder {
     ctx: AudioContext,
     private readonly source: MediaStreamAudioSourceNode,
     private readonly onSeconds: (seconds: number) => void,
-    maxSeconds = LIVE_CLIP_SECONDS,
+    private readonly meter: LiveSpectrum,
   ) {
     if (typeof AudioWorkletNode === 'undefined' || !ctx.audioWorklet) return
     void loadWorklet(ctx).then(() => {
@@ -82,7 +83,7 @@ export class LiveRecorder {
         numberOfInputs: 1,
         numberOfOutputs: 1,
         outputChannelCount: [2],
-        processorOptions: { maxSeconds },
+        processorOptions: { maxSeconds: LIVE_CLIP_SECONDS },
       })
       const sink = ctx.createGain()
       sink.gain.value = 0
@@ -118,7 +119,10 @@ export class LiveRecorder {
     } else if (reset) {
       this.pendingReset = true
     }
-    if (reset) this.onSeconds(0)
+    if (reset) {
+      this.meter.reset()
+      this.onSeconds(0)
+    }
   }
 
   snapshot(): Promise<LiveSnapshot | null> {

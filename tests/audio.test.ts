@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { at, clamp, flat, hz, index } from '../src/grid'
-import { musicOffset, musicWindow, playbackStart, sweepEndpoint, sweepFrame, sweepHandoff } from '../src/audio'
+import { musicOffset, musicWindow, playbackStart, profileFade, sweepEndpoint, sweepFrame, sweepHandoff } from '../src/audio'
 import { matchLoop, playbackTrim } from '../src/loudness'
 import { measureSpectrum, MusicFilter, musicTrimDb, outputGain, renderSweep, soloSections, spliceLoop, sweepLevel, toneGain } from '../src/playback-dsp'
 
@@ -102,6 +102,38 @@ test('long, non-round loops keep 20 kHz sample-aligned across repeated handoffs'
       expect(Math.abs(phase)).toBeLessThan(1e-6)
     }
   }
+})
+
+test('a blind redraw leaves the previous EQ identically whether the next label repeats it or switches', () => {
+  const start = 2
+  const repeat = profileFade(start, false, true), swap = profileFade(start, true, true)
+  expect(repeat.center).toBeGreaterThan(start)
+  expect(swap.center).toBe(repeat.center)
+  expect(swap.end).toBe(repeat.end)
+  // Interrupting at any point in the first leg must hear the same old EQ
+  // share, even though the two draws have opposite destinations.
+  const center = repeat.center!
+  for (const fraction of [0, 0.25, 0.5, 1]) {
+    const at = start + (center - start) * fraction
+    const old = 1 - fraction / 2
+    expect(profileFade(at, false, true, repeat).from).toBeCloseTo(old, 9)
+    expect(profileFade(at, true, true, swap).from).toBeCloseTo(old, 9)
+  }
+  const mid = (center + repeat.end) / 2
+  expect(profileFade(mid, false, true, repeat).from).toBe(0.5)
+  expect(profileFade(mid, true, true, swap).from).toBe(0.5)
+  expect(profileFade(repeat.end, false, true, repeat).from).toBe(1)
+  expect(profileFade(swap.end, true, true, swap).from).toBe(0)
+})
+
+test('rapid A/B/X switches start from the running blend on both sides of the blind passage', () => {
+  const listen = profileFade(1, true, false)
+  const blind = profileFade(1 + (listen.end - 1) / 4, true, true, listen)
+  expect(blind.from).toBeCloseTo(0.75, 9)
+  const halfLeg = (blind.center! - blind.start) / 2
+  expect(profileFade(blind.start + halfLeg, true, true, blind).from).toBeCloseTo(0.375, 9)
+  expect(profileFade(blind.end - halfLeg, false, true, blind).from).toBeCloseTo(0.75, 9)
+  expect(profileFade(blind.end - halfLeg, true, false, blind).from).toBeCloseTo(0.25, 9)
 })
 
 test('resizing a loop keeps the source aligned through preparation time and wraparound', () => {

@@ -17,6 +17,37 @@ export type PassageIndex = {
 const parts = 128
 const taper = 1 / 8
 
+// Both file selections and the rolling tab window need one compact row per frame.
+export type PassageBins = (fft: FFT, stereo: boolean, sums: Float64Array, row: number) => void
+export function passageBins(rate: number, size: number, hop: number): PassageBins {
+  // Project each linear FFT bin onto its two log-grid neighbors. Pack L+iR
+  // as in measureSpectrum; the scale includes the half-power per ear and
+  // counts Nyquist once. DC has zero K weight.
+  const weight = kWeight(rate)
+  const bin = new Uint16Array(size / 2 + 1)
+  const lo = new Float64Array(bin.length), hi = new Float64Array(bin.length)
+  for (let i = 1; i < bin.length; i++) {
+    const hz = i * rate / size
+    const pos = clamp(index(hz), 0, N - 1)
+    bin[i] = Math.min(N - 2, Math.floor(pos))
+    const scale = weight(hz) / (size * hop * (i === size / 2 ? 8 : 4))
+    hi[i] = scale * (pos - bin[i])
+    lo[i] = scale - hi[i]
+  }
+
+  return ({ real, imag }, stereo, sums, row) => {
+    for (let i = 1; i < bin.length; i++) {
+      const j = size - i, k = row + bin[i]
+      const l = (real[i] + real[j]) ** 2 + (imag[i] - imag[j]) ** 2
+      sums[k] += l * lo[i]; sums[k + 1] += l * hi[i]
+      if (stereo) {
+        const r = (real[i] - real[j]) ** 2 + (imag[i] + imag[j]) ** 2
+        sums[k + N] += r * lo[i]; sums[k + N + 1] += r * hi[i]
+      }
+    }
+  }
+}
+
 export function buildPassages(rate: number, left: Float32Array, right?: Float32Array): PassageIndex {
   const size = 2 ** Math.ceil(Math.log2(rate / 4))
   const overlap = size * taper, hop = size - overlap
@@ -33,22 +64,7 @@ export function buildPassages(rate: number, left: Float32Array, right?: Float32A
   const fft = new FFT(size), { real, imag } = fft
   const window = new Float64Array(size).fill(1)
   for (let i = 0; i < overlap; i++) window[size - i - 1] = Math.sin(Math.PI / 2 * (i + 0.5) / overlap)
-
-  // Project each linear FFT bin onto its two log-grid neighbors. Pack L+iR
-  // as in measureSpectrum; the scale includes the half-power per ear and
-  // counts Nyquist once. DC has zero K weight.
-  const weight = kWeight(rate)
-  const bin = new Uint16Array(size / 2 + 1)
-  const lo = new Float64Array(bin.length), hi = new Float64Array(bin.length)
-  for (let i = 1; i < bin.length; i++) {
-    const hz = i * rate / size
-    const pos = clamp(index(hz), 0, N - 1)
-    bin[i] = Math.min(N - 2, Math.floor(pos))
-    const scale = weight(hz) / (size * hop * (i === size / 2 ? 8 : 4))
-    hi[i] = scale * (pos - bin[i])
-    lo[i] = scale - hi[i]
-  }
-
+  const project = passageBins(rate, size, hop)
   for (let f = 0; f < frames; f++) {
     // Power-complementary overlaps in full coverage mode. Stagger sparse
     // snapshots so a regularly repeating beat can't always fall in the gaps.
@@ -79,15 +95,7 @@ export function buildPassages(rate: number, left: Float32Array, right?: Float32A
     fft.transform()
     const row = (f + 1) * columns
     sums.copyWithin(row, row - columns, row)
-    for (let i = 1; i < bin.length; i++) {
-      const j = size - i, k = row + bin[i]
-      const l = (real[i] + real[j]) ** 2 + (imag[i] - imag[j]) ** 2
-      sums[k] += l * lo[i]; sums[k + 1] += l * hi[i]
-      if (right) {
-        const r = (real[i] - real[j]) ** 2 + (imag[i] + imag[j]) ** 2
-        sums[k + N] += r * lo[i]; sums[k + N + 1] += r * hi[i]
-      }
-    }
+    project(fft, !!right, sums, row)
     for (let i = 0; i < columns; i++) levels[f] += sums[row + i] - sums[row - columns + i]
   }
   return { duration: left.length / rate, step: stride / rate, columns, sums, levels, energy }

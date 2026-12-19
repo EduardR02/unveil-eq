@@ -55,7 +55,9 @@
 
 .rp-graph { min-width: 0; --eq-height: clamp(130px, 22svh, 238px) }
 .rp-layout .rp-graph { --eq-height: clamp(130px, 19svh, 176px) }
-.rp-layout .rp-graph:not(:has(:checked)) { justify-self: center }
+.rp-layout .mu-decide { margin-top: 12px }
+.rp-layout .mu-decide small:empty { display: none }
+.rp-layout .mu-actions { margin-left: auto }
 .rp-bar, .rp-bar label, .rp-key, .rp-key span { display: flex; align-items: center }
 .rp-bar { flex-wrap: wrap; justify-content: space-between; gap: 0 12px; font-size: 13px }
 .rp-bar label { gap: 8px; min-height: 44px; cursor: pointer; font-weight: 650 }
@@ -76,7 +78,7 @@
     grid-template-columns: calc(var(--side-length) + 24px) minmax(0, 1fr);
     gap: 22px clamp(16px, 3cqi, 36px); justify-content: center;
   }
-  .rp-layout:not(:has(:checked)) { grid-template-columns: calc(var(--side-length) + 24px) auto }
+  .rp-layout .mu-decide { grid-column: 1 / -1; grid-row: 4; margin-top: 0 }
   .rp-controls, .rp-layout .rp-graph { display: grid; grid-row: 1 / 4; grid-template-rows: subgrid }
   .rp-controls { grid-column: 1; padding-inline: 12px }
   .rp-layout .rp-graph { grid-column: 2; --eq-height: var(--side-length) }

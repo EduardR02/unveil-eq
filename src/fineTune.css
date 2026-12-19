@@ -3,7 +3,9 @@
   --eq-height: clamp(200px, 100svh - 550px, 340px);
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px;
 }
-.ft[data-review] { --step: var(--mint); --eq-height: clamp(220px, 100svh - 530px, 360px) }
+.ft[data-review] { --step: var(--mint) }
+.ft-review-guide { display: flex; align-items: center; justify-content: space-between; gap: 6px 20px }
+.ft-review-guide .mu-strength { flex: none }
 .ft p { font-size: 14px }
 .ft-modes { display: flex; gap: clamp(16px, 3cqi, 36px); border-bottom: 1px solid var(--line) }
 .ft-modes button {
@@ -12,6 +14,7 @@
   background: transparent; border: 0; border-radius: 0; color: var(--step);
   font-size: 17px; font-weight: 720; letter-spacing: -.02em;
 }
+.ft-modes button, .ft-adjust { scroll-margin-top: calc(var(--header-height) + 16px) }
 .ft-modes button + button { --step: var(--mint) }
 .ft-modes button:hover { color: var(--step); background: transparent }
 .ft-modes button[aria-pressed='true']::after {
@@ -116,8 +119,6 @@
   .ft-dot { width: 44px; height: 44px }
 }
 .ft-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 10px }
-.ft-actions:empty { display: none }
-.ft-actions small { flex: 1 1 18em; text-align: right; text-wrap: pretty }
 .ft-actions .ft-suggest { color: var(--mint) }
 .ft-actions .ghost { padding-inline: 6px }
 .ft-actions .ft-clear { color: var(--step); font-variant-numeric: tabular-nums }
@@ -131,7 +132,8 @@
   cursor: pointer; border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
 }
 .ft-marks small { font-size: 12px; font-weight: 500 }
-.ft-marks .ft-strength { color: var(--amber) }
+.ft-marks .ft-strength { min-width: 9.5ch; text-align: right }
+.ft-marks label:has(:checked) .ft-strength { color: var(--fg) }
 .ft-gain { margin-left: auto; font: 400 14px/1 var(--mono); color: var(--mint) }
 .ft-gain[data-cut] { color: var(--pink) }
 .ft-marks [data-off] :is(span, small) { color: var(--muted) }
@@ -234,7 +236,7 @@
   .ft-readout { justify-content: flex-start }
   .ft-readout:not(:has(.ft-change)) strong { margin-left: auto }
   .ft-actions { justify-content: flex-start }
-  .ft-actions small { flex-basis: 100%; text-align: left }
+  .ft-review-guide { flex-direction: column; align-items: flex-start }
   .ft-actions button:not(.ghost) { flex: 1 1 auto }
   .ft-actions .ft-clear { margin-right: auto }
 }
@@ -251,7 +253,7 @@
   .ft-modes { justify-content: space-between }
   .ft-modes button { font-size: 15px; gap: 6px }
   .ft .ft-guidance { font-size: 14px }
-  .ft-guidance strong { display: block }
+  .ft:not([data-review]) .ft-guidance strong { display: block }
   .ft-detail { grid-template-columns: minmax(0, 1fr); gap: 10px }
   .ft-detail p, .ft-adjust { grid-area: auto }
   .ft-adjust { justify-content: center }

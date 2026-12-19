@@ -1,32 +1,43 @@
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import type { Session, Update } from './session'
-import { Icon } from './ui'
+import { Icon, Modal } from './ui'
 
-export function SweepStrength({ session, update, compact }: { session: Session; update: Update; compact: boolean }) {
+export function SweepStrength({ session, update, compact, onReset }: {
+  session: Session; update: Update; compact?: boolean; onReset?: () => void
+}) {
   const [open, setOpen] = useState(false)
-  const id = useId()
-  const { sweepMode, reviews } = session
-  const partial = sweepMode === 'partial'
-  const edited = reviews?.some(r => r.strength !== null)
-  return <section className="mu-strength" aria-label="Sweep strength for music" data-compact={compact || undefined}>
-    <div className="mu-strength-row">
-      <div>
-        <button className="ghost" aria-controls={id} aria-expanded={open} onClick={() => setOpen(!open)}>
-          <Icon name="wave" size={18} />Sweep strength for music <Icon name="chevron" size={15} />
-        </button>
-        {!compact && <p>{partial ? <><strong>Balance starts with reduced sweep corrections, not 100%.</strong> A sweep can’t tell which peaks and dips come from your headphones and which you’d hear naturally. We estimate how much to keep for music.</>
-          : <><strong>Balance starts with your sweep corrections at 100%.</strong> Choose Estimated to start with smaller changes on music.</>}</p>}
-        {!!edited && <small>Changes here only affect marks you haven’t adjusted on music.</small>}
-      </div>
-      <div className="seg" role="group" aria-label="Starting strength for sweep marks">
-        <button aria-pressed={partial} onClick={() => !partial && update({ sweepMode: 'partial' })}>Estimated</button>
-        <button aria-pressed={!partial} onClick={() => partial && update({ sweepMode: 'full' })}>Full · 100%</button>
-      </div>
-    </div>
-    <div hidden={!open} id={id}>
-      <p>Sound reaches your eardrum differently from a speaker (HRTF) and through headphones (HpTF). A sweep through headphones alone can’t tell us the difference. These percentages are a rule of thumb, not a measurement of your ears.</p>
-      <p>We usually keep 60–75% of cuts and 25–50% of boosts, with less for narrow changes in the treble. We leave large, narrow boosts near 8 kHz off because a dip there may come from sound waves cancelling out. Protected marks stay off in both modes.</p>
-      <p>Sweep itself plays your full adjustments. Music and export use the same strengths until you change them. You can adjust each one in <strong>Fine tune → Review sweep marks</strong>.</p>
-    </div>
-  </section>
+  const partial = session.sweepMode === 'partial'
+  const edited = session.reviews?.some(r => r.strength !== null)
+  const modes = <div className="seg" role="group" aria-label="Default strength for sweep marks">
+    <button aria-pressed={partial} onClick={() => !partial && update({ sweepMode: 'partial' })}>Estimated</button>
+    <button aria-pressed={!partial} onClick={() => partial && update({ sweepMode: 'full' })}>Full · 100%</button>
+  </div>
+  return <div className="mu-strength" data-compact={compact || undefined}>
+    <button className="ghost" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      {compact ? <>Default: {partial ? 'Estimated' : 'Full'} <Icon name="settings" size={16} /></>
+        : <>Sweep corrections <Icon name="info" size={16} /></>}
+    </button>
+    {!compact && <>
+      <p>{edited ? 'This setting only affects marks you haven’t adjusted on music.'
+        : partial ? <>Some peaks and dips are natural, so we apply <strong>less than 100%</strong> of each correction.</>
+        : 'You’re hearing the full amounts you set in Sweep. Estimated uses smaller corrections.'}</p>
+      {modes}
+    </>}
+    {open && <Modal title="Sweep corrections on music" close={() => setOpen(false)}>
+      {compact && modes}
+      {edited && <p>Marks you’ve adjusted on music keep their saved strengths when you switch the default.</p>}
+      <p>Some peaks and dips are part of how you hear everyday sounds. A headphone sweep alone can’t tell us which ones to leave alone.</p>
+      <p><strong>Estimated</strong> usually keeps 60–75% of cuts and 25–50% of boosts, with less for narrow changes in the treble. <strong>Full</strong> uses your original sweep amounts.</p>
+      <details>
+        <summary>How the estimate works</summary>
+        <p>We can’t measure the difference between how sound reaches your eardrum from a loudspeaker (HRTF) and through headphones (HpTF). The percentages are a rule of thumb.</p>
+        <p>A deep dip can come from sound waves cancelling out. We leave boosts of 4 dB or more off by default if they’re at most a third of an octave wide and centered between 6.5 and 10.5 kHz. Opposing marks at the same spot share the lower estimate.</p>
+      </details>
+      <p>Music and export use the same strengths. Sweep still plays your original adjustments. Protected marks stay off.{!compact && <> Adjust individual marks in <strong>Fine tune → Review sweep marks</strong>.</>}</p>
+      {onReset && <div className="mu-strength-reset">
+        <p>To replace individual settings too, set every mark in the graph to full strength. You can undo this in Fine tune.</p>
+        <button onClick={() => { onReset(); setOpen(false) }}>Set all visible marks to 100%</button>
+      </div>}
+    </Modal>}
+  </div>
 }

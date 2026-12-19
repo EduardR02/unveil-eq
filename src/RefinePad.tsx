@@ -45,8 +45,8 @@ function Amount({ axis, label, members, value, onChange }: {
 
 type Curves = { original: Curve; current: Curve; ceiling: number }
 
-export function RefineGraph({ original, current, ceiling, initiallyHidden }: Curves & { initiallyHidden?: boolean }) {
-  const [show, setShow] = useState(!initiallyHidden)
+export function RefineGraph({ original, current, ceiling }: Curves) {
+  const [show, setShow] = useState(() => !window.matchMedia('(max-width: 620px)').matches)
   const traces = useMemo(() => show && [{ curve: original, tone: 'rp-original' }, { curve: current, tone: 'rp-current' }],
     [show, original, current])
 
@@ -60,7 +60,8 @@ export function RefineGraph({ original, current, ceiling, initiallyHidden }: Cur
   </div>
 }
 
-export function RefinePad({ x, y, labels, members, original, current, ceiling, onChange }: Curves & {
+export function RefinePad({ x, y, labels, members, original, current, ceiling, onChange, children }: Curves & {
+  children: React.ReactNode
   x: number; y: number; labels: readonly [string, string]; members?: readonly [string, string]
   onChange: (x: number, y: number) => void
 }) {
@@ -148,6 +149,7 @@ export function RefinePad({ x, y, labels, members, original, current, ceiling, o
         </div>
         <Amount axis="x" label={labels[0]} members={members?.[0]} value={x} onChange={next => change(next, y)} />
       </div>
+      {children}
       <RefineGraph original={original} current={current} ceiling={ceiling} />
     </div>
   </div>

@@ -445,7 +445,7 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
       return sign < 0 ? `${preview} Use the smallest cut that softens the jump.`
         : `${preview} Use the smallest boost that eases the dip.`
     }
-    if (complete) return marks.length ? 'Continue to Balance to hear your changes on music, or sweep back to check a spot.' :
+    if (complete) return marks.some(m => !m.excluded && m.db) ? 'Sweep plays your full corrections. In Balance you can choose how much to use on music.' :
       'If nothing stood out, you can go straight to Balance.'
     if (pass > 1 && marks.length) return 'Some variation is natural. Only revisit spots that still bother you.'
     return low < 3000 && high >= 2000

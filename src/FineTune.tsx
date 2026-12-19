@@ -3,7 +3,6 @@ import { EQPlot, position } from './EQPlot'
 import { ceilingHz, drawRange, floorHz, frequencyAt, minRatio, moveRange, type Grip } from './fine-range'
 import { at, index, N, OCT, type Curve } from './grid'
 import type { ChoiceRange, Mark } from './inference'
-import { LIVE_CLIP_SECONDS } from './liveRing'
 import { ManualFilters, ManualPoints, type Editor, type ManualProps } from './ManualFilters'
 import { Icon } from './ui'
 import type { Scope } from './peq'
@@ -17,11 +16,11 @@ type PlotProps = {
   solo: boolean; onSoloChange: (solo: boolean) => void; ready: boolean
 }
 type Review = {
-  marks: Mark[]; strengths: number[]; audibleMarks: boolean[]; fixed: boolean; changed: boolean
+  marks: Mark[]; strengths: number[]; audibleMarks: boolean[]; fixed: boolean
   options: React.ReactNode
   picked: Set<number>; setPicked: (next: Set<number>) => void
   pairSuggestion?: Axes; openPad: (axes: Axes) => void
-  onTry: (indices: number[]) => void; onSet: (indices: number[], strength: 0 | 1) => void; onReset: () => void
+  onTry: (indices: number[]) => void; onSet: (indices: number[], strength: 0 | 1) => void
 }
 type Drag = { id: number; grip?: Grip; origin: number; left: number; width: number; range: ChoiceRange }
 const span = (N - 1) / OCT
@@ -44,7 +43,7 @@ type SweepPlot = {
   points: (curve: Curve, top: number) => React.ReactNode
 }
 
-function useSweepMarks({ marks, strengths, fixed, changed, picked, setPicked, pairSuggestion, openPad, onTry, onSet, onReset }: Review,
+function useSweepMarks({ marks, strengths, fixed, picked, setPicked, pairSuggestion, openPad, onTry, onSet }: Review,
   visible: boolean, ready: boolean, available: { i: number; hz: number }[]) {
   const group = useId()
   const spots = useMemo(() => {
@@ -52,7 +51,7 @@ function useSweepMarks({ marks, strengths, fixed, changed, picked, setPicked, pa
     const spots = []
     for (const { i, hz } of available) {
       const mark = marks[i], frequency = number(hz)
-      const kept = strengths[i] ? `${Math.round(strengths[i] * 100)}% kept` : 'Off'
+      const kept = strengths[i] ? `${Math.round(strengths[i] * 1000) / 10}% kept` : 'Off'
       const gain = `${mark.db > 0 ? '+' : ''}${mark.db} dB`
       spots.push({ i, id: `${group}-${i}`, hz, frequency, gain, kept,
         label: `Sweep mark ${i + 1}, ${frequency} Hz, ${gain}, ${kept}` })
@@ -75,13 +74,12 @@ function useSweepMarks({ marks, strengths, fixed, changed, picked, setPicked, pa
     setPicked(next)
   }
 
-  const guidance = !spots.length ? 'None of these marks affect the current EQ. Check the upper limit in Settings.'
-    : !count ? <>A smoother sweep doesn’t always sound better in music. <strong>Choose a mark to adjust its strength</strong> while you listen to your full EQ.</>
-    : !ready ? 'Choose music above to hear how the selected corrections affect your tuning.'
-    : mixed && !axes ? 'Some marks are off. Restore them to compare the whole selection, or pick two marks to adjust separately.'
-    : axes ? <>Compare {grouped ? 'all selected marks' : 'both marks'} together, or adjust the two {grouped ? 'groups' : 'marks'} independently. The rest of your EQ stays the same.</>
-    : count === 1 ? 'Compare your music with and without this correction. Use the slider to keep as much of it as you like.'
-    : 'Compare these marks together, or pick two to adjust separately.'
+  const guidance = !count ? <>A smoother sweep can sound less natural in music. <strong>Select a dot or a mark below</strong> to hear how much to keep.</>
+    : !ready ? 'Choose music above to hear your changes in the full mix.'
+    : mixed && !axes ? 'Some marks are off. Select two marks to adjust separately, or turn the whole selection on.'
+    : axes ? <>Adjust {grouped ? 'two groups' : 'both marks'} independently on a pad{!mixed && ', or use one slider for the whole selection'}.</>
+    : count === 1 ? 'Use the slider to adjust this correction while you listen to your full EQ.'
+    : 'Use one slider for all selected marks, or select two to adjust them independently.'
   const suggestionHint = fixed ? 'Two changes you can compare in the same passage.'
     : 'Two of the most pronounced changes in your sweep. They may already sound right.'
 
@@ -92,39 +90,32 @@ function useSweepMarks({ marks, strengths, fixed, changed, picked, setPicked, pa
       style={{ left: position(index(hz)), top: `${50 - at(curve, hz) * 50 / top}%` }} />)
 
   const actions = <div className="ft-actions" role="group" aria-label="Sweep corrections">
-    {!count && !!spots.length && <small>Select {spots.length === 1 ? 'the mark' : 'marks'} on the graph or below to compare {spots.length === 1 ? 'it' : 'them'} in your music.</small>}
-    {!count && changed && <button className="ghost" onClick={onReset}>Set all to 100%</button>}
+    {!count && pairSuggestion && <button className="ghost ft-suggest" title={suggestionHint} onClick={() =>
+      setPicked(new Set([...pairSuggestion[0], ...pairSuggestion[1]]))}>Select suggested pair</button>}
     {!!count && <>
       <button className="ghost ft-clear" aria-label="Clear selection" title="Clear selection" onClick={() => setPicked(new Set())}>
         {count} selected <Icon name="close" size={15} />
       </button>
-      {reduced && <button className="ghost" onClick={() => onSet(selected, 1)}>Restore to 100%</button>}
-      {!off && <button className="ghost" onClick={() => onSet(selected, 0)}>Disable selected</button>}
+      {reduced && <button className="ghost" onClick={() => onSet(selected, 1)}>Use 100%</button>}
+      {!off && <button className="ghost" onClick={() => onSet(selected, 0)}>Turn off</button>}
     </>}
-    {!!spots.length && !mixed && <button className={count && ready && !axes ? 'primary' : undefined}
+    {!mixed && <button className={count && !axes ? 'primary' : undefined}
       disabled={!count || !ready} onClick={() => onTry(selected)}>
-      <Icon name="headphones" size={16} />{count > 1 ? 'Compare together' : 'Adjust strength'}
+      <Icon name="headphones" size={16} />{count > 1 ? 'Adjust together' : 'Adjust strength'}
     </button>}
-    {!count && pairSuggestion && <button className="ghost ft-suggest" title={suggestionHint} onClick={() => {
-      if (ready) openPad(pairSuggestion)
-      else setPicked(new Set([...pairSuggestion[0], ...pairSuggestion[1]]))
-    }}>{ready ? 'Adjust suggested pair' : 'Select suggested pair'} <Icon name="next" size={16} /></button>}
     {axes && <button className="primary" disabled={!ready} onClick={() => openPad(axes)}>
-      {grouped ? 'Adjust two groups' : 'Adjust two marks'} <Icon name="next" size={16} />
+      {grouped ? 'Adjust two groups' : 'Adjust separately'} <Icon name="next" size={16} />
     </button>}
   </div>
 
-  const list = !!spots.length && <>
-    {ready && !fixed && !mixed && <p>Compare live, or try <strong>Loop last {LIVE_CLIP_SECONDS}s</strong> to hear the same passage with both settings.</p>}
-    <div className="ft-marks" role="group" aria-label="Sweep marks">
-      {spots.map(({ i, id, frequency, gain, kept, label }) => <label key={i} title={label} data-off={!strengths[i] || undefined}>
-        <input type="checkbox" id={id} aria-label={label} checked={picked.has(i)} onChange={() => toggle(i)} />
-        <span>{frequency} <small>Hz</small></span>
-        {strengths[i] !== 1 && <small className="ft-strength">{kept}</small>}
-        <span className="ft-gain" data-cut={marks[i].db < 0 || undefined}>{gain}</span>
-      </label>)}
-    </div>
-  </>
+  const list = <div className="ft-marks" role="group" aria-label="Sweep marks">
+    {spots.map(({ i, id, frequency, gain, kept, label }) => <label key={i} title={label} data-off={!strengths[i] || undefined}>
+      <input type="checkbox" id={id} aria-label={label} checked={picked.has(i)} onChange={() => toggle(i)} />
+      <span>{frequency} <small>Hz</small></span>
+      <span className="ft-gain" data-cut={marks[i].db < 0 || undefined}>{gain}</span>
+      <small className="ft-strength">{kept}</small>
+    </label>)}
+  </div>
   return { points, actions, list, guidance, frequency: count ? center(marks[selected[0]]) : spots[0]?.hz ?? 1000 }
 }
 
@@ -248,8 +239,8 @@ function FrequencyPlot({ curve, before, layer, range, onRangeChange, solo, onSol
         {layers}
         <small id={hint}>{solo ? 'Release to hear the full mix again.'
           : layer === 'preference' ? 'Balance and Fine tune only. You still hear the full mix.'
-          : layer === 'manual' ? 'Adjust changes Preference, not your manual filters.'
-          : layer === 'correction' ? `Adjust changes Preference, not your ${hasBase ? 'starting EQ' : 'Sweep corrections'}.`
+          : layer === 'manual' ? 'Range adjustments change your preference curve, not these filters.'
+          : layer === 'correction' ? `Range adjustments leave your ${hasBase ? 'starting EQ' : 'sweep corrections'} intact.`
           : 'Drag the top handle to move the range without resizing it.'}</small>
       </>}
       <div className="ft-info">
@@ -281,7 +272,7 @@ export function FineTune({ onRangeChange, onTry, upperHz, setLayer, hasBase, has
     }
     return spots.sort((a, b) => a.hz - b.hz)
   }, [review.marks, review.audibleMarks])
-  const canCheck = review.changed || available.length > 0
+  const canCheck = available.length > 0
   const sweep = useSweepMarks(review, layer === 'correction' && canCheck, ready, available)
   const editable = layer === 'both' || layer === 'manual'
   const manualReference = (manualOpen || !plot.before) && layer === 'both' && filters.some(f => f.enabled && f.gain !== 0)
@@ -340,12 +331,14 @@ export function FineTune({ onRangeChange, onTry, upperHz, setLayer, hasBase, has
         <Icon name="wave" size={20} />Review sweep marks
       </button>
     </div>}
-    {sweep && review.options}
-    <p className="ft-guidance">{sweep ? sweep.guidance : <>
+    {sweep ? <div className="ft-review-guide">
+      <p className="ft-guidance">{sweep.guidance}</p>
+      {review.options}
+    </div> : <p className="ft-guidance">
       <strong>Does anything still sound off?</strong>{' '}
-      {ready ? <>Drag on the graph to hear a range alone. Choose <b>Adjust</b> to compare changes to your preference in the full mix.</>
-        : 'Choose music above to hear a range alone and compare changes in the full mix.'}
-    </>}</p>
+      {ready ? <>Drag across the graph to hear a range on its own. Choose <b>Adjust</b> to tune it in the full mix.</>
+        : 'Choose music above to hear a range on its own and adjust it in the full mix.'}
+    </p>}
     {!sweep && <div className="ft-detail">
       <select aria-label="Choose an example sound" aria-describedby={hint} value={example?.name ?? ''} onChange={e => {
         const { lowHz, highHz } = sounds.find(s => s.name === e.currentTarget.value)!

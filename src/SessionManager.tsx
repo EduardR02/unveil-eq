@@ -59,7 +59,11 @@ export function Sessions({ library, apply, headphones, pending, warning, damaged
     setError('')
     setLoading(true)
     try {
-      if (source && source.size > 2 * 1024 * 1024) throw Error('Session file too large.')
+      // A long session can contain 256 full-resolution EQ directions in plain JSON.
+      if (source && source.size > 8 * 1024 * 1024) {
+        setError('That session file is over the 8 MB import limit.')
+        return
+      }
       const next = source ? importSession(library, await source.text())
         : recover(library, { name, base: Array.from(await baseline(name)), startingTarget: 'AutoEq' })
       if (live.current) apply(next)

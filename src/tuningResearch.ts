@@ -26,12 +26,14 @@ const reviewMode = { rebalanced: 0, scale: 1, set: 2, direct: 3, estimatedScale:
 type ReviewData = {
   indices: number[]; strength: number | null; after: number; guided: 0 | 1; mode: typeof reviewMode[keyof typeof reviewMode]
   second: { indices: number[]; strength: number } | null
+  from?: number[]
 }
 
-function reviewData({ indices, strength, after, guided, local, second, direct }: SweepReview): ReviewData {
+function reviewData({ indices, strength, after, guided, local, second, direct, from }: SweepReview): ReviewData {
   return {
     indices, strength: strength === null ? null : hundredths(strength), after,
-    guided: guided ? 1 : 0, mode: direct ? reviewMode.direct : reviewMode[local ?? 'rebalanced'],
+    guided: guided ? 1 : 0, mode: direct ? reviewMode.direct : from ? reviewMode.estimatedScale : reviewMode[local ?? 'rebalanced'],
+    ...(from && { from: from.map(hundredths) }),
     second: second ? { indices: second.indices, strength: hundredths(second.strength) } : null,
   }
 }
@@ -62,7 +64,7 @@ export function tuningPayload(session: Session, correction: Curve, final: Curve,
   const projected = reviews?.some(r => !r.local && r.strength !== null)
   const tonal = projected ? limitEQ(preference(choices), upperHz) : final
   const estimates = session.sweepMode === 'partial' && marks.some(m => !m.excluded && m.db)
-    || reviews?.some(r => r.local === 'estimatedScale')
+    || reviews?.some(r => r.from)
   const history = {
     reviews: reviews?.map(reviewData) ?? [],
     compensation: projected ? sample(final, curveBins, 100, tonal) : null,
@@ -152,13 +154,15 @@ function validReviews(reviews: unknown, marks: Session['marks'], choices: number
     }
     return true
   }
+  const keys = ['indices', 'strength', 'after', 'guided', 'mode', 'second']
   for (const review of reviews) {
-    if (!fields(review, ['indices', 'strength', 'after', 'guided', 'mode', 'second'])) return false
-    const { indices, strength, after, guided, mode, second } = review
+    if (!fields(review, review?.mode === reviewMode.estimatedScale ? [...keys, 'from'] : keys)) return false
+    const { indices, strength, after, guided, mode, second, from } = review
     used.clear()
     if (!group(indices) || !integer(after, previous, choices) || !integer(guided, 0, 1) || guided && hadGuided
       || !integer(mode, reviewMode.rebalanced, estimates ? reviewMode.estimatedScale : reviewMode.direct)
       || mode === reviewMode.direct && (guided || strength !== 0 && strength !== 1)
+      || mode === reviewMode.estimatedScale && (!Array.isArray(from) || from.length !== used.size || !from.every(validStrength))
       || !(strength === null && second === null || validStrength(strength))) return false
     if (second !== null && (guided || mode !== reviewMode.set || !fields(second, ['indices', 'strength'])
       || !group(second.indices) || !validStrength(second.strength))) return false

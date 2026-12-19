@@ -5,8 +5,7 @@ import { Icon } from './ui'
 export function SweepStrength({ session, update, compact }: { session: Session; update: Update; compact: boolean }) {
   const [open, setOpen] = useState(false)
   const id = useId()
-  const { sweepMode, marks, reviews, upperHz } = session
-  if (!marks.some(m => !m.excluded && m.db && m.lo < (upperHz ?? Infinity))) return null
+  const { sweepMode, reviews } = session
   const partial = sweepMode === 'partial'
   const edited = reviews?.some(r => r.strength !== null)
   return <section className="mu-strength" aria-label="Sweep strength for music" data-compact={compact || undefined}>

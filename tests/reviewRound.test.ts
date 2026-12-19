@@ -6,6 +6,7 @@ import { reviewCurve, reviewDue, reviewPair, selectReview, strengthAt, withRevie
 import { buildPassages, reviewSelector } from '../src/passage'
 import { reviewableMarks, reviewedLayers, reviewStrengths } from '../src/sweepReview'
 import { limitEQ, previewEQ } from '../src/upperEQ'
+import { remember, undo } from '../src/sweep-history'
 import { padReview, refinement, splitMarks, suggestAxes, type Axes } from '../src/refinement'
 
 function marked(): Session {
@@ -47,6 +48,23 @@ test('after Balance, estimates stay identical across preview, save, reload and e
   const both = { ...s, reviews: [padReview([[0], [1]], point, 1)] }
   expect(delta(pad.curve(point), mix(both))).toBeLessThan(1e-10)
   expect(reviewedLayers(both).compensation).toEqual(flat())
+})
+
+test('later counter-marks cannot revise the strength heard in an earlier music check', () => {
+  const treble = { lo: 7800, hi: 8200, db: -5, pass: 1, excluded: false }
+  const bass = { ...treble, lo: 100, hi: 150, db: 3 }
+  const s = { ...fresh(), marks: [bass, treble] }
+  const saved = withReview(s, { ...round, indices: [1, 0] }, 1)
+  const next = [...s.marks, { ...treble, db: 5, pass: 2 }]
+  const added = { ...saved, ...remember(saved, 2, next), pass: 2 }
+  expect(reviewStrengths(added)).toEqual([0.5, 0.6, 0])
+  expect(reviewStrengths({ ...added, sweepMode: 'full' })).toEqual([0.5, 0.6, 1])
+  const deleted = decodeSession(JSON.parse(JSON.stringify({ ...added, ...remember(added, 1, [bass, next[2]]) })))
+  expect(reviewStrengths(deleted)).toEqual([0.5, 0])
+  const restored = { ...deleted, ...undo(deleted) }
+  expect(reviewedLayers(restored)).toEqual(reviewedLayers(added))
+  expect(reviewedLayers({ ...restored, ...undo(restored) })).toEqual(reviewedLayers(saved))
+  expect(() => decodeSession({ ...saved, reviews: [{ ...saved.reviews![0], from: [0.75] }] })).toThrow()
 })
 
 test('two-axis edits save both strengths atomically and replay the exact full mix after a reload', () => {
@@ -116,6 +134,15 @@ test('a cut centered above the limit stays reviewable if its lower shoulder reac
   expect(at(total, 8800)).toBe(0)
   expect(reviewableMarks(s.marks, s.upperHz)).toEqual([true, true, false, false])
   expect(suggestAxes(s, [1, 1, 1, 1], total)).toEqual([[0], [1]])
+})
+
+test('a broad mark beyond the upper limit can still qualify for review below the cutoff', () => {
+  const s = marked()
+  s.marks = [{ ...s.marks[0], lo: 8100, hi: 15500, db: -6 }]
+  s.choices = [{ direction: focusDirection('high', 0), value: 0.2 }]
+  s.upperHz = 8000
+  expect(reviewableMarks(s.marks, s.upperHz)).toEqual([true])
+  expect(reviewDue(s)).toBe(true)
 })
 
 test('automatic pair suggestions need independent contrast on the same passage', () => {

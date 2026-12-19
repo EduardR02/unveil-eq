@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { add, clamp, type Curve } from './grid'
 import { focusDirection, focusOf, guidedCount, preference, propose, rangeDirection, roundLimit, widen, type ChoiceRange, type Focus } from './inference'
-import { reviewedLayers, reviewStrengths } from './sweepReview'
+import { reviewableMarks, reviewedLayers, reviewStrengths } from './sweepReview'
 import { reviewCurve, reviewDue, reviewPair, selectReview, strengthAt, withReview, type ReviewRound } from './reviewRound'
 import { limitEQ, previewEQ } from './upperEQ'
 import { FineTune } from './FineTune'
@@ -13,7 +13,7 @@ import type { ManualFilter } from './manual'
 import { normalizeRange } from './fine-range'
 import { musicContrast } from './musicContrast'
 import type { Comparison as MatchComparison, MatchMode } from './loudness'
-import { center, idCurve, number as formatNumber, type Session, type Stage, type Update } from './session'
+import { center, choiceLimit, idCurve, number as formatNumber, type Session, type Stage, type Update } from './session'
 import { CompareEQ, type Comparison } from './CompareEQ'
 import { CompareResponse } from './CompareResponse'
 import { Icon } from './ui'
@@ -180,6 +180,7 @@ export function Music({ session, update, correction, rawPreference, compensation
   const last = choices.at(-1)
   const lastReview = reviews?.at(-1)?.after === choices.length ? reviews.at(-1) : undefined
   const rounds = onBalance ? guidedCount(choices) : 0
+  const atCapacity = choices.length >= choiceLimit
   const reviewedSpot = lastReview && (lastReview.indices.length === 1
     ? `${formatNumber(center(marks[lastReview.indices[0]]))} Hz` : `${lastReview.indices.length} marks`)
   const { sweepMode } = session
@@ -322,7 +323,9 @@ export function Music({ session, update, correction, rawPreference, compensation
     ? graphCeiling([checkedPair.a, checkedPair.b, { curve: total }]) : 0, [checkedPair, review, total])
   const padWeak = useMemo(() => pad && fixed && !deck.reviewCoverage(pad.horizontal, pad.midpoint, pad.vertical),
     [pad, fixed, deck.reviewCoverage])
-  const offerCheck = complete && active && reviewDue(session)
+  const needsMarks = onBalance || fine
+  const audibleMarks = useMemo(() => needsMarks ? reviewableMarks(marks, upperHz) : [], [needsMarks, marks, upperHz])
+  const offerCheck = complete && active && reviewDue(session, audibleMarks) && audibleMarks.some((audible, i) => audible && strengths[i])
   const offerPair = exploring && layer === 'correction' && marks.length > 1
   const coverage = fixed ? deck.reviewCoverage : undefined
   const pairSuggestion = useMemo(() => offerPair ? suggestAxes(session, strengths, total, coverage) : undefined,
@@ -506,7 +509,7 @@ export function Music({ session, update, correction, rawPreference, compensation
   const heardSide = value ? !!(heard & (value < 0 ? 1 : 2)) : heard === 3
   function save(t: number | null) {
     const canSave = t ? !!(heard & (t < 0 ? 1 : 2)) : heard === 3
-    if (!direction || !canSave || !deck.ready || (fine && !t)) return
+    if (!direction || !canSave || !deck.ready || atCapacity || (fine && !t)) return
     const music = sharing && roundMusic.size ? [...roundMusic] : undefined
     const choice = fine ? { direction, value: t, range, fineTune: true, music } : { direction, value: t, music }
     // Fine tune edits Preference. Show the change even if the user was inspecting Correction.
@@ -643,7 +646,7 @@ export function Music({ session, update, correction, rawPreference, compensation
       {fine && !exploring && <span className="mu-progress">{review || pad ? 'Sweep check' : adjustmentLabel} <small>Full mix</small></span>}
       {compare && !unchanged && <button onClick={() => go('Export')}>Export tuning <Icon name="next" /></button>}
     </header>
-    {onBalance && !review && <SweepStrength session={session} update={update} compact={!firstRound || complete} />}
+    {onBalance && !review && audibleMarks.some(Boolean) && <SweepStrength session={session} update={update} compact={!firstRound || complete} />}
     {empty ? <p>Your tuning matches the original. Add an EQ file or try a round in Balance.</p> : deck.panel}
     {pad ? <section className="mu-listen">
       <div className="row wrap mu-question">
@@ -672,7 +675,7 @@ export function Music({ session, update, correction, rawPreference, compensation
             <span role="status"><Icon name="check" size={16}/> Sweep · {lastReview.second
               ? `Saved ${lastReview.indices.length + lastReview.second.indices.length} adjustments`
               : <>{reviewedSpot} · {lastReview.strength === null ? 'No change'
-              : lastReview.strength === 0 ? 'Off' : lastReview.local === 'scale' || lastReview.local === 'estimatedScale'
+              : lastReview.strength === 0 ? 'Off' : lastReview.local === 'scale'
               ? lastReview.strength === 1 ? 'Unchanged' : `Reduced by ${Math.round(100 * (1 - lastReview.strength))}%`
               : `${Math.round(100 * lastReview.strength)}% strength`}</>}</span>
           <div className="row">
@@ -694,7 +697,7 @@ export function Music({ session, update, correction, rawPreference, compensation
         layer={layer} setLayer={hasCorrection || filters.length ? setGraphLayer : undefined} hasBase={!!session.base.length}
         {...{ filters, onFilters, manualOpen, setManualOpen, withoutManual, hasCorrection }}
         solo={deck.solo} onSoloChange={deck.setSolo} ready={deck.ready} onTry={() => tryRange(selection)}
-        review={{ marks, strengths, fixed, picked, setPicked, pairSuggestion, openPad, onTry: indices => checkMarks(indices, false),
+        review={{ marks, strengths, audibleMarks, fixed, picked, setPicked, pairSuggestion, openPad, onTry: indices => checkMarks(indices, false),
           options: <SweepStrength session={session} update={update} compact />,
           changed: !!reviews?.some(r => r.strength !== null) && strengths.some(s => s !== 1),
           onSet: setStrength, onReset: () => setStrength(strengths.flatMap((s, i) => s !== 1 ? [i] : []), 1) }}
@@ -780,14 +783,15 @@ export function Music({ session, update, correction, rawPreference, compensation
       <BalanceSlider value={value} move={move} ready={deck.ready} />
       <div className="row mu-decide">
         <div>{playback}
-          <small>{firstRound ? <>Use <span data-side="A">A</span> and <span data-side="B">B</span> to hear the extremes, then blend between them with the slider.</>
+          <small>{atCapacity ? `This session has ${choiceLimit} choices. Undo a choice or use Retry Balance in Sessions to start a copy.`
+            : firstRound ? <>Use <span data-side="A">A</span> and <span data-side="B">B</span> to hear the extremes, then blend between them with the slider.</>
             : fine ? 'Center is your saved sound. Move the slider to make a change.'
             : 'Keep center if it sounds best. Choose Tie if you can’t decide.'}</small>
         </div>
         <div className="row mu-actions">
           {fine ? <button className="ghost" onClick={() => preview(null)}>Cancel</button>
-            : <button onClick={() => save(null)} disabled={heard !== 3 || !deck.ready} title="No preference · keep your tuning">Tie</button>}
-          <button className="primary" onClick={() => save(value)} disabled={!heardSide || !deck.ready || (fine && !value)}>
+            : <button onClick={() => save(null)} disabled={atCapacity || heard !== 3 || !deck.ready} title="No preference · keep your tuning">Tie</button>}
+          <button className="primary" onClick={() => save(value)} disabled={atCapacity || !heardSide || !deck.ready || (fine && !value)}>
             {fine ? 'Save change' : value ? 'Save choice' : 'Keep center'} <Icon name="check" size={17} />
           </button>
         </div>

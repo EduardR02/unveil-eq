@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { clamp, type Curve } from './grid'
-import { center, correction, number, player, type Session, type Settings, type Stage, type Update } from './session'
+import { center, correction, markLimit, number, player, type Session, type Settings, type Stage, type Update } from './session'
 import { suspect } from './sweep-strength'
 import { duration } from './sweep-time'
 import { capture, context, describe, fading, guarded, loopOffset, nudge, observe, refine, resize, reviewMark, sizes, type Review } from './sweep-model'
@@ -94,6 +94,7 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
   const { settings, marks, pass, sweepUndo, upperHz } = session
   const [historyOpen, setHistoryOpen] = useState(true)
   const canUndo = !!sweepUndo?.length
+  const atCapacity = marks.length >= markLimit
   const [intro, setIntro] = useState(() => {
     if (introDismissed || marks.length || canUndo || pass > 1) return false
     try { return !localStorage.getItem(introKey) } catch { return true }
@@ -135,7 +136,10 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
     if (linear) expanded.linearSeconds = duration(expanded.low, expanded.high, settings)
     return expanded
   }, [settings, focus, low, high, linear])
-  const selected = useMemo(() => review && guarded(review, bounds), [review, bounds])
+  // Only a moving capture is shifted by reaction time. An existing mark
+  // already has its final coordinates and any protection saved with it.
+  const timing = useMemo(() => review?.manual || editing ? { ...bounds, delay: 0 } : bounds, [review?.manual, editing, bounds])
+  const selected = useMemo(() => review && guarded(review, timing), [review, timing])
   const others = useMemo(() => editing ? marks.filter(m => m !== editing) : marks, [marks, editing])
   const proposed = useMemo(() => review && selected?.db ? observe(marks, review.index, selected) : others, [marks, review, selected, others])
   const beforeCurve = useMemo(() => limitEQ(correction(base, others), upperHz), [base, others, upperHz])
@@ -155,7 +159,7 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
   const weakest = amount <= 0.25
   const strongest = amount >= (sign < 0 ? 12 : 6)
   const protectedSpot = selected?.excluded
-  const fadingOut = !!selected && fading(selected, bounds)
+  const fadingOut = !!selected && fading(selected, timing)
   const atLow = !!selected && selected.lo <= bounds.low + 1e-6
   const atHigh = !!selected && selected.hi >= bounds.high - 1e-6
   const from = selected ? reverse ? view.high : view.low : cursor
@@ -263,7 +267,7 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
     setReverse(!reverse)
   }
   function begin(source: 'space' | number) {
-    if (!playing || review || gesture.current !== null) return
+    if (!playing || review || gesture.current !== null || atCapacity) return
     const f = player.frequency
     if (!f) return
     gesture.current = { source, press: f }
@@ -274,6 +278,7 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
     change(spot({ ...capture(press, at, settings, reverse), pass }, marks.length))
   }
   function markHere() {
+    if (atCapacity) return
     // A stationary cursor is an explicit choice; there is no reaction delay.
     const mark = capture(cursor, cursor, { ...settings, delay: 0 }, reverse)
     change({ ...spot({ ...mark, pass }, marks.length), manual: true })
@@ -563,8 +568,8 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
         <div className="sw-transport" inert={scrubbing}>
           <div className="sw-actions">
             {playback}
-            {complete ? nextStage : !playing ? cursor !== start && <button disabled={pending} onClick={markHere}><Icon name="flag" />Mark here</button> :
-              <button key="mark" ref={markButtonRef}
+            {complete ? nextStage : !playing ? cursor !== start && <button disabled={pending || atCapacity} onClick={markHere}><Icon name="flag" />Mark here</button> :
+              <button key="mark" ref={markButtonRef} disabled={atCapacity}
               className={'sw-mark' + (holding ? ' is-marking' : ' primary')}
               aria-keyshortcuts="Space" aria-describedby="sw-cue" aria-pressed={!!holding}
               onPointerDown={e => {
@@ -584,7 +589,8 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
             </button>}
           </div>
           {!complete && <div className="sw-cue" id="sw-cue">
-            {holding ? 'Release when the change ends to replay it with the tones around it.' : !playing && cursor !== start
+            {atCapacity ? `This session has ${markLimit} marks. Delete one below to mark a new spot.`
+              : holding ? 'Release when the change ends to replay it with the tones around it.' : !playing && cursor !== start
               ? 'Drag across the graph to listen, then mark the exact spot.'
               : playing ? <>Tap for one spot. Hold for a longer stretch.{reaction}</>
               : <>Tap <strong>Mark spot</strong><span className="sw-shortcut"> or <strong>Space</strong></span> when you hear a change. Hold for a longer stretch.</>}

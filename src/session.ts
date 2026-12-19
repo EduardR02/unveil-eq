@@ -8,6 +8,7 @@ import { isTrackKey, type TrackKey } from './listening'
 import { decodeManual, type ManualFilter } from './manual'
 
 export const player = new Player()
+export const markLimit = 512, choiceLimit = 256
 export const stages = ['Start', 'Sweep', 'Balance', 'Fine tune', 'Compare', 'Export'] as const
 export type Stage = typeof stages[number]
 export type Settings = { low: number; high: number; pace: number; delay: number; linearSeconds?: number }
@@ -15,7 +16,8 @@ export type Settings = { low: number; high: number; pace: number; delay: number;
 // levels when restoring disabled marks. Earlier rebalanced judgments include
 // their Balance projection, which must stay frozen under subsequent edits.
 export type SweepReview = {
-  indices: number[]; strength: number | null; after: number; guided: boolean; local?: 'scale' | 'estimatedScale' | 'set'
+  indices: number[]; strength: number | null; after: number; guided: boolean; local?: 'scale' | 'set'
+  from?: number[] // Strength heard for each index before scaling an estimated mix.
   direct?: true // Disable/restore without a listening comparison.
   // Two absolute settings from one gesture share one place in the history.
   second?: { indices: number[]; strength: number }
@@ -65,10 +67,10 @@ function validSession({ name, base, marks, choices, pass, seed, settings }: Sess
     && pace >= 2 && pace <= 20 && delay >= 0 && delay <= 1000
     && (linearSeconds === undefined || Number.isFinite(linearSeconds) && linearSeconds >= 2 && linearSeconds <= 200)
     && validBase(base)
-    && Array.isArray(marks) && marks.length <= 512 && marks.every(m => m && Number.isInteger(m.pass) && typeof m.excluded === 'boolean'
+    && Array.isArray(marks) && marks.length <= markLimit && marks.every(m => m && Number.isInteger(m.pass) && typeof m.excluded === 'boolean'
       && Number.isFinite(m.lo) && Number.isFinite(m.hi) && m.lo >= 20 - 1e-6 && m.hi <= 20000 + 1e-6
       && m.hi > m.lo && bounded(m.db, 36))
-    && Array.isArray(choices) && choices.length <= 256 && choices.every(c => c && (c.value === null || bounded(c.value, 1))
+    && Array.isArray(choices) && choices.length <= choiceLimit && choices.every(c => c && (c.value === null || bounded(c.value, 1))
       && Array.isArray(c.direction) && c.direction.length === N && c.direction.every(x => bounded(x, 7.000001)))
 }
 function validStrength(value: number | null, nullable: boolean) {
@@ -89,9 +91,11 @@ function decodeReviews(reviews: SweepReview[], marks: Mark[], choices: number) {
   let previous = 0, hadGuided = false
   for (const review of reviews) {
     if (!review) throw new Error('Invalid sweep review')
-    const { indices, strength, after, guided, local, second, direct } = review
+    const { indices, strength, after, guided, local, second, direct, from } = review
     if (!Number.isInteger(after) || after < previous || after > choices
-      || (local !== undefined && local !== 'scale' && local !== 'estimatedScale' && local !== 'set')
+      || (local !== undefined && local !== 'scale' && local !== 'set')
+      || from !== undefined && (local !== 'scale' || !Array.isArray(from) || from.length !== indices?.length
+        || !from.every(value => validStrength(value, false)))
       || typeof guided !== 'boolean' || guided && hadGuided
       || direct !== undefined && (direct !== true || guided || local !== 'set' || second || strength !== 0 && strength !== 1)
       || !validStrength(strength, second === undefined)
@@ -102,6 +106,7 @@ function decodeReviews(reviews: SweepReview[], marks: Mark[], choices: number) {
     const entry: SweepReview = { indices: reviewIndices(indices, marks, used), strength, after, guided, ...(local && { local }) }
     if (second) entry.second = { indices: reviewIndices(second.indices, marks, used), strength: second.strength }
     if (direct) entry.direct = true
+    if (from) entry.from = [...from]
     clean.push(entry)
     previous = after
     hadGuided ||= guided
@@ -110,7 +115,7 @@ function decodeReviews(reviews: SweepReview[], marks: Mark[], choices: number) {
 }
 
 function decodeUndo(marks: Mark[], history: SweepUndo[] | undefined, choices: number) {
-  if (!history || !validUndo(marks, history)) return []
+  if (!history || !validUndo(marks, history, markLimit)) return []
   // Saved checks refer to the marks *before* each edit, not today's indices.
   const prior = history.some(a => a.kind !== 'add' && a.restore) ? marks.slice() : undefined
   const clean = new Array<SweepUndo>(history.length)

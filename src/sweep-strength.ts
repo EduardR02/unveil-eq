@@ -1,5 +1,5 @@
-import { clamp } from './grid'
-import type { Mark } from './inference'
+import { clamp, index } from './grid'
+import { minMarkRadius, type Mark } from './inference'
 
 // A deep dip can be a cancellation. A cut at the same frequency isn't
 // trying to fill a null, so only boosts are held back completely on music.
@@ -25,17 +25,34 @@ export function estimatedStrengths(marks: Mark[]) {
   // Repeated passes can undo part of an earlier adjustment at the same spot.
   // Don't turn a boost and its matching cut into a new peak or dip by
   // attenuating one more than the other. Keep distinct nearby marks separate.
+  if (!marks.some(m => !m.excluded && m.db < 0) || !marks.some(m => !m.excluded && m.db > 0)) return levels
+  // Sweep uses a minimum width, so even taps at different speeds can
+  // describe the same modeled interval. Group all matches, not just pairs.
+  const spans = marks.map(({ lo, hi }, i) => {
+    const a = index(lo), b = index(hi), mid = (a + b) / 2
+    const radius = Math.max(minMarkRadius, (b - a) / 2)
+    return { left: mid - radius, right: mid + radius, parent: i }
+  })
+  function root(i: number) {
+    while (spans[i].parent !== i) {
+      spans[i].parent = spans[spans[i].parent].parent
+      i = spans[i].parent
+    }
+    return i
+  }
   for (let i = 1; i < marks.length; i++) {
-    const m = marks[i]
-    if (m.excluded || !m.db) continue
-    for (let j = i - 1; j >= 0; j--) {
-      const earlier = marks[j]
-      if (earlier.excluded || earlier.db * m.db >= 0) continue
-      const intersection = Math.min(m.hi, earlier.hi) - Math.max(m.lo, earlier.lo)
-      if (intersection < 0.8 * (Math.max(m.hi, earlier.hi) - Math.min(m.lo, earlier.lo))) continue
-      levels[i] = levels[j] = Math.min(levels[i], levels[j])
-      break
+    if (marks[i].excluded || !marks[i].db) continue
+    const { left, right } = spans[i]
+    for (let j = 0; j < i; j++) {
+      if (marks[j].excluded || marks[j].db * marks[i].db >= 0) continue
+      const span = spans[j]
+      const overlap = Math.min(right, span.right) - Math.max(left, span.left)
+      if (overlap < 0.8 * (Math.max(right, span.right) - Math.min(left, span.left))) continue
+      const earlier = root(j)
+      levels[i] = Math.min(levels[i], levels[earlier])
+      spans[earlier].parent = i
     }
   }
+  for (let i = 0; i < levels.length; i++) levels[i] = levels[root(i)]
   return levels
 }

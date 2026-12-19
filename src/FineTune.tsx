@@ -8,7 +8,6 @@ import { ManualFilters, ManualPoints, type Editor, type ManualProps } from './Ma
 import { Icon } from './ui'
 import type { Scope } from './peq'
 import { splitMarks, type Axes } from './refinement'
-import { reviewableMarks } from './sweepReview'
 import { center, db, number } from './session'
 import './fineTune.css'
 
@@ -18,7 +17,7 @@ type PlotProps = {
   solo: boolean; onSoloChange: (solo: boolean) => void; ready: boolean
 }
 type Review = {
-  marks: Mark[]; strengths: number[]; fixed: boolean; changed: boolean
+  marks: Mark[]; strengths: number[]; audibleMarks: boolean[]; fixed: boolean; changed: boolean
   options: React.ReactNode
   picked: Set<number>; setPicked: (next: Set<number>) => void
   pairSuggestion?: Axes; openPad: (axes: Axes) => void
@@ -277,12 +276,11 @@ export function FineTune({ onRangeChange, onTry, upperHz, setLayer, hasBase, has
   const { range, ready, solo, layer } = plot
   const available = useMemo(() => {
     const spots = []
-    const visible = reviewableMarks(review.marks, upperHz)
     for (const [i, mark] of review.marks.entries()) {
-      if (visible[i]) spots.push({ i, hz: center(mark) })
+      if (review.audibleMarks[i]) spots.push({ i, hz: center(mark) })
     }
     return spots.sort((a, b) => a.hz - b.hz)
-  }, [review.marks, upperHz])
+  }, [review.marks, review.audibleMarks])
   const canCheck = review.changed || available.length > 0
   const sweep = useSweepMarks(review, layer === 'correction' && canCheck, ready, available)
   const editable = layer === 'both' || layer === 'manual'

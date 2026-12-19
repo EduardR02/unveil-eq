@@ -46,6 +46,23 @@ test('repeated opposite marks do not introduce a new peak when weakened for musi
   expect(peak(current)).toBeLessThan(0.1)
 })
 
+test('all opposing reports at one spot share a level regardless of order', () => {
+  for (const gains of [[-2, -2, 4], [4, -2, -2], [-2, 4, -2]]) {
+    const marks = [...gains.map((db, i) => ({ ...mark(8000, db), pass: i + 1 })), mark(8500, -3)]
+    const s = { ...fresh(), marks }
+    expect(reviewStrengths(s)).toEqual([0, 0, 0, 0.6])
+    // The neighboring 8.5 kHz cut still has a shoulder at 8 kHz.
+    const parts: Curve[] = []
+    correction(flat(), marks, parts)
+    expect(reviewedLayers(s).correction).toEqual(parts[3].map(db => db * 0.6 || 0))
+  }
+})
+
+test('opposing taps with the same modeled width use the same estimate at different sweep speeds', () => {
+  const s = { ...fresh(), marks: [mark(8000, 5, 1.5), mark(8000, -5, 3)] }
+  expect(peak(heard(s))).toBe(0)
+})
+
 test('absolute strengths retain the actually heard innovations and ignore ties', () => {
   const marks = [mark(4000, 2), mark(4000, -4), mark(4040, 3)]
   const reviews = [review([0, 1, 2], 0.5), review([0], 0), review([2], 1), review([0, 1], null)]

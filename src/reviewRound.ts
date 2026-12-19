@@ -2,15 +2,14 @@ import { add, flat, type Curve } from './grid'
 import { guidedCount } from './inference'
 import { musicContrast } from './musicContrast'
 import type { Session, SweepReview } from './session'
-import { reviewCandidates, reviewedLayers } from './sweepReview'
+import { reviewableMarks, reviewCandidates, reviewedLayers, reviewStrengths } from './sweepReview'
 import { limitEQ } from './upperEQ'
 
 export type ReviewRound = { indices: number[]; guided: boolean; flip: boolean; restore?: boolean }
 
 // This check is optional, after Balance. It never uses up a guided round.
-export function reviewDue(session: Session) {
-  return !session.reviews?.length && guidedCount(session.choices) > 0 &&
-    session.marks.some(m => !m.excluded && m.db && m.lo < (session.upperHz ?? Infinity))
+export function reviewDue(session: Session, audible = reviewableMarks(session.marks, session.upperHz)) {
+  return !session.reviews?.length && guidedCount(session.choices) > 0 && audible.some(Boolean)
 }
 
 export function selectReview(session: Session, current: Curve, contrast?: (focus: Curve, midpoint: Curve) => number) {
@@ -35,8 +34,13 @@ export function selectReview(session: Session, current: Curve, contrast?: (focus
 
 export function withReview(session: Session, { indices, guided, restore }: ReviewRound, strength: number | null): Session {
   const after = session.choices.length
-  const local = restore ? 'set' : session.sweepMode === 'partial' ? 'estimatedScale' : 'scale'
-  const review: SweepReview = { indices, guided, strength, after, local }
+  const review: SweepReview = { indices, guided, strength, after, local: restore ? 'set' : 'scale' }
+  // Corrections on later passes can change the default of an overlapping
+  // mark. A listening decision must keep the actual amounts heard today.
+  if (!restore && session.sweepMode === 'partial') {
+    const levels = reviewStrengths(session)
+    review.from = indices.map(i => levels[i])
+  }
   return { ...session, reviews: [...(session.reviews ?? []), review], balanceEnd: session.balanceEnd ?? after }
 }
 

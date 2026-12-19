@@ -19,6 +19,8 @@ function smooth(rhs: Curve, precision: Curve, stiffness: number) {
   for (let i = N - 2; i >= 0; i--) rhs[i] += stiffness * precision[i] * rhs[i + 1]
 }
 
+export const minMarkRadius = 3 // grid bins on either side of the center
+
 // For review, retain the actual clipped innovation of each accepted mark,
 // in listening order. Live Sweep needs only one reusable workspace.
 export function correct(marks: Mark[], innovations?: Curve[]): Curve {
@@ -29,7 +31,7 @@ export function correct(marks: Mark[], innovations?: Curve[]): Curve {
   for (const { lo, hi, db, excluded } of marks) {
     if (excluded) continue
     const a = index(lo), b = index(hi), center = (a + b) / 2
-    const radius = Math.max(3, (b - a) / 2)
+    const radius = Math.max(minMarkRadius, (b - a) / 2)
     const left = Math.max(0, Math.floor(center - 2.5 * radius))
     const right = Math.min(N - 1, Math.ceil(center + 2.5 * radius))
 

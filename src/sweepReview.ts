@@ -9,23 +9,20 @@ function setStrength(levels: number[], marks: Mark[], indices: number[], strengt
 }
 
 export function reviewStrengths({ marks, reviews, sweepMode }: Pick<Session, 'marks' | 'reviews' | 'sweepMode'>): number[] {
-  const estimated = sweepMode === 'partial' || reviews?.some(r => r.local === 'estimatedScale')
-    ? estimatedStrengths(marks) : undefined
+  const estimated = sweepMode === 'partial' ? estimatedStrengths(marks) : undefined
   if (!reviews?.length) return estimated ?? new Array<number>(marks.length).fill(1)
   const strengths = new Array<number>(marks.length)
-  for (const { indices, strength, local, second } of reviews) {
+  for (const { indices, strength, local, second, from } of reviews) {
     if (strength === null) continue
-    // A group blend scales what was actually playing when the vote was
-    // recorded. Switching modes later only affects unreviewed marks.
-    if (local === 'scale' || local === 'estimatedScale') {
-      for (const i of indices) {
-        const original = local === 'estimatedScale' ? estimated![i] : 1
-        strengths[i] = (strengths[i] ?? original) * strength
+    if (local === 'scale') {
+      for (let j = 0; j < indices.length; j++) {
+        const i = indices[j]
+        strengths[i] = (from?.[j] ?? strengths[i] ?? 1) * strength
       }
     } else setStrength(strengths, marks, indices, strength)
     if (second) setStrength(strengths, marks, second.indices, second.strength)
   }
-  for (let i = 0; i < marks.length; i++) strengths[i] ??= sweepMode === 'partial' ? estimated![i] : 1
+  for (let i = 0; i < marks.length; i++) strengths[i] ??= estimated?.[i] ?? 1
   return strengths
 }
 
@@ -66,6 +63,7 @@ function reachesMix(part: Curve, fade: Curve) {
 }
 
 export function reviewableMarks(marks: Mark[], upperHz?: number) {
+  if (!marks.length) return []
   const { parts, fade } = contributions(marks, upperHz)
   return parts.map(part => reachesMix(part, fade))
 }
@@ -212,7 +210,7 @@ function replay(session: Session) {
 export function reviewedLayers(session: Session, base = session.base.length ? new Float64Array(session.base) : idCurve) {
   const { marks, reviews } = session
   if (!marks.length || (session.sweepMode !== 'partial' && !reviews?.some(r =>
-    r.strength !== null && (r.local === 'estimatedScale' || r.strength !== 1 || r.second && r.second.strength !== 1)))) {
+    r.strength !== null && (r.from || r.strength !== 1 || r.second && r.second.strength !== 1)))) {
     return { correction: correction(base, marks), compensation: idCurve }
   }
   const { sweep, compensation } = replay(session)

@@ -42,9 +42,13 @@ test('estimated strengths are not listening votes, even if a later switch restor
   for (const invalid of [[0.5, 0.75], [0.5, 0.75, 1], [0.5, 'private', null]]) {
     expect(validTuning({ ...data, estimatedStrengths: invalid })).toBe(false)
   }
-  const switched = payload({ ...session, reviews: [{ guided: true, after: 1, strength: 1, indices: [1], local: 'estimatedScale' }] })
+  const switched = payload({ ...session, reviews: [{ guided: true, after: 1, strength: 1, indices: [1], local: 'scale', from: [0.75] }] })
   expect(validTuning(switched)).toBe(true)
-  expect(switched).toMatchObject({ version: 3, sweepMode: 'full', reviews: [{ mode: 4 }] })
+  if (switched?.version !== 3) throw new Error('Missing estimates')
+  expect(switched).toMatchObject({ sweepMode: 'full', reviews: [{ mode: 4, from: [0.75] }] })
+  for (const from of [[], [0.75, 0.6], ['private'], [2]]) {
+    expect(validTuning({ ...switched, reviews: [{ ...switched.reviews[0], from }] })).toBe(false)
+  }
 })
 
 test('automatic rebalancing stays separate from guided and fine-tuned choices, even after a local review', () => {

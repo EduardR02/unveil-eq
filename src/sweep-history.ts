@@ -29,7 +29,10 @@ function moveReview(review: SweepReview, destination: Destination): SweepReview 
   const { second } = review
   if (!second) {
     if (!indices.length) return
-    return indices === review.indices ? review : { ...review, indices }
+    if (indices === review.indices) return review
+    if (!review.from || indices.length === review.indices.length) return { ...review, indices }
+    const from = review.from.filter((_, i) => destination(review.indices[i]) !== undefined)
+    return { ...review, indices, from }
   }
   const other = moveIndices(second.indices, destination)
   if (indices === review.indices && other === second.indices) return review
@@ -125,10 +128,11 @@ export function applyInverse(marks: Mark[], inverse: SweepUndo) {
   else marks.splice(inverse.index, 1)
 }
 
-type Axis = Pick<SweepReview, 'indices' | 'strength'>
+type Axis = Pick<SweepReview, 'indices' | 'strength' | 'from'>
 function sameAxis(a?: Axis, b?: Axis) {
   if (a === b) return true
-  return !!a && !!b && a.strength === b.strength && a.indices.length === b.indices.length && a.indices.every((n, i) => n === b.indices[i])
+  return !!a && !!b && a.strength === b.strength && a.indices.length === b.indices.length
+    && a.indices.every((n, i) => n === b.indices[i] && a.from?.[i] === b.from?.[i])
 }
 
 function restoreReviews(current: SweepReview[] = [], { index, restore }: Revision) {
@@ -166,7 +170,7 @@ export function undo({ marks, sweepUndo = [], reviews }: Observations) {
 }
 
 // Verify the index in the state it would be applied to, including earlier deletes.
-export function validUndo(marks: Mark[], history: SweepUndo[]): boolean {
+export function validUndo(marks: Mark[], history: SweepUndo[], maxMarks = Infinity): boolean {
   if (!Array.isArray(history) || history.length > limit) return false
   let count = marks.length
   for (let i = history.length - 1; i >= 0; i--) {
@@ -178,7 +182,7 @@ export function validUndo(marks: Mark[], history: SweepUndo[]): boolean {
       continue
     }
     if (action.kind !== 'edit' && action.kind !== 'delete') return false
-    if (action.kind === 'delete') count++
+    if (action.kind === 'delete' && ++count > maxMarks) return false
     const m = action.mark
     if (action.index >= count || !m || !Number.isInteger(m.pass) || typeof m.excluded !== 'boolean'
       || !Number.isFinite(m.lo) || !Number.isFinite(m.hi) || m.lo < 20 - 1e-6 || m.hi > 20000 + 1e-6 || m.hi <= m.lo

@@ -4,12 +4,13 @@ import { ResponsePlot } from './EQPlot'
 import { combinedGain, presetFor, scopes, type Compiled, type Layer, type Scope } from './peq'
 import { db, number, saveFile, type Session, type Stage } from './session'
 import { useResearch } from './Research'
+import { countAction } from './traffic'
 import { Icon, UpperLimit, validUpperLimit } from './ui'
 import { CompareEQ, type LoadEQ } from './CompareEQ'
 import './export.css'
 
 type Props = {
-  session: Session
+  session: Session; saved: boolean
   title: string; correction: Curve; preference: Curve; manual: Layer; compiled: Compiled | null; failed: boolean
   rate: number; tolerance: number; configure: (rate: number, tolerance: number) => void
   go: (stage: Stage) => void; onImport: LoadEQ | null
@@ -58,7 +59,7 @@ function LimitForm({ upperHz, setUpperHz, hasManual }: Pick<Props, 'upperHz' | '
   </form>
 }
 
-export function Export({ session, title, correction, preference, manual, compiled, failed, rate, tolerance, configure, go, onImport, scope, setScope, upperHz, setUpperHz }: Props) {
+export function Export({ session, saved, title, correction, preference, manual, compiled, failed, rate, tolerance, configure, go, onImport, scope, setScope, upperHz, setUpperHz }: Props) {
   const [showLayers, setShowLayers] = useState(false)
   const guide = useRef<HTMLDetailsElement>(null)
   const filters = useRef<HTMLDetailsElement>(null)
@@ -124,14 +125,15 @@ export function Export({ session, title, correction, preference, manual, compile
       output.current?.select()
     }
   }, [clipboard, text])
-  function exported() {
+  function exported(method: 'copy' | 'download') {
     if (guide.current) guide.current.open = true
+    countAction(`${scope === 'both' ? 'full' : 'layer'}_${method}`)
     research?.onExport()
   }
   function download() {
     const safeTitle = title.replace(/[^\p{L}\p{N} -]/gu, '_').trim() || 'Unveil EQ'
     saveFile(`${safeTitle}-${scope === 'both' ? 'full' : scope}-${rate}.txt`, text)
-    exported()
+    exported('download')
   }
   async function copy() {
     try {
@@ -142,7 +144,7 @@ export function Export({ session, title, correction, preference, manual, compile
       return
     }
     setClipboard({ text, copied: true })
-    exported()
+    exported('copy')
   }
 
   return <div className="ex">
@@ -163,6 +165,7 @@ export function Export({ session, title, correction, preference, manual, compile
           <button className="primary" disabled={!text} onClick={download}><Icon name="download" />Download .txt</button>
         </>}
       </div>
+      {!flat && saved && <p className="ex-return">Some adjustments are easier to judge after a few days of listening. Your session is saved in this browser, so you can come back and make changes at any time.</p>}
       {research && <div className="ex-sharing">{research.control}</div>}
       {!flat && <aside className="ex-support" aria-label="Support Unveil EQ">
         <p><strong>We spend hundreds, sometimes thousands, chasing better sound.</strong>
@@ -218,9 +221,9 @@ export function Export({ session, title, correction, preference, manual, compile
           <option value="correction" disabled={!hasCorrection}>{scopes.correction}</option>
           <option value="preference" disabled={!hasPreference}>{scopes.preference}</option>
           {hasManual && <option value="manual">{scopes.manual}</option>}
-        </select><small>{session.reviews?.length
-          ? 'Correction includes your starting EQ and reviewed Sweep. Preference includes Balance, Fine tune and any rebalancing from reviews.'
-          : 'Correction includes your starting EQ and Sweep. Preference includes Balance and Fine tune edits.'}
+        </select><small>{session.reviews?.some(review => !review.local)
+          ? 'Correction includes your starting EQ and reviewed sweep. Preference includes Balance, range adjustments and rebalancing from earlier reviews.'
+          : 'Correction includes your starting EQ and any changes to sweep marks. Preference includes Balance and range adjustments.'}
           {hasManual && ' Manual filters stay separate.'}</small></label>
         <label>Sample rate<select value={rate} onChange={e => configure(+e.target.value, tolerance)}>
           {rates.map(r => <option value={r} key={r}>{r / 1000} kHz</option>)}

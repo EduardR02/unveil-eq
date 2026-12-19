@@ -3,16 +3,17 @@ import type { Choice, Mark } from './inference'
 import { correction, idCurve, type Session, type SweepReview } from './session'
 import { limitEQ } from './upperEQ'
 
-function setStrength(levels: number[], marks: Mark[], indices: number[], strength: number) {
-  for (const i of indices) if (!marks[i].excluded) levels[i] = strength
+function setStrength(levels: number[], marks: Mark[], indices: number[], strength: number, scale = false) {
+  for (const i of indices) if (!marks[i].excluded) levels[i] = scale ? levels[i] * strength : strength
 }
 
 export function reviewStrengths(marks: Mark[], reviews?: SweepReview[]): number[] {
   const strengths = new Array<number>(marks.length).fill(1)
   if (!reviews) return strengths
-  for (const { indices, strength } of reviews) {
+  for (const { indices, strength, local, second } of reviews) {
     if (strength === null) continue
-    setStrength(strengths, marks, indices, strength)
+    setStrength(strengths, marks, indices, strength, local === 'scale')
+    if (second) setStrength(strengths, marks, second.indices, second.strength)
   }
   return strengths
 }
@@ -39,16 +40,38 @@ function protection(marks: Mark[], end: number) {
 type Axis = { direction: Curve; weights: Curve; value: number; heard: number }
 type Alternative = { levels: number[] } | { off: Alternative; on: Alternative; strength: number; result?: Curve } | Curve
 
-function replay({ marks, reviews, choices, upperHz }: Session) {
+function contributions(marks: Mark[], upperHz?: number) {
   const changes: Curve[] = []
   const original = correction(idCurve, marks, changes)
   let accepted = 0
   const parts = marks.map(mark => mark.excluded ? idCurve : changes[accepted++])
-  const strengths = reviewStrengths(marks)
-  const end = audibleBins(upperHz), fade = limitEQ(flat().fill(1), upperHz)
-  const mask = protection(marks, end), axes: Axis[] = []
+  return { original, parts, fade: limitEQ(flat().fill(1), upperHz) }
+}
+
+// A mark centered above the limit can still have a sizeable lower shoulder.
+// Check original contributions, not saved strengths: disabled marks can be restored.
+function reachesMix(part: Curve, fade: Curve) {
+  return part.some((gain, i) => Math.abs(gain * fade[i]) >= 0.01)
+}
+
+export function reviewableMarks(marks: Mark[], upperHz?: number) {
+  const { parts, fade } = contributions(marks, upperHz)
+  return parts.map(part => reachesMix(part, fade))
+}
+
+function replay({ marks, reviews, choices, upperHz }: Session) {
+  const { original, parts, fade } = contributions(marks, upperHz)
+  const end = audibleBins(upperHz)
   let sweep = original, compensation = idCurve
 
+  // Local checks don't depend on Balance. Reuse the same contributions for
+  // all saved levels and skip projection work entirely in that case.
+  if (!reviews?.some(r => !r.local && r.strength !== null)) {
+    const levels = reviewStrengths(marks, reviews)
+    return { sweep: render(levels), compensation, strengths: levels, parts, fade }
+  }
+  const strengths = reviewStrengths(marks)
+  const mask = protection(marks, end), axes: Axis[] = []
   // A deliberate interior position gives a line optimum, not an absolute
   // target. Remember the sweep and compensation actually playing at the time
   // of that decision. The unchanged preference and manual layers cancel.
@@ -143,8 +166,16 @@ function replay({ marks, reviews, choices, upperHz }: Session) {
       blends.set(strengths.join(','), compensation)
     }
   }
-  for (const { strength, indices, after } of reviews ?? []) {
+  for (const { strength, indices, after, local, second } of reviews ?? []) {
     if (strength === null) continue
+    if (local) {
+      // A local vote is not evidence about the listener's preferred tilt.
+      // Resolve any earlier projection once, before changing these levels.
+      commit()
+      setStrength(strengths, marks, indices, strength, local === 'scale')
+      if (second) setStrength(strengths, marks, second.indices, second.strength)
+      continue
+    }
     listen(after)
     if (axes.length && strength > 0 && strength < 1) {
       setStrength(strengths, marks, indices, 0)
@@ -160,24 +191,13 @@ function replay({ marks, reviews, choices, upperHz }: Session) {
   }
   commit()
 
-  function mute(indices: number[]) {
-    listen(choices.length)
-    const muted = sweep.slice(), trial = strengths.slice()
-    for (const j of indices) {
-      trial[j] = 0
-      for (let i = 0; i < N; i++) muted[i] -= strengths[j] * parts[j][i]
-    }
-    const blend = blends.get(trial.join(','))
-    const adjusted = blend ? resolve(blend) : project(muted)
-    for (let i = 0; i < N; i++) muted[i] += adjusted[i] - sweep[i] - compensation[i]
-    return limitEQ(muted, upperHz)
-  }
-  return { sweep, compensation, strengths, parts, mute, fade }
+  if (reviews?.some(r => r.local)) sweep = render(strengths)
+  return { sweep, compensation, strengths, parts, fade }
 }
 
 export function reviewedLayers(session: Session, base = session.base.length ? new Float64Array(session.base) : idCurve) {
   const { marks, reviews } = session
-  if (!reviews?.some(r => r.strength !== null && r.strength !== 1)) {
+  if (!reviews?.some(r => r.strength !== null && (r.strength !== 1 || r.second && r.second.strength !== 1))) {
     return { correction: correction(base, marks), compensation: idCurve }
   }
   const { sweep, compensation } = replay(session)
@@ -185,6 +205,17 @@ export function reviewedLayers(session: Session, base = session.base.length ? ne
   const baseline = correction(base, marks.filter(m => m.excluded))
   for (let i = 0; i < N; i++) sweep[i] += baseline[i]
   return { correction: sweep, compensation }
+}
+
+// Render original innovations once, not once per pointer event. Applying the
+// upper fade here also keeps the manual layer outside the editable directions.
+export function sweepAxes(session: Session, groups: number[][]) {
+  const { parts, fade } = replay(session)
+  return groups.map(indices => {
+    const axis = flat()
+    for (const j of indices) for (let i = 0; i < N; i++) axis[i] += parts[j][i] * fade[i]
+    return axis
+  })
 }
 
 // Peak contrast in dB, with up to 35% extra weight for removing a boost
@@ -206,11 +237,11 @@ export function reviewCandidates(session: Session) {
   const { marks, upperHz } = session
   const candidates: { indices: number[]; focus: Curve; score: number; priority: number }[] = []
   if (!marks.some(mark => !mark.excluded && mark.db)) return candidates
-  const { sweep, strengths, parts, mute, fade } = replay(session)
+  const { sweep, strengths, parts, fade } = replay(session)
   const end = audibleBins(upperHz)
   const active: number[] = []
   for (let i = 0; i < marks.length; i++) {
-    if (!marks[i].excluded && marks[i].db && strengths[i]) active.push(i)
+    if (strengths[i] && reachesMix(parts[i], fade)) active.push(i)
   }
   const groups: { indices: number[]; hi: number }[] = []
   for (const i of active.sort((a, b) => marks[a].lo - marks[b].lo)) {
@@ -228,7 +259,6 @@ export function reviewCandidates(session: Session) {
   // Rank by the net surviving correction from this cluster, not the loudest
   // mark, number of reports, or energy leaking in from a neighboring group.
   const net = flat()
-  const ranked: { indices: number[]; peak: number; boost: boolean }[] = []
   for (const { indices } of groups) {
     net.fill(0)
     for (const j of indices) for (let i = 0; i < end; i++) net[i] += strengths[j] * parts[j][i]
@@ -239,22 +269,12 @@ export function reviewCandidates(session: Session) {
       up = Math.max(up, Math.min(db, sweep[i] * fade[i]))
       down = Math.max(down, Math.min(-db, -sweep[i] * fade[i]))
     }
-    if (Math.max(up, down) >= 0.3) ranked.push({ indices, peak: Math.max(up * 1.35, down), boost: up > down })
-  }
-  function compare(indices: number[], discount: number) {
-    indices.sort((a, b) => a - b)
-    const focus = mute(indices)
+    if (Math.max(up, down) < 0.3) continue
+    // One vote should address one region. A blanket removal could win on
+    // one strong feature while discarding unrelated useful corrections.
+    const focus = net.map((db, i) => -db * fade[i])
     const { score, peak } = impact(focus, end)
-    if (score < 0.3) return
-    candidates.push({ indices, focus, score: score * discount, priority: score / peak * discount })
+    if (score >= 0.3) candidates.push({ indices: indices.sort((a, b) => a - b), focus, score, priority: score / peak })
   }
-
-  ranked.sort((a, b) => b.peak - a.peak)
-  const boosts = ranked.filter(group => group.boost)
-  if (ranked.length > 1) compare(ranked.flatMap(group => group.indices), 0.85)
-  const individual = ranked.slice(0, 6)
-  if (boosts.length > 1 && boosts.length < ranked.length) compare(boosts.flatMap(group => group.indices), 0.95)
-  if (boosts.length === 1 && !individual.includes(boosts[0])) individual.push(boosts[0])
-  for (const group of individual) compare(group.indices, 1)
-  return candidates.sort((a, b) => b.score - a.score)
+  return candidates.sort((a, b) => b.score - a.score).slice(0, 6)
 }

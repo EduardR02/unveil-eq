@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { at, clamp, flat, hz, index } from '../src/grid'
-import { musicOffset, musicWindow, playbackStart, sweepEndpoint, sweepFrame } from '../src/audio'
+import { musicOffset, musicWindow, playbackStart, sweepEndpoint, sweepFrame, sweepHandoff } from '../src/audio'
 import { matchLoop, playbackTrim } from '../src/loudness'
 import { measureSpectrum, MusicFilter, musicTrimDb, outputGain, renderSweep, soloSections, spliceLoop, sweepLevel, toneGain } from '../src/playback-dsp'
 
@@ -38,6 +38,29 @@ test('seeking into a review loop plays its tail once, then wraps over the full f
     expect(head(512, false)).toBe(length)
     expect(head(513, false)).toBe(length)
   }
+})
+
+test('changing sweep strength follows the original phase and audible clock even at the wrap', () => {
+  for (const rate of [44100, 48000, 96000]) {
+    const length = rate - 119
+    const clock = { from: 6100, to: 12100, linear: false, length, offset: (length - 101) / rate, started: 0.5 }
+    for (const elapsed of [99, 101, 102, 127 * length + 173]) {
+      const next = sweepHandoff(clock, clock.from, clock.to, false, length, clock.started + elapsed / rate, rate)
+      expect(next.frame).toBe((length - 101 + elapsed) % length)
+      expect(next.clock.started).toBe(clock.started)
+      expect(next.clock.offset).toBe(clock.offset)
+    }
+  }
+})
+
+test('reversing or resizing a review keeps its pitch unless it falls outside the new loop', () => {
+  const clock = { from: 2000, to: 8000, linear: false, length: rate, offset: 0, started: 1 }
+  const reverse = sweepHandoff(clock, 8000, 2000, false, rate, 1.25, rate)
+  expect(reverse.frame).toBe(3 * rate / 4)
+  const linear = sweepHandoff(clock, 3000, 5000, true, rate, 1.5, rate)
+  expect(linear.frame).toBe(rate / 2)
+  expect(sweepHandoff(linear.clock, 2000, 8000, false, rate, 1.5, rate).frame).toBe(rate / 2)
+  expect(sweepHandoff(clock, 5000, 6000, false, rate, 1.5, rate).frame).toBe(0)
 })
 
 test('sweep and music starts preserve 20 kHz through fractional seeks and loop handoffs', () => {

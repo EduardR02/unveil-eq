@@ -96,7 +96,15 @@ class LiveRingProcessor extends AudioWorkletProcessor {
     }
 
     const len = ch0.length - offset
-    if (len >= this.capacity) {
+    if (!offset && this.write + len <= this.capacity) {
+      // The usual render quantum fits without wrapping. Avoid creating two
+      // new typed-array views on the audio thread for every 128 samples.
+      this.left.set(ch0, this.write)
+      this.right.set(ch1, this.write)
+      this.write += len
+      if (this.write === this.capacity) this.write = 0
+      this.filled = Math.min(this.capacity, this.filled + len)
+    } else if (len >= this.capacity) {
       const start = ch0.length - this.capacity
       this.left.set(ch0.subarray(start))
       this.right.set(ch1.subarray(start))
@@ -118,6 +126,7 @@ class LiveRingProcessor extends AudioWorkletProcessor {
       this.filled = Math.min(this.capacity, this.filled + len)
     }
 
+    if (this.lastBucket === this.capacity) return true
     this.sinceReport += len
     if (this.sinceReport >= sampleRate / 4 || this.filled === this.capacity) {
       this.sinceReport = 0

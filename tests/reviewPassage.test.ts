@@ -10,6 +10,18 @@ const tone = (frequency: number, i: number) => Math.sin(2 * Math.PI * frequency 
 const weight = kWeight(rate)
 const treble = flat().map((_, i) => hz(i) >= 1000 ? 3 : 0)
 const dry = flat()
+
+test('a shared loop supports two distinct edits, never a gain-shifted duplicate or two separate song sections', () => {
+  const first = band(375), second = band(2000)
+  const samples = Float32Array.from({ length: 23 * rate }, (_, i) => 0.1 * (
+    tone(950, i) + (i < 6 * rate || i >= 16 * rate ? tone(375, i) : 0) + (i >= 13 * rate ? tone(2000, i) : 0)))
+  const review = reviewSelector(buildPassages(rate, samples))
+  expect(review(first, dry, null, first.map(x => 2 - x))).toBeNull()
+  expect(review(first, dry, { start: 0, end: 6 }, second)).toBeNull()
+  expect(review(first, dry, { start: 13, end: 16 }, second)).toBeNull()
+  // The two early notes are separated by more than the six-second loop.
+  expect(review(first, dry, null, second)!.end).toBeGreaterThan(16)
+})
 const bassLevel = 0.1 / Math.sqrt(weight(375)), highLevel = 0.1 / Math.sqrt(weight(2000))
 const bassNote = (i: number) => bassLevel * tone(375, i)
 const highNote = (i: number) => highLevel * tone(2000, i)

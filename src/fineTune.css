@@ -1,16 +1,31 @@
 .ft {
   container: editor / inline-size;
-  --eq-height: clamp(174px, 100svh - 590px, 340px);
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;
+  --eq-height: clamp(200px, 100svh - 550px, 340px);
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px;
 }
+.ft[data-review] { --step: var(--mint); --eq-height: clamp(220px, 100svh - 530px, 360px) }
 .ft p { font-size: 14px }
+.ft-modes { display: flex; gap: clamp(16px, 3cqi, 36px); border-bottom: 1px solid var(--line) }
+.ft-modes button {
+  --step: var(--fine);
+  position: relative; min-height: 46px; padding: 6px 0 12px;
+  background: transparent; border: 0; border-radius: 0; color: var(--step);
+  font-size: 17px; font-weight: 720; letter-spacing: -.02em;
+}
+.ft-modes button + button { --step: var(--mint) }
+.ft-modes button:hover { color: var(--step); background: transparent }
+.ft-modes button[aria-pressed='true']::after {
+  content: ''; position: absolute; inset: auto 0 -1px; height: 2px; background: currentColor;
+}
+.ft .ft-guidance { font-size: 15px }
+.ft-guidance strong { color: var(--fg); margin-right: 4px }
+.ft-guidance b, .ft[data-review] strong { color: var(--step) }
 .ft-detail {
   display: grid; align-items: center; gap: 8px 20px;
   grid-template-columns: 224px auto minmax(0, 1fr) auto;
 }
 .ft-detail select { height: 42px; font-weight: 640 }
 .ft-detail p { text-wrap: balance; padding-left: 20px; border-left: 1px solid var(--line) }
-.mu-range-hint strong, .ft-caption strong { color: var(--fine) }
 .ft-adjust { min-width: 218px; justify-content: space-between; font-variant-numeric: tabular-nums }
 .ft-bounds, .ft-bounds label { display: flex; align-items: center }
 .ft-bounds { gap: 16px; color: var(--muted); font-size: 14px }
@@ -23,14 +38,13 @@
 .ft input[aria-invalid='true'] { border-color: var(--amber) }
 .ft-warning { color: var(--amber) }
 
-.ft-layers { display: flex; align-items: center; gap: 8px 20px }
-.ft-layers .seg { flex: none }
-.ft-layers small { color: var(--muted) }
+.ft-layers { flex: none }
 .ft[data-layer='preference'] { --trace: var(--balance) }
 .ft[data-layer='correction'] { --trace: var(--mint) }
-.ft-layers .seg, .ft .eq-graph, .ft-info { --step: var(--trace, var(--fine)) }
-.ft .eq-graph { padding-top: 44px }
+.ft-layers, .ft .eq-graph, .ft-info { --step: var(--trace, var(--fine)) }
+.ft:not([data-review]) .eq-graph { padding-top: 44px }
 .ft-track { touch-action: none; -webkit-tap-highlight-color: transparent; outline: none }
+.ft[data-review] .ft-track { touch-action: pan-y pinch-zoom }
 .ft-track .eq-saved, .ft-guide, .ft-window { color: var(--step) }
 .ft-track .eq-before { color: var(--muted); opacity: .8 }
 .ft-track .eq-before polyline { stroke-width: 1.5; stroke-dasharray: 4 4 }
@@ -76,44 +90,69 @@
 }
 
 .ft-caption, .ft-readout { display: flex; align-items: center; justify-content: space-between; gap: 12px }
-.ft-caption { min-height: 46px }
+.ft-caption { min-height: 46px; column-gap: 20px }
+.ft-caption > small { flex: 1; text-wrap: pretty }
 .ft-info { flex: none; display: grid; gap: 4px }
 .ft-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 13px }
 .ft-legend span { display: inline-flex; align-items: center; gap: 6px }
 .ft-legend span::before { content: ''; width: 15px; border-top: 2px solid var(--step) }
 .ft-legend .ft-legend-before::before { border-top: 1px dashed var(--muted) }
 .ft-readout { font-size: 14px; color: var(--muted); white-space: nowrap; flex-wrap: wrap }
-.ft-readout strong, .ft-readout b { font: 400 14px/1.5 var(--mono); color: var(--fg) }
+.ft .ft-readout strong, .ft-readout b { font: 400 14px/1.5 var(--mono); color: var(--fg) }
 .ft-readout > b, .ft[data-solo] .ft-readout { color: var(--step) }
 
 .ft-dot {
   position: absolute; transform: translate(-50%, -50%); cursor: pointer;
-  display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+  display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
 }
 .ft-dot::before {
-  content: ''; width: 13px; height: 13px; border: 2px solid var(--step);
-  background: var(--bg); border-radius: 50%; box-shadow: 0 0 0 2px var(--bg);
+  content: ''; width: 14px; height: 14px; border: 2px solid var(--step);
+  background: var(--bg); border-radius: 50%; outline: 2px solid var(--bg);
 }
 .ft-dot[data-picked] { z-index: 1 }
-.ft[data-layer='correction'] [data-grip] { z-index: 2 }
 .ft-dot[data-picked]::before { background: var(--step) }
 .ft-dot:hover::before { border-color: var(--fg) }
-.ft-sweep { --step: var(--mint); display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px }
-.ft-sweep .row { gap: 4px 12px }
-.ft-sweep .ghost { padding-inline: 4px }
-.ft-sweep strong, .ft-sweep button:not(.ghost) svg { color: var(--step) }
+@media (pointer: coarse) {
+  .ft-dot { width: 44px; height: 44px }
+}
+.ft-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 10px }
+.ft-actions:empty { display: none }
+.ft-actions small { flex: 1 1 18em; text-align: right; text-wrap: pretty }
+.ft-actions .ft-suggest { color: var(--mint) }
+.ft-actions .ghost { padding-inline: 6px }
+.ft-actions .ft-clear { color: var(--step); font-variant-numeric: tabular-nums }
 .ft-marks {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  max-height: 148px; overflow-y: auto; gap: 4px;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 3cqi;
+  max-height: 222px; overflow-y: auto; border-top: 1px solid var(--line);
 }
 .ft-marks label {
-  display: flex; align-items: center; gap: 8px; cursor: pointer;
-  padding: 4px 8px; font-size: 14px; font-weight: 650; border-radius: 6px;
+  display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 10px;
+  font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap;
+  cursor: pointer; border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
 }
-.ft-marks small { display: block; font-size: 12px; font-weight: 500 }
-.ft-marks input { flex: none }
+.ft-marks small { font-size: 12px; font-weight: 500 }
+.ft-marks .ft-strength { color: var(--amber) }
+.ft-gain { margin-left: auto; font: 400 14px/1 var(--mono); color: var(--mint) }
+.ft-gain[data-cut] { color: var(--pink) }
+.ft-marks [data-off] :is(span, small) { color: var(--muted) }
+.ft-marks input[type='checkbox'] {
+  appearance: none; flex: none; display: grid; place-items: center; margin: 0;
+  border: 1.5px solid #788381; border-radius: 50%; background: transparent;
+}
+.ft-marks input:checked::after {
+  content: ''; width: 5px; height: 9px; border: solid var(--bg); border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
 .ft-marks label:is(:hover, :focus-within) { background: var(--panel) }
-.ft-marks label:has(:checked) { color: var(--step); background: color-mix(in srgb, var(--step) 10%, transparent) }
+.ft-marks label:hover input { border-color: var(--mint) }
+.ft-marks label:has(:checked) { background: color-mix(in srgb, var(--mint) 9%, transparent) }
+.ft-marks input[type='checkbox']:checked { background: var(--mint); border-color: var(--mint) }
+@container editor (width < 920px) {
+  .ft-marks { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
+@container editor (width < 610px) {
+  .ft-marks { grid-template-columns: 1fr; max-height: 260px }
+}
 
 .ft-track .mf-point {
   position: absolute; transform: translate(-50%, -50%); touch-action: none;
@@ -177,21 +216,27 @@
   .mf-add button { font-size: 12px; gap: 2px }
   .mf-row { column-gap: 4px }
   .mf-add > span { font-size: 12px; margin-right: 0 }
-  .ft-layers .seg { flex-wrap: wrap }
-  .ft-layers .seg button { flex: 1 1 40% }
 }
 
 @media (min-width: 800px) and (max-height: 820px) {
-  .ft { gap: 6px }
+  .ft { gap: 10px }
   .ft .eq-graph { padding-bottom: 26px }
 }
+@container editor (width < 980px) {
+  .ft-caption { flex-wrap: wrap; gap: 8px 16px }
+  .ft-caption > small { order: 1; flex-basis: 100% }
+  .ft-actions { flex-grow: 1 }
+}
 @container editor (width < 730px) {
-  .ft-layers { flex-direction: column; align-items: stretch }
-  .ft-layers small { min-height: 2lh }
-  .ft-caption { flex-direction: column; align-items: stretch; gap: 8px }
-  .ft-caption p { min-height: 2lh }
+  .ft-caption { flex-direction: column; align-items: stretch }
+  .ft-caption > small { flex-basis: auto }
+  .ft-info { order: -1 }
   .ft-readout { justify-content: flex-start }
   .ft-readout:not(:has(.ft-change)) strong { margin-left: auto }
+  .ft-actions { justify-content: flex-start }
+  .ft-actions small { flex-basis: 100%; text-align: left }
+  .ft-actions button:not(.ghost) { flex: 1 1 auto }
+  .ft-actions .ft-clear { margin-right: auto }
 }
 @container editor (width < 1050px) {
   .ft-detail { grid-template-columns: 224px 1fr auto }
@@ -203,17 +248,33 @@
   .ft-adjust { grid-column: 2; grid-row: 2 }
 }
 @container editor (width < 570px) {
-  .ft-detail { grid-template-columns: minmax(0, 1fr); gap: 12px }
+  .ft-modes { justify-content: space-between }
+  .ft-modes button { font-size: 15px; gap: 6px }
+  .ft .ft-guidance { font-size: 14px }
+  .ft-guidance strong { display: block }
+  .ft-detail { grid-template-columns: minmax(0, 1fr); gap: 10px }
   .ft-detail p, .ft-adjust { grid-area: auto }
   .ft-adjust { justify-content: center }
   .ft-detail select { font-size: 16px; width: 100% }
   .ft-bounds { grid-column: 1 / -1; justify-content: space-between; gap: 8px; font-size: 13px }
   .ft-bounds label { gap: 4px }
   .ft-readout { gap: 8px }
-  .ft-readout, .ft-readout strong, .ft-readout b { font-size: 13px }
+  .ft-readout, .ft .ft-readout strong, .ft-readout b { font-size: 13px }
+  .ft-actions { gap: 4px 8px }
+  .ft-actions button { padding-inline: 8px; font-size: 13px; gap: 5px }
+  .ft-actions .ghost { padding-inline: 2px }
+  .ft-marks label { padding-inline: 4px; gap: 8px }
+  .ft-marks .ft-gain { font-size: 13px }
 }
 @container editor (width < 380px) {
+  .ft-modes button svg { display: none }
   .ft .mu-preset-bar .mf-advice { min-width: 100% }
-  .ft-layers .seg button { padding-inline: 5px }
+  .ft-layers button { padding-inline: 5px }
   .ft-detail p { min-height: 2lh }
+}
+@container editor (width < 340px) {
+  .ft-modes button { font-size: 14px }
+  .ft-layers { flex-wrap: wrap }
+  .ft-layers button { flex: 1 1 40% }
+  .ft-actions .ft-clear { flex-basis: 100%; justify-content: flex-start }
 }

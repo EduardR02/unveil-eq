@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test'
 import { add, at, flat, hz } from '../src/grid'
-import { focusDirection, preference, propose, roundLimit } from '../src/inference'
+import { focusDirection, guidedCount, preference, propose, roundLimit } from '../src/inference'
 import { decodeSession, fresh, type Session } from '../src/session'
-import { balanceRounds, reviewCurve, reviewDue, reviewPair, selectReview, strengthAt, withReview } from '../src/reviewRound'
+import { reviewCurve, reviewDue, reviewPair, selectReview, strengthAt, withReview } from '../src/reviewRound'
 import { buildPassages, reviewSelector } from '../src/passage'
-import { reviewedLayers } from '../src/sweepReview'
+import { reviewableMarks, reviewedLayers, reviewStrengths } from '../src/sweepReview'
 import { limitEQ, previewEQ } from '../src/upperEQ'
+import { padReview, refinement, splitMarks, suggestAxes, type Axes } from '../src/refinement'
 
 function marked(): Session {
   const session = fresh()
@@ -20,27 +21,137 @@ function marked(): Session {
 
 const round = { indices: [0], guided: true, flip: false }
 
-test('a broad stop on ties can still check an audible correction, once and within budget', () => {
+test('two-axis edits save both strengths atomically and replay the exact full mix after a reload', () => {
   const s = marked()
+  s.upperHz = 8900
+  s.marks.push({ ...s.marks[0], lo: 8590, hi: 9240, db: -6 })
+  s.base = focusDirection('mid', 1)
+  s.choices = [{ direction: focusDirection('high', 0), value: 0.4 }]
+  s.reviews = [{ indices: [0], strength: 0.55, after: 1, guided: false },
+    { indices: [1, 3], strength: 0, after: 1, guided: false, local: 'set' }]
+  const manual = flat().map((_, i) => 3 / (1 + (6800 / hz(i)) ** 4))
+  const raw = preference(s.choices)
+  function mix(session: Session) {
+    const { correction, compensation } = reviewedLayers(session)
+    return add(add(limitEQ(correction, session.upperHz), limitEQ(add(raw, compensation), session.upperHz)), manual)
+  }
+  const levels = reviewStrengths(s.marks, s.reviews), total = mix(s)
+  const axes = splitMarks(s.marks, levels, [3, 0, 1])!
+  expect(axes).toEqual([[0], [1, 3]])
+  const pad = refinement(s, axes, levels, total)
+  expect(pad.curve(pad.start)).toBe(total)
+  for (const point of [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 }, { x: 0.26, y: 0.92 }]) {
+    const heard = pad.curve(point)
+    const saved = decodeSession(JSON.parse(JSON.stringify({ ...s, reviews: [...s.reviews!, padReview(axes, point, 1)] })))
+    expect(reviewStrengths(saved.marks, saved.reviews)).toEqual([point.x, point.y, 1, point.y])
+    const replay = mix(saved)
+    expect(Math.max(...heard.map((db, i) => Math.abs(db - replay[i])))).toBeLessThan(1e-10)
+    expect(at(heard, 9000)).toBe(at(manual, 9000))
+    expect(mix({ ...saved, reviews: saved.reviews!.slice(0, -1) })).toEqual(total)
+  }
+})
+
+test('the second group alone can change the mix and repeated selections never average strengths', () => {
+  const s = marked(), axes: Axes = [[0], [1]]
+  const full = reviewedLayers(s).correction
+  const pad = refinement(s, axes, [1, 1, 1], full)
+  const point = { x: 1, y: 0 }
+  const reduced = reviewedLayers({ ...s, reviews: [padReview(axes, point, 0)] }).correction
+  expect(at(reduced, 5300)).toBeGreaterThan(at(full, 5300) + 2)
+  expect(at(pad.curve(point), 5300)).toBeCloseTo(at(reduced, 5300), 9)
+  const marks = [...s.marks.slice(0, 2), { ...s.marks[0], lo: 1000, hi: 1200 }]
+  expect(splitMarks(marks, [1, 1, 1], [0, 1, 2])).toEqual([[1], [2, 0]])
+  expect(splitMarks(marks, [1, 0.5, 0.2], [0, 1, 2])).toBeUndefined()
+})
+
+test('live review favors the largest remaining corrections without requiring a recording', () => {
+  const s = marked()
+  s.marks = [1000, 2500, 5900, 11000].map((f, i) =>
+    ({ ...s.marks[0], lo: f / 1.08, hi: f * 1.08, db: [-2, -3, -6, -8][i] }))
+  s.upperHz = 9000
+  const total = reviewedLayers(s).correction
+  expect(selectReview(s, total)).toEqual([2])
+  expect(suggestAxes(s, [1, 1, 1, 1], total)).toEqual([[1], [2]])
+  s.marks[2].excluded = true
+  s.marks[1].excluded = true
+  expect(selectReview(s, total)).toEqual([0])
+  expect(suggestAxes(s, [1, 1, 1, 1], total)).toBeUndefined()
+})
+
+test('a cut centered above the limit stays reviewable if its lower shoulder reaches the mix', () => {
+  const s = marked()
+  s.upperHz = 8000
+  s.marks[1] = { ...s.marks[1], lo: 7000, hi: 11000, db: -6 }
+  s.marks.push({ ...s.marks[1], lo: 13000, hi: 15000 })
+  const total = limitEQ(reviewedLayers(s).correction, s.upperHz)
+  expect(at(total, 7500)).toBeLessThan(-0.3)
+  expect(at(total, 8800)).toBe(0)
+  expect(reviewableMarks(s.marks, s.upperHz)).toEqual([true, true, false, false])
+  expect(suggestAxes(s, [1, 1, 1, 1], total)).toEqual([[0], [1]])
+})
+
+test('automatic pair suggestions need independent contrast on the same passage', () => {
+  const s = marked()
+  s.marks = [375, 1000, 2200].map((f, i) => ({ ...s.marks[0], lo: f / 1.08, hi: f * 1.08, db: i ? -4 : 6 }))
+  const total = reviewedLayers(s).correction
+  const rate = 8000, levels = [1, 1, 1]
+  function suggest(notes: number[]) {
+    const samples = Float32Array.from({ length: 3 * rate }, (_, i) =>
+      notes.reduce((sum, f) => sum + 0.1 * Math.sin(2 * Math.PI * i * f / rate), 0))
+    const review = reviewSelector(buildPassages(rate, samples))
+    return suggestAxes(s, levels, total, (a, m, b) => review(a, m, null, b)?.coverage ?? 0)
+  }
+  expect(suggest([375, 1000])).toBeUndefined()
+  expect(suggest([1000, 2200, 1600])).toEqual([[1], [2]])
+})
+
+test('finishing early, on ties or at the round limit allows a separate optional check', () => {
+  const s = marked()
+  expect(reviewDue(s)).toBe(false)
   for (const value of [0.35, -0.15, null, null]) {
     const proposal = propose(s.choices, s.seed)
-    expect(reviewDue(s, proposal.done)).toBe(false)
     s.choices.push({ direction: proposal.direction, value })
   }
-  const stop = propose(s.choices, s.seed)
-  expect(stop.reason).toBe('ties')
-  expect(reviewDue(s, stop.done)).toBe(true)
-  expect(reviewDue({ ...s, marks: [] }, true)).toBe(false)
-  expect(reviewDue({ ...s, balanceEnd: s.choices.length }, true)).toBe(false)
+  expect(propose(s.choices, s.seed).reason).toBe('ties')
+  expect(reviewDue(s)).toBe(true)
+  expect(reviewDue({ ...s, marks: [] })).toBe(false)
+  expect(reviewDue({ ...s, upperHz: 4000 })).toBe(false)
+  expect(reviewDue({ ...s, balanceEnd: s.choices.length })).toBe(true)
   const done = withReview(s, round, null)
   expect(reviewedLayers(done)).toEqual(reviewedLayers(s))
-  expect(balanceRounds(done)).toBe(5)
-  expect(reviewDue({ ...done, balanceEnd: undefined }, true)).toBe(false)
+  expect(guidedCount(done.choices)).toBe(4)
+  expect(reviewDue(done)).toBe(false)
+  s.choices = Array(roundLimit).fill(s.choices[0])
+  expect(reviewDue(s)).toBe(true)
+})
 
-  s.choices = Array(roundLimit - 1).fill(s.choices[0])
-  expect(reviewDue(s, false)).toBe(true)
-  s.choices.push(s.choices[0])
-  expect(reviewDue(s, true)).toBe(false)
+test('a music check changes only the sweep, including for previously adjusted overlapping marks', () => {
+  const s = marked()
+  s.choices = [{ direction: focusDirection('high', 0), value: 0.3 }]
+  const current = withReview(s, { ...round, guided: false }, 0.6)
+  const group = { ...round, indices: [0, 1], guided: false }
+  const raw = preference(s.choices)
+  const before = reviewedLayers(current)
+  expect(before.compensation).toEqual(flat())
+  const pair = reviewPair(current, group, raw, null)
+  expect(pair.b.curve).toEqual(add(before.correction, raw))
+  expect(pair.a.curve).toEqual(raw)
+  const half = decodeSession(JSON.parse(JSON.stringify(withReview(current, group, 0.5))))
+  expect(reviewStrengths(half.marks, half.reviews)).toEqual([0.3, 0.5, 1])
+  expect(reviewedLayers(half).compensation).toEqual(flat())
+  const off = withReview(half, group, 0)
+  const restored = withReview(off, { ...group, restore: true }, 1)
+  expect(reviewedLayers(restored)).toEqual(reviewedLayers(s))
+})
+
+test('a local check preserves the exact sound and balance of a previously rebalanced session', () => {
+  const s = marked()
+  s.choices = [{ direction: focusDirection('high', 0), value: 0.2 }]
+  s.reviews = [{ indices: [0], strength: 0.4, guided: false, after: 1 }]
+  const current = reviewedLayers(s)
+  expect(current.compensation.some(Boolean)).toBe(true)
+  expect(reviewedLayers(withReview(s, round, 1))).toEqual(current)
+  expect(reviewedLayers(withReview(s, round, 0)).compensation).toEqual(current.compensation)
 })
 
 test('a review needs a passage that reveals the contrast, not just sound in the changed band', () => {

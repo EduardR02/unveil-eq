@@ -144,8 +144,7 @@ export function Sessions({ library, apply, headphones, pending, warning, damaged
           {name && `${name} · `}{startingLabel(session)}
         </SessionAction>
         <SessionAction icon="loop" label="Retry Balance" onClick={() => apply(duplicate(library, true))}>
-          {reviews ? 'Start a new session with your original Sweep and starting sound, before music reviews or other edits.'
-            : <>Keep your Sweep and starting sound in a new session without listening choices{manualCount > 0 && ' or manual filters'}.</>}
+          Start a copy with just your starting sound and Sweep marks. Your current session stays as it is.
         </SessionAction>
         {originalEQ?.base.length ? <SessionAction icon="rewind" label="Open copy with previous EQ" onClick={() => apply(recover(library, originalEQ))}>
           Restore the previous starting sound{originalEQ.name && ` for ${originalEQ.name}`} and keep your current {manualCount ? 'marks, listening choices and manual filters' : 'marks and listening choices'}.

@@ -1,6 +1,6 @@
 import { clamp } from './grid'
 import { center, held, region, suspect, width, type Settings } from './session'
-import { duration, shift } from './sweep-time'
+import { duration, fraction, shift } from './sweep-time'
 import type { Mark } from './inference'
 
 export const sizes = [1, 2.5, 5] as const
@@ -20,15 +20,17 @@ export function reviewMark(mark: Mark, index: number): Review {
 }
 
 function startingBoost(mark: Mark) {
-  // Start small for a brief dip, reaching Medium over a third of an octave.
-  const fraction = clamp((width(mark) - 1 / 16) / (1 / 3 - 1 / 16), 0, 1)
+  // Even a tap at the fastest log pace spans an eighth of an octave.
+  const fraction = clamp((width(mark) - 1 / 8) / (1 / 3 - 1 / 8), 0, 1)
   return Math.round(4 * (sizes[0] + fraction * (sizes[1] - sizes[0]))) / 4
 }
 
 export function describe(review: Review, sign: number, amount?: number): Review {
   // Choosing a size pins it, even when it matches the current suggestion.
   const automatic = review.automatic && amount === undefined
-  const db = automatic && sign > 0 ? startingBoost(review.mark) : sign * (amount ?? sizes[1])
+  const db = automatic
+    ? sign < 0 ? -2 : startingBoost(review.mark)
+    : clamp(sign * (amount ?? Math.abs(review.mark.db)), -12, 6)
   const override = review.override && sign === Math.sign(review.mark.db)
   return { ...review, automatic, step: 1, last: 0, override, mark: { ...review.mark, db } }
 }
@@ -76,6 +78,14 @@ export function context(mark: Mark, settings: Settings, anchor = mark) {
   const focus = clamp(center(anchor), mid / slip, mid * slip)
   const low = clamp(focus / 2 ** (span / 2), settings.low, settings.high / 2 ** span)
   return { low, high: Math.min(settings.high, low * 2 ** span) }
+}
+
+// A number seeks from the start of this particular loop. During edits the
+// audio clock, not the last seek or the delayed display, owns the position.
+export function loopOffset(from: number, to: number, seconds: number, linear: boolean, position: number | undefined, continuing: boolean) {
+  if (continuing) return undefined
+  if (position === undefined) return 0
+  return clamp(fraction(from, to, position, linear), 0, 1) * seconds
 }
 
 export function refine(review: Review, direction: -1 | 1): Review {

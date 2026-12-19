@@ -1,6 +1,27 @@
 import { expect, spyOn, test } from 'bun:test'
-import { at } from '../src/grid'
-import { loadMeasurement, measurementSource, parseMeasurement } from '../src/measurement'
+import { at, flat, hz, index } from '../src/grid'
+import { alignedResponse, loadMeasurement, measurementSource, parseMeasurement } from '../src/measurement'
+
+test('response comparison ignores overall gain and keeps bass, treble and local cuts visible', () => {
+  const measured = flat().fill(6)
+  const eq = flat().map((_, i) => hz(i) < 200 ? 8 : hz(i) > 4000 ? -1 : 3)
+  const notch = Math.round(index(1000))
+  eq[notch] -= 9
+  const graph = alignedResponse(measured, eq)
+  expect(at(graph, 100)).toBeCloseTo(5, 1)
+  expect(at(graph, 12000)).toBeCloseTo(-4, 1)
+  expect(graph[notch]).toBeCloseTo(-9, 1)
+  expect(at(graph, 1500)).toBeCloseTo(0, 1)
+  expect(measured[notch]).toBe(6)
+  expect(eq[notch]).toBe(-6)
+})
+
+test('equal octave spans carry equal weight in graph alignment', () => {
+  const response = flat().map((_, i) => 4 * Math.log2(hz(i) / Math.sqrt(300 * 3000)))
+  const graph = alignedResponse(response)
+  expect(at(graph, Math.sqrt(300 * 3000))).toBeCloseTo(0, 1)
+  expect(at(graph, 2000) - at(graph, 1000)).toBeCloseTo(4)
+})
 
 test('measurement uses signed raw dB, not a result correction, with logarithmic interpolation and a 1 kHz reference', () => {
   const curve = parseMeasurement(`\uFEFFfrequency,equalization,raw,equalized_raw,target

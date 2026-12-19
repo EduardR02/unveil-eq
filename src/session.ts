@@ -1,7 +1,7 @@
 import { at, clamp, flat, index, N, type Curve } from './grid'
 import { correct, legacyCompleted, type Choice, type Mark } from './inference'
 import { Player } from './audio'
-import { validUndo, type SweepUndo } from './sweep-history'
+import { applyInverse, validUndo, type SweepUndo } from './sweep-history'
 import { shift } from './sweep-time'
 import { maxUpperHz, minUpperHz } from './upperEQ'
 import { isTrackKey, type TrackKey } from './listening'
@@ -11,9 +11,15 @@ export const player = new Player()
 export const stages = ['Start', 'Sweep', 'Balance', 'Fine tune', 'Compare', 'Export'] as const
 export type Stage = typeof stages[number]
 export type Settings = { low: number; high: number; pace: number; delay: number; linearSeconds?: number }
-// A review follows `after` listening choices. Strength is an absolute fraction
-// of the original correction; a tie leaves the previous strength in place.
-export type SweepReview = { indices: number[]; strength: number | null; after: number; guided: boolean }
+// A local check scales the contributions actually playing, or sets absolute
+// levels when restoring disabled marks. Earlier rebalanced judgments include
+// their Balance projection, which must stay frozen under subsequent edits.
+export type SweepReview = {
+  indices: number[]; strength: number | null; after: number; guided: boolean; local?: 'scale' | 'set'
+  direct?: true // Disable/restore without a listening comparison.
+  // Two absolute settings from one gesture share one place in the history.
+  second?: { indices: number[]; strength: number }
+}
 // A model name alone never implies a correction. The saved curve is the
 // source of truth, including for older AutoEq and custom starting EQs.
 type StartingEQ = { name: string; base: number[]; startingTarget?: 'AutoEq' | 'Diamond' }
@@ -21,6 +27,7 @@ export type Session = StartingEQ & {
   version: 2
   marks: Mark[]; choices: (Choice & { music?: TrackKey[] })[]; pass: number; seed: number; settings: Settings
   balanceEnd?: number // History length at finish; each choice records its own stage.
+  finishedEarly?: true // An explicit finish, not a pause caused by editing in Fine tune.
   reviews?: SweepReview[]
   originalEQ?: StartingEQ
   fit: { rate: number; tolerance: number }
@@ -63,24 +70,64 @@ function validSession({ name, base, marks, choices, pass, seed, settings }: Sess
     && Array.isArray(choices) && choices.length <= 256 && choices.every(c => c && (c.value === null || bounded(c.value, 1))
       && Array.isArray(c.direction) && c.direction.length === N && c.direction.every(x => bounded(x, 7.000001)))
 }
+function validStrength(value: number | null, nullable: boolean) {
+  if (value === null) return nullable
+  return Number.isFinite(value) && value >= 0 && value <= 1
+}
+function reviewIndices(indices: number[], marks: Mark[], used?: Set<number>) {
+  if (!Array.isArray(indices) || !indices.length || indices.length > marks.length) throw new Error('Invalid sweep review')
+  for (const index of indices) {
+    if (!Number.isInteger(index) || !marks[index] || marks[index].excluded || used?.has(index)) throw new Error('Invalid sweep review mark')
+    used?.add(index)
+  }
+  return [...indices]
+}
 function decodeReviews(reviews: SweepReview[], marks: Mark[], choices: number) {
   if (!Array.isArray(reviews)) throw new Error('Invalid sweep reviews')
   const clean: SweepReview[] = []
   let previous = 0, hadGuided = false
   for (const review of reviews) {
     if (!review) throw new Error('Invalid sweep review')
-    const { indices, strength, after, guided } = review
+    const { indices, strength, after, guided, local, second, direct } = review
     if (!Number.isInteger(after) || after < previous || after > choices
+      || (local !== undefined && local !== 'scale' && local !== 'set')
       || typeof guided !== 'boolean' || guided && hadGuided
-      || strength !== null && (!Number.isFinite(strength) || strength < 0 || strength > 1)
-      || !Array.isArray(indices) || !indices.length || indices.length > marks.length
-      || indices.length > 1 && new Set(indices).size !== indices.length) throw new Error('Invalid sweep review')
-    for (const index of indices) {
-      if (!Number.isInteger(index) || !marks[index] || marks[index].excluded) throw new Error('Invalid sweep review mark')
+      || direct !== undefined && (direct !== true || guided || local !== 'set' || second || strength !== 0 && strength !== 1)
+      || !validStrength(strength, second === undefined)
+      || second !== undefined && (!second || guided || local !== 'set' || !validStrength(second.strength, false))) {
+      throw new Error('Invalid sweep review')
     }
-    clean.push({ indices: [...indices], strength, after, guided })
+    const used = second || indices?.length > 1 ? new Set<number>() : undefined
+    const entry: SweepReview = { indices: reviewIndices(indices, marks, used), strength, after, guided, ...(local && { local }) }
+    if (second) entry.second = { indices: reviewIndices(second.indices, marks, used), strength: second.strength }
+    if (direct) entry.direct = true
+    clean.push(entry)
     previous = after
     hadGuided ||= guided
+  }
+  return clean
+}
+
+function decodeUndo(marks: Mark[], history: SweepUndo[] | undefined, choices: number) {
+  if (!history || !validUndo(marks, history)) return []
+  // Saved checks refer to the marks *before* each edit, not today's indices.
+  const prior = history.some(a => a.kind !== 'add' && a.restore) ? marks.slice() : undefined
+  const clean = new Array<SweepUndo>(history.length)
+  for (let i = history.length - 1; i >= 0; i--) {
+    const action = history[i]
+    if (prior) applyInverse(prior, action)
+    const { kind, index } = action
+    if (kind === 'add') {
+      clean[i] = { kind, index }
+      continue
+    }
+    const { lo, hi, db, pass, excluded } = action.mark
+    const entry: SweepUndo = { kind, index, mark: { lo, hi, db, pass, excluded } }
+    if (action.restore) {
+      const reviews = decodeReviews(action.restore.map(r => r.review), prior!, choices)
+      entry.restore = reviews.map((review, j) => ({ at: action.restore![j].at, review }))
+    }
+    clean[i] = entry
   }
   return clean
 }
@@ -98,11 +145,7 @@ export function decodeSession(value: unknown): Session {
   const upperHz = Number.isInteger(session.upperHz) && session.upperHz! >= minUpperHz && session.upperHz! <= maxUpperHz
     ? session.upperHz : undefined
   const marks: Mark[] = session.marks.map(({ lo, hi, db, pass, excluded }) => ({ lo, hi, db, pass, excluded }))
-  const sweepUndo: SweepUndo[] = session.sweepUndo !== undefined && validUndo(marks, session.sweepUndo)
-    ? session.sweepUndo.map(a => a.kind === 'add'
-      ? { kind: 'add', index: a.index }
-      : { kind: a.kind, index: a.index, mark: { lo: a.mark.lo, hi: a.mark.hi, db: a.mark.db, pass: a.mark.pass, excluded: a.mark.excluded } })
-    : []
+  const sweepUndo = decodeUndo(marks, session.sweepUndo, session.choices.length)
   let balanceEnd = Number.isInteger(session.balanceEnd) && session.balanceEnd! >= 0 && session.balanceEnd! <= session.choices.length
     ? session.balanceEnd : undefined
   const choices: (Choice & { music?: TrackKey[] })[] = session.choices.map(choice => {
@@ -146,6 +189,7 @@ export function decodeSession(value: unknown): Session {
     sweepUndo,
     ...(upperHz !== undefined ? { upperHz } : {}),
   }
+  if (balanceEnd !== undefined && session.finishedEarly === true) clean.finishedEarly = true
   if (session.manual !== undefined) clean.manual = decodeManual(session.manual)
   if (session.reviews !== undefined) clean.reviews = decodeReviews(session.reviews, marks, choices.length)
   normalizeTarget(clean)

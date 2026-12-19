@@ -1,6 +1,7 @@
 .ex { accent-color: var(--pink) }
 .stage-head.ex-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 32px; margin-bottom: 18px }
 .ex-actions { grid-area: 1 / 2; display: flex; flex-wrap: wrap; gap: 8px }
+.ex-return { grid-column: 1 / -1; font-size: 14px; text-wrap: pretty }
 .ex-support {
   grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between;
   gap: 14px 32px; border-top: 1px solid var(--line); padding-block: 18px 2px;

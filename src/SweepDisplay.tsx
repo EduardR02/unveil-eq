@@ -156,10 +156,10 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, m
   const span = Math.log2(high / low)
   const axis = useMemo(() => ticks(low, high, span), [low, high, span])
   const bands = useMemo(() => markBands(marks, low, high, span, chart), [marks, low, high, span, chart])
-  const position = (f: number) => clamp(Math.log2(f / low) / span, 0, 1)
-  const percent = (f: number) => `${100 * position(f)}%`
+  const position = useCallback((f: number) => clamp(Math.log2(f / low) / span, 0, 1), [low, span])
   const freq = clamp(playing || scrubbing ? live : cursor, low, high)
-  const readout = number(freq)
+  const rounded = Math.round(freq)
+  const readout = useMemo(() => number(rounded), [rounded])
   const x = position(freq), progress = reverse ? 1 - x : x
   // Only time changes with sweep mode; the ruler always shows octaves.
   const seconds = useMemo(() => Math.round(duration(low, high, settings)), [low, high, settings])
@@ -167,16 +167,34 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, m
   // A press can arrive between audio frames. Show the tap box immediately
   // without extending it backwards to the preceding frame.
   const mark = preview ?? selection ?? (holding ? capture(holding, reverse ? Math.min(holding, freq) : Math.max(holding, freq), settings, reverse) : null)
-  const mid = mark ? Math.sqrt(mark.lo * mark.hi) : 0
+  // Keep the full-rate cursor independent of the stationary selection and its labels.
+  const overlay = useMemo(() => {
+    if (!mark) return
+    const percent = (f: number) => `${100 * position(f)}%`
+    const range = <div className="sw-range" aria-live={selection && !adjusting ? 'polite' : 'off'}>
+      {number(mark.lo)}–{number(mark.hi)} <span>Hz</span>
+    </div>
+    const band = <div className={'sw-selection' + (mark.excluded ? ' is-protected' : '')}
+      style={{ left: percent(mark.lo), right: `${100 - 100 * position(mark.hi)}%` }} />
+    const handles = selection && grips.map(grip => {
+      const f = grip === 'center' ? Math.sqrt(mark.lo * mark.hi) : mark[grip]
+      return <div key={grip} role="slider" tabIndex={0} data-grip={grip} className="sw-grip" aria-label={labels[grip]}
+        title={grip === 'center' ? 'Drag to move the spot' : 'Drag to resize the spot'} aria-disabled={scrubbing}
+        aria-valuemin={Math.round(settings.low)} aria-valuemax={Math.round(settings.high)} aria-valuenow={Math.round(f)} aria-valuetext={`${number(f)} hertz`}
+        style={{ left: percent(f) }}><i /></div>
+    })
+    return { range, band, handles }
+  }, [mark, selection, adjusting, position, scrubbing, settings.low, settings.high])
   const status = holding ? 'Marking' : scrubbing ? 'Scrubbing' : playing ? (selection ? 'Looping' : 'Playing') : selection ? 'Paused' : progress >= 1 ? 'Complete' : progress > 0 ? 'Paused' : 'Ready'
 
-  function key(e: KeyboardEvent, grip?: Grip) {
+  function key(e: KeyboardEvent) {
     if (e.altKey || e.ctrlKey || e.metaKey) return
     const step = (e.shiftKey ? 8 : 1) / 96
     const delta = ({ ArrowLeft: -step, ArrowDown: -step, ArrowRight: step, ArrowUp: step, Home: -12, End: 12 } as Record<string, number>)[e.key]
     if (!delta) return
     e.preventDefault()
     if (holding || scrubbing || drag.current) return
+    const grip = (e.target as HTMLElement).dataset.grip as Grip | undefined
     if (selection && grip) place(move(selection, grip, delta, settings))
     else seek(clamp(freq * 2 ** delta, low, high))
   }
@@ -227,20 +245,19 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, m
   }
 
   const slider = {
-    role: 'slider', tabIndex: 0, onKeyDown: key, 'aria-label': selection ? 'Seek loop' : 'Seek sweep',
-    'aria-valuemin': Math.round(low), 'aria-valuemax': Math.round(high), 'aria-valuenow': Math.round(freq),
+    role: 'slider', tabIndex: 0, 'aria-label': selection ? 'Seek loop' : 'Seek sweep',
+    'aria-valuemin': Math.round(low), 'aria-valuemax': Math.round(high), 'aria-valuenow': rounded,
     'aria-valuetext': `${readout} hertz`, 'aria-disabled': !!holding || adjusting || scrubbing,
   }
   return <div className={'sw-display' + (selection ? ' is-loop' : '')}>
     <div className="sw-readouts">
       <div className="sw-frequency">{readout}<span>Hz</span></div>
       <div className="sw-status" role="status">Pass {pass} · <span>{status}</span></div>
-      {mark ? <div className="sw-range" aria-live={selection && !adjusting ? 'polite' : 'off'}>{number(mark.lo)}–{number(mark.hi)} Hz</div> :
-        <div className="sw-clock">{clock(seconds * elapsed)} <span>/ {clock(seconds)}</span></div>}
+      {overlay?.range ?? <div className="sw-clock">{clock(seconds * elapsed)} <span>/ {clock(seconds)}</span></div>}
     </div>
     <div className="sw-chart" ref={marks.length > 1 ? measure : undefined}
       {...selection ? { role: 'group', 'aria-label': 'Adjust marked frequencies' } : slider}
-      title="Click or drag to hear a tone" onPointerDown={down}
+      title="Click or drag to hear a tone" onKeyDown={key} onPointerDown={down}
       onPointerMove={e => pointer(e, false)} onPointerUp={e => pointer(e, true)} onPointerCancel={cancel}
       onLostPointerCapture={e => { if (e.target === e.currentTarget) cancel(e) }}>
       <div className="sw-axis" aria-hidden>{axis}</div>
@@ -248,15 +265,8 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, m
       {bands}
       <div className="sw-progress" style={{ left: reverse ? `${100 * x}%` : 0, width: `${100 * progress}%` }} />
       <div className="sw-head" ref={head} {...selection && slider} style={{ left: `${100 * x}%` }} />
-      {mark && <div className={'sw-selection' + (mark.excluded ? ' is-protected' : '')}
-        style={{ left: percent(mark.lo), right: `${100 - 100 * position(mark.hi)}%` }} />}
-      {selection && mark && grips.map(grip => {
-        const f = grip === 'center' ? mid : mark[grip]
-        return <div key={grip} role="slider" tabIndex={0} data-grip={grip} className="sw-grip" aria-label={labels[grip]}
-          title={grip === 'center' ? 'Drag to move the spot' : 'Drag to resize the spot'} aria-disabled={scrubbing}
-          aria-valuemin={Math.round(settings.low)} aria-valuemax={Math.round(settings.high)} aria-valuenow={Math.round(f)} aria-valuetext={`${number(f)} hertz`}
-          onKeyDown={e => key(e, grip)} style={{ left: percent(f) }}><i /></div>
-      })}
+      {overlay?.band}
+      {overlay?.handles}
     </div>
   </div>
 }

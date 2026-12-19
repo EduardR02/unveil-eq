@@ -52,6 +52,7 @@ export function ResearchSetting({ checked, status }: { checked: boolean; status?
     </button>
     <div id={details} hidden={!open}>
       <p>We study how people tune the same headphones. When you export, we save the date, headphone model if listed, starting target, Sweep settings and marks, listening choices, fine adjustments, upper EQ limit and EQ curves.</p>
+      <p>If you review Sweep marks, we include which marks you checked together, the type and order of each check, how much you kept or whether you heard a tie, and any automatic rebalancing.</p>
       <p>For saved comparisons, we include how many different local files you played, whether you used tab audio and how many rounds these counts cover. We can’t identify songs in a shared tab.</p>
       <p>Ratings and comments are only sent through Give feedback. A random code lets us match feedback to this tuning if sharing is on when you send it.</p>
       <p>Your manual filters, music, file names, session names and imported presets stay on your device. We don’t attach a location or user ID.</p>
@@ -75,7 +76,8 @@ function current(session: Session) {
   const entry = contributions.get(session.choices)
   const last = entry?.session
   return last && last.marks === session.marks && last.upperHz === session.upperHz
-    && last.base === session.base && last.name === session.name && last.settings === session.settings
+    && last.reviews === session.reviews && last.settings === session.settings
+    && last.base === session.base && last.name === session.name && last.startingTarget === session.startingTarget
     && last.pass === session.pass && last.balanceEnd === session.balanceEnd ? entry : undefined
 }
 
@@ -162,7 +164,7 @@ function FeedbackButton({ session, link }: { session: Session; link: boolean }) 
 export function useResearch(session: Session, correction: Curve, preference: Curve, full: boolean) {
   const checked = useResearchEnabled()
   const status = useSyncExternalStore(watchContribution, () => current(session)?.research)
-  if (!cloud || session.reviews?.length) return null
+  if (!cloud) return null
   const hasTuning = session.marks.length > 0 || session.choices.length > 0
   function onExport() {
     const latest = current(session)?.research

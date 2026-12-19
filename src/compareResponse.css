@@ -18,9 +18,16 @@
 .cr-response .eq-compare-a { color: var(--mint) }
 .cr-response .eq-compare-b { color: var(--pink) }
 .cr-response .eq-compare-reference { color: var(--muted) }
+.cr-response .eq-compare-diamond { color: var(--amber) }
+.cr-response .eq-compare-diamond polyline { stroke-width: 1.75 }
 .cr-response .eq-compare-b polyline { stroke-width: 2.5; stroke-dasharray: 6 4 }
 .cr-response .eq-compare-reference polyline { opacity: .65; stroke-width: 1.25; stroke-dasharray: 2 4 }
 .cr-channel button { min-height: 30px; padding: 3px 8px }
 .cr-measurement { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-height: 36px; padding-top: 6px }
 .cr-measurement label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; line-height: 1.4 }
+.cr-target input { accent-color: var(--amber) }
+.cr-target:has(:checked) { color: var(--amber) }
 .cr-measurement p { font-size: 12px; line-height: 1.4 }
+@container eq (width < 400px) {
+  .cr-response .eq-readout span { max-width: 13ch }
+}

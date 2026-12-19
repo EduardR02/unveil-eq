@@ -35,6 +35,18 @@ function heard(match: Match, { curve, right = curve }: Setting, bass: number) {
 
 const local = (db: number) => flat().fill(db, 180, 205)
 
+test('a boost opposed by a cut needs shared headroom at the other two corners of a listening pad', () => {
+  const base = { curve: flat() }, boost = { curve: local(6) }, cut = { curve: local(-6) }
+  const comparison = { ...pair('off', base, base), corners: [boost, cut] }
+  const match = matchLoop(verse, comparison)
+  const dry = heard(match, base, 0.1)
+  for (const setting of [boost, cut, { curve: local(3.2) }]) {
+    const next = heard(match, setting, 0.1)
+    expect(next.low - dry.low).toBeCloseTo(setting.curve[192], 8)
+    expect(next.vocal).toBeCloseTo(dry.vocal, 8)
+  }
+})
+
 test('a small local boost leaves the vocal alone unless the boosted note dominates the passage', () => {
   const a = { curve: flat() }, b = { curve: local(2) }
   for (const bass of [0.05, 0.5]) {

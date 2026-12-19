@@ -205,10 +205,11 @@ test('focus matches the actual muted-minus-current mix including the fade and ea
     marks: [mark(8800, 6, 15), mark(3000, -5), mark(1400, 3)], reviews: [review([0, 1], 0.7, 1), review([2], 0, 1)],
     choices: [{ direction: focusDirection('high', 0), value: 0.6 }] }
   const current = heard(session), candidates = reviewCandidates(session)
-  expect(candidates.map(c => c.indices)).toContainEqual([0, 1])
+  expect(candidates.map(c => c.indices)).toContainEqual([0])
+  expect(candidates.map(c => c.indices)).toContainEqual([1])
   for (const { indices, focus } of candidates) {
     expect(indices).not.toContain(2)
-    const muted = heard({ ...session, reviews: [...session.reviews, review(indices, 0, 1)] })
+    const muted = heard({ ...session, reviews: [...session.reviews, { ...review(indices, 0, 1), local: 'scale' }] })
     expect(peak(focus.map((db, i) => db - (muted[i] - current[i])))).toBeLessThan(1e-10)
     expect(at(focus, 9000)).toBe(0)
   }
@@ -220,12 +221,12 @@ test('cancelled, protected and negligible corrections do not create review quest
   expect(reviewCandidates({ ...fresh(), marks })).toEqual([])
 })
 
-test('boost groups follow the net surviving correction, not the signs of individual reports', () => {
+test('one question never bundles unrelated spots, even when both are boosts', () => {
   const marks = [mark(3200, 5), mark(3200, -2), mark(6200, 2), mark(800, 1), mark(800, -5)]
   const candidates = reviewCandidates({ ...fresh(), marks })
   const groups = candidates.map(c => c.indices)
-  expect(groups).toContainEqual([0, 1, 2])
-  expect(groups).toContainEqual([0, 1, 2, 3, 4])
+  expect(groups).toHaveLength(3)
+  expect(groups).toContainEqual([2])
   expect(groups).toContainEqual([3, 4])
   expect(groups).toContainEqual([0, 1])
   for (const { priority, score, focus } of candidates) {
@@ -239,6 +240,6 @@ test('a consequential narrow boost outranks many cuts and repeated passes stay t
   const marks = [mark(7000, 3), ...cuts, { ...mark(7000, 2), pass: 2 }]
   const candidates = reviewCandidates({ ...fresh(), marks })
   expect(candidates[0].indices).toEqual([0, marks.length - 1])
-  expect(candidates.some(c => c.indices.length === marks.length)).toBe(true)
+  expect(candidates.every(c => c.indices.length <= 2)).toBe(true)
   for (let i = 1; i < candidates.length; i++) expect(candidates[i].score).toBeLessThanOrEqual(candidates[i - 1].score)
 })

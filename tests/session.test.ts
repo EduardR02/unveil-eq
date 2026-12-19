@@ -120,6 +120,27 @@ test('sweep reviews keep their order and resolve only to the original unprotecte
   }
 })
 
+test('a two-axis check is one absolute, disjoint decision on unprotected marks', () => {
+  const mark = { lo: 7400, hi: 7600, db: -3, pass: 1, excluded: false }
+  const session = { ...fresh(), marks: [mark, mark, mark, { ...mark, excluded: true }] }
+  const second = { indices: [2, 1], strength: 1 }
+  const review = { indices: [0], strength: 0, after: 0, guided: false, local: 'set', second }
+  const restored = decodeSession({ ...session, reviews: [review] })
+  expect(restored.reviews).toStrictEqual([review])
+  second.indices.reverse()
+  second.strength = 0.75
+  expect(restored.reviews![0].second).toStrictEqual({ indices: [2, 1], strength: 1 })
+
+  for (const invalid of [
+    { guided: true }, { local: 'scale' }, { local: undefined }, { strength: null }, { second: null },
+    { indices: [] }, { indices: [0, 0] }, { indices: [0, 2] },
+    ...[[], [2, 2], [0], [1, 3], [4], [-1], [1.1], ['2'], null].map(indices => ({ second: { ...second, indices } })),
+    ...[null, undefined, -0.01, 1.01, NaN, Infinity, '0.5'].map(strength => ({ second: { ...second, strength } })),
+  ]) {
+    expect(() => decodeSession({ ...session, reviews: [{ ...review, ...invalid }] })).toThrow()
+  }
+})
+
 test('saved linear passes retain the octave preference and older sessions stay logarithmic', () => {
   const session = fresh()
   const octave = { low: 50, high: 15000, pace: 8.5, delay: 310 }

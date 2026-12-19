@@ -10,7 +10,7 @@ import { LIVE_CLIP_SECONDS, MIN_LIVE_CLIP_SECONDS, trimLiveClip, type LiveRecord
 import type { MusicProfile } from './musicProfile'
 import type { Comparison } from './loudness'
 import type { ChoiceRange } from './inference'
-import { clock, player, type Session } from './session'
+import { clock, idCurve, player, type Session } from './session'
 import { countMusic } from './traffic'
 import { MusicPrompt, SongArea, SongChoice, SongPicker } from './SongChoice'
 import { Icon } from './ui'
@@ -22,13 +22,32 @@ type Track = {
   buffer: Recording & { duration: number }; wave: WaveLevels
   best: (direction: ArrayLike<number>) => number; review: ReviewSelector
 }
-const idleLive: LiveState = { active: false, level: 0, silentMs: 0 }
-function releaseStream(stream?: MediaStream | null) {
-  if (!stream) return
-  for (const track of stream.getTracks()) {
-    track.onended = null
-    track.stop()
+type ClipTarget = {
+  track: Track; stage: Session['resume']; focus: ArrayLike<number>; frozen: boolean
+  reviewA: Curve | null; reviewB: Curve | null; secondFocus?: Curve
+}
+function suggestClip({ track, focus, frozen, reviewA, reviewB, secondFocus }: ClipTarget): Loop {
+  if (reviewA && reviewB) {
+    const midpoint = reviewA.map((db, i) => (db + reviewB[i]) / 2)
+    const phrase = track.review(focus, midpoint, null, secondFocus)
+    if (phrase) return phrase
   }
+  const { duration } = track.buffer
+  if (frozen) return { start: 0, end: duration }
+  // With no useful contrast, prefer lively music to a trace of in-band noise.
+  const start = track.best(reviewA ? [] : focus)
+  return { start, end: Math.min(start + passageSeconds, duration) }
+}
+
+const idleLive: LiveState = { active: false, level: 0, silentMs: 0 }
+const outputError = 'Couldn’t start audio. Check your output device and press Play again.'
+async function unlockOutput() {
+  try { await player.unlock(); return true }
+  catch { return false }
+}
+function releaseStream(stream: MediaStream) {
+  for (const track of stream.getTracks()) track.onended = null
+  player.releaseLive(stream)
 }
 const contain = (loop: Loop, position: number) => position >= loop.start && position < loop.end ? position : loop.start
 const time = (seconds: string) => `${clock(Number(seconds))}${seconds.slice(seconds.indexOf('.'))}`
@@ -178,8 +197,8 @@ const Waveform = memo(function Waveform({ track, loop, head, elapsed, select, se
   </>
 })
 
-export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve, focus: ArrayLike<number>, comparison: Comparison, right?: Curve,
-  selection: ChoiceRange | null = null, alternate?: MusicProfile, firstBalance = false, reviewing = false) {
+export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume'], curve: Curve, focus: ArrayLike<number>, comparison: Comparison, right?: Curve,
+  selection: ChoiceRange | null = null, alternate?: MusicProfile, firstBalance = false, reviewing = false, secondFocus?: Curve) {
   const [songs, setSongs] = useState<File[]>([])
   const [index, setIndex] = useState(0)
   const [musicView, setMusicView] = useState<'initial' | 'player' | 'guide'>('initial')
@@ -224,51 +243,60 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
   const activeTrack = frozen?.track ?? (source && track)
   // Follow the endpoints, not the current side, slider position or trim.
   const reviewA = reviewing ? comparison.a.curve : null, reviewB = reviewing ? comparison.b.curve : null
-  const loop = useMemo(() => {
-    if (!activeTrack) return null
-    if (manual) return manual
-    if (reviewA && reviewB) {
-      const midpoint = reviewA.map((db, i) => (db + reviewB[i]) / 2)
-      const phrase = activeTrack.review(focus, midpoint)
-      if (phrase) return phrase
-    }
-    const { duration } = activeTrack.buffer
-    if (frozen) return { start: 0, end: duration }
-    // With no useful contrast, prefer lively music to a trace of in-band noise.
-    const start = activeTrack.best(reviewing ? [] : focus)
-    return { start, end: Math.min(start + passageSeconds, duration) }
-  }, [activeTrack, manual, reviewing, reviewA, reviewB, focus, frozen])
+  const target = useMemo<ClipTarget | null>(() => activeTrack && !manual
+    ? { track: activeTrack, stage, focus, frozen: !!frozen, reviewA, reviewB, secondFocus } : null,
+    [activeTrack, manual, stage, focus, frozen, reviewA, reviewB, secondFocus])
+  const [auto, setAuto] = useState<{ target: ClipTarget; loop: Loop } | null>(null)
+  let suggestion = auto
+  if (!target) suggestion = null
+  else if (active && target !== auto?.target) {
+    // Carry the passage, not a manual pin. A fresh question, sweep check or
+    // change of pair within Compare can still choose a more revealing clip.
+    const carry = auto?.target.track === target.track && !reviewing &&
+      (focus === idCurve || stage === 'Compare' && auto.target.stage !== stage)
+    suggestion = { target, loop: carry ? auto.loop : suggestClip(target) }
+  }
+  if (suggestion !== auto) setAuto(suggestion)
+  const loop = manual ?? suggestion?.loop
   const reviewTrack = active ? activeTrack ?? null : null
   const reviewSource: object | null = reviewTrack
-  const reviewCoverage = useCallback((direction: ArrayLike<number>, midpoint: ArrayLike<number>) =>
-    reviewTrack?.review(direction, midpoint, manual)?.coverage ?? 0, [reviewTrack, manual])
+  const reviewCoverage = useCallback((direction: ArrayLike<number>, midpoint: ArrayLike<number>, second?: Curve) =>
+    reviewTrack?.review(direction, midpoint, manual, second)?.coverage ?? 0, [reviewTrack, manual])
   const startTime = loop?.start, endTime = loop?.end
   const activeLoop = useMemo(() => startTime === undefined || endTime === undefined ? null
     : { start: startTime, end: endTime }, [activeTrack, startTime, endTime])
-  const reviewLoop: object | null = reviewSource && activeLoop
+  const reviewLoop: object | null = liveMode ? live.stream : reviewSource && activeLoop
   const last = useRef<{ loop: Loop; cursor: typeof cursor; comparison: Comparison; track: Track } | null>(null)
   const lastLive = useRef<{ stream: MediaStream; comparison: Comparison } | null>(null)
   const requested = active && run !== null
   const ready = active && (liveMode ? true : !!activeTrack)
   const playing = requested && ready
-  const audible = playing && (!liveMode || liveState.active)
+  const audible = playing && !muted && (!liveMode || liveState.active)
   const heardTrack = audible ? source ?? 'tab' as const : null
   useEffect(() => {
     if (heardTrack !== null) countMusic(heardTrack instanceof File ? 'play:file' : `play:${heardTrack}`)
   }, [heardTrack])
   const monitoring = ready && !!selection && solo
 
+  const disconnectTab = useCallback(() => {
+    const current = liveRef.current
+    if (!current) return
+    // Keep the source feeding the output fade until the player releases it.
+    if (player.playingLive) player.stop()
+    player.detachLiveBuffer()
+    recorderRef.current = null
+    liveRef.current = null
+    releaseStream(current.stream)
+  }, [])
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
       freezeAbort.current?.abort()
-      player.detachLiveBuffer()
-      recorderRef.current = null
-      releaseStream(liveRef.current?.stream)
+      disconnectTab()
     }
-  }, [])
+  }, [disconnectTab])
 
   useEffect(() => {
     const recorder = recorderRef.current
@@ -328,30 +356,30 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
     }
   }, [active, stop])
   useLayoutEffect(() => {
-    // Switching questions must not silence the tab Chrome is routing through us.
-    // Files and captured loops still pause at their cursor on stage changes.
-    if (intent.current && (!liveRef.current || frozenRef.current)) stop()
-  }, [stage, stop])
-  useLayoutEffect(() => {
-    if (active && stage === 'Fine tune') return () => { player.setSolo(null); setSolo(false) }
-  }, [active, stage])
+    if (active && stage === 'Fine tune') return () => {
+      // Silence a borrowed preview before removing its filter. Ordinary
+      // playback stays on the same clock and returns to the full mix.
+      if (intent.current === 'preview') stop()
+      player.setSolo(null)
+      setSolo(false)
+    }
+  }, [active, stage, stop])
 
   async function startTabCapture() {
     if (capturing.current) return
     capturing.current = true
     // The picker can be cancelled. Keep the current source until a new tab is ready.
-    const unlocked = player.unlock().then(() => true, () => false)
+    // Unlock on the gesture, then again if the context idled in the picker.
+    void unlockOutput()
     try {
       const captured = await captureTabAudio()
-      const canPlay = await unlocked
+      const canPlay = await unlockOutput()
       if (!mounted.current || !captured.stream.active) { releaseStream(captured.stream); return }
       countMusic('connect:tab')
       const onEnded = () => {
         if (liveRef.current?.stream !== captured.stream) return
-        player.detachLiveBuffer()
-        recorderRef.current = null
+        disconnectTab()
         setBufferedSec(0)
-        releaseStream(captured.stream)
         setLive(null)
         setLiveState(idleLive)
         if (!frozenRef.current) {
@@ -362,10 +390,9 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
       }
       for (const mediaTrack of captured.stream.getAudioTracks()) mediaTrack.onended = onEnded
       freezeAbort.current?.abort()
-      player.detachLiveBuffer()
-      recorderRef.current = null
-      releaseStream(liveRef.current?.stream)
-      if (player.playingMusic || player.playingLive) player.stop()
+      disconnectTab()
+      // Otherwise let playLive hand off the file when the new voice starts.
+      if (!canPlay && player.playingMusic) player.stop()
       last.current = null
       lastLive.current = null
       wasFrozen.current = false
@@ -385,6 +412,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
         stop()
         throw error
       }
+      liveRef.current = captured
       setLive(captured)
       setMusicView('player')
       const id = ++playId.current
@@ -407,36 +435,42 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
     if (!currentLive || !recorder || !canFreeze) return
     setFreezing(true)
     setLiveError('')
-    recorder.setRecording(false)
     const ac = new AbortController()
     freezeAbort.current?.abort()
     freezeAbort.current = ac
     try {
+      // A muted tab can have a suspended worklet with a valid buffered clip.
+      const awake = await unlockOutput()
+      if (!mounted.current || ac.signal.aborted || liveRef.current?.stream !== currentLive.stream) return
+      if (!awake) { setLiveError('Couldn’t start audio. Check your output device and try again.'); return }
+      recorder.setRecording(false)
       const snap = await recorder.snapshot()
       if (!mounted.current || ac.signal.aborted || liveRef.current?.stream !== currentLive.stream) return
       const trimmed = snap ? trimLiveClip(snap.left, snap.right, snap.sampleRate) : null
       if (!trimmed) {
         setLiveError('Not enough audio yet — let the track play for a couple seconds.')
-        if (playing) recorder.setRecording(true)
+        if (intent.current) recorder.setRecording(true)
         return
       }
       const prepared = await preparePcm(trimmed.sampleRate, [trimmed.left, trimmed.right], ac.signal)
       if (!mounted.current || ac.signal.aborted) return
-      try { await player.unlock() } catch { /* handled on play if output blocked */ }
+      // Inherit the current request rather than overriding a pause or turning
+      // a temporary solo into playback while the snapshot was being prepared.
+      const id = playId.current
+      const canPlay = !intent.current || await unlockOutput()
       if (!mounted.current || ac.signal.aborted) return
+      if (document.hidden) stop()
+      else if (!canPlay && id === playId.current) { stop(); setLiveError(outputError) }
       last.current = null
       lastLive.current = null
-      const id = ++playId.current
-      intent.current = 'play'
       setFrozen({ track: prepared, label: currentLive.label })
       setManual(null)
       setCursor({ at: 0 })
-      setRun(id)
       return true
     } catch {
       if (mounted.current && !ac.signal.aborted) {
         setLiveError('Couldn’t capture that clip. Keep playing and try again.')
-        if (playing && recorderRef.current === recorder) recorder.setRecording(true)
+        if (intent.current && recorderRef.current === recorder) recorder.setRecording(true)
       }
     } finally {
       if (mounted.current) setFreezing(false)
@@ -444,38 +478,34 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
   }
 
   async function unfreezeClip() {
-    if (!liveRef.current) {
+    const current = liveRef.current
+    if (!current) {
       void startTabCapture()
       return
     }
+    // Leave the clip and its controls intact until the live output is ready.
+    const id = playId.current
+    const awake = await unlockOutput()
+    if (!mounted.current || id !== playId.current || current !== liveRef.current) return
+    if (!awake) { setLiveError('Couldn’t resume live audio. Check your output device and try again.'); return }
     freezeAbort.current?.abort()
     last.current = null
     lastLive.current = null
     wasFrozen.current = true
     pauseStamp.current = null
     setLiveError('')
+    setLiveState(idleLive)
     setBufferedSec(0)
     setFrozen(null)
     setManual(null)
     setCursor({ at: 0 })
-    const id = ++playId.current
     intent.current = 'play'
-    try {
-      await player.unlock()
-      if (mounted.current && id === playId.current) setRun(id)
-    } catch {
-      if (mounted.current && id === playId.current) {
-        intent.current = null
-        setLiveError('Couldn’t resume live audio. Check your output device and press Play.')
-      }
-    }
+    setRun(++playId.current)
   }
 
   function clearTabState() {
     freezeAbort.current?.abort()
-    player.detachLiveBuffer()
-    recorderRef.current = null
-    releaseStream(liveRef.current?.stream)
+    disconnectTab()
     wasFrozen.current = false
     pauseStamp.current = null
     setLive(null)
@@ -495,7 +525,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
 
   function choose(next: number) {
     // Keep the play request across song changes, including rapid skips.
-    // Pause, changing stages or hiding the page cancels it even while loading.
+    // Pause or leaving the deck cancels it even while loading.
     if (intent.current === 'preview') stop()
     else if (player.playingMusic) player.stop()
     last.current = null
@@ -514,8 +544,15 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
   useEffect(() => {
     if (!load || !source) return
     const request = new AbortController()
-    prepare(source, request.signal).then(result => {
-      if (!request.signal.aborted) setTrack(result)
+    prepare(source, request.signal).then(async result => {
+      if (request.signal.aborted) return
+      // A long decode or track change can outlast the initial gesture unlock.
+      // Keep the prepared track playable if the output device failed to wake.
+      const id = playId.current
+      const canPlay = !intent.current || await unlockOutput()
+      if (request.signal.aborted) return
+      if (!canPlay && id === playId.current) { stop(); setError(outputError) }
+      setTrack(result)
     }, () => {
       if (request.signal.aborted) return
       stop()
@@ -534,16 +571,15 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
     } catch {
       if (id === playId.current) {
         intent.current = null
-        const msg = 'Couldn’t start audio. Check your output device and press Play again.'
-        if (liveRef.current || frozenRef.current) setLiveError(msg); else setError(msg)
+        if (liveRef.current || frozenRef.current) setLiveError(outputError); else setError(outputError)
       }
     }
   }
   function replay() {
-    if (!reviewSource) return
-    // Zero resolves to the new loop's first frame even if this click also
-    // changes the question. A fresh cursor requests a crossfaded seek.
-    seek(0)
+    if (!reviewSource && !liveMode) return
+    // A fixed passage restarts on its first frame, even when changing
+    // questions. A live comparison just switches EQ on the current stream.
+    if (reviewSource) seek(0)
     if (intent.current === 'preview') intent.current = 'play'
     else void start()
   }
@@ -555,17 +591,28 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
     if (!selection || !ready) setSolo(false)
   }, [active, stage, monitoring, selection, ready, stop])
 
+  const meter = useCallback((state: LiveState) => {
+    // Keep audibility accurate in the background without repainting a hidden meter.
+    if (document.hidden) setLiveState(previous => previous.active === state.active ? previous : state)
+    else setLiveState(state)
+  }, [])
   const startPreview = useEffectEvent(() => { void start(true) })
   useLayoutEffect(() => {
     if (monitoring) startPreview()
   }, [monitoring])
   useLayoutEffect(() => {
-    if (!active || run !== playId.current) return
+    if (run !== playId.current) return
+    if (!active) {
+      // The picker can focus the shared tab before capture resolves. Leave it
+      // connected but muted; a later unmute wakes the idle output context.
+      if (liveMode) stop()
+      return
+    }
     if (liveMode && live) {
       try {
         const previous = lastLive.current
         if (!player.playingLive || previous?.stream !== live.stream || previous.comparison !== comparison) {
-          player.playLive(live.stream, curve, right, comparison, alternate, setLiveState)
+          player.playLive(live.stream, curve, right, comparison, alternate, meter)
           lastLive.current = { stream: live.stream, comparison }
         } else player.tune(curve, right, alternate)
       } catch {
@@ -585,7 +632,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
     } catch {
       stop(); (frozen ? setLiveError : setError)('Playback failed. Try another track or a shorter loop.')
     }
-  }, [active, run, liveMode, live, frozen, activeTrack, activeLoop, comparison, cursor, curve, right, alternate, stop])
+  }, [active, run, liveMode, live, frozen, activeTrack, activeLoop, comparison, cursor, curve, right, alternate, meter, stop])
 
   // Paint after the playback effect has installed the new track, loop or
   // seek. A child layout effect would still read the previous audio clock.
@@ -608,7 +655,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
       if (playing) frame = requestAnimationFrame(paint)
     }
     paint()
-    return () => cancelAnimationFrame(frame)
+    if (playing) return () => cancelAnimationFrame(frame)
   }, [liveMode, active, stage, activeTrack, activeLoop, cursor, playing, requested])
   const toggle = () => intent.current ? stop() : void start()
   const name = source?.name ?? ''
@@ -766,7 +813,7 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
       {active && track && loop && <div className="dk-tools" role="group" aria-label="Loop controls">
         <button className="icon ghost" aria-label="Restart clip" title="Restart clip" onClick={() => seek(loop.start)}><Icon name="rewind" /></button>
         <div className="seg">
-          <button aria-pressed={!manual} onClick={() => setManual(null)}
+          <button aria-pressed={!manual} onClick={() => { setManual(null); setAuto(null) }}
             title={`Start with a suggested clip of up to ${passageSeconds} seconds. Drag either edge to change its length.`}>Auto clip</button>
           <button aria-pressed={manual?.start === 0 && manual.end === track.buffer.duration}
             onClick={() => setManual({ start: 0, end: track.buffer.duration })}>Full track</button>
@@ -794,5 +841,5 @@ export function useDeck(enabled: boolean, stage: Session['resume'], curve: Curve
     </div>
   </SongArea>
   return { panel, choosing, openGuide: () => setMusicView('guide'), back, live: liveMode, playing, audible, heardTrack, hasSource,
-    stop, start, toggle, skip, ready, solo: monitoring, setSolo, canFreeze, freezeClip, reviewSource, reviewLoop, reviewCoverage, replay }
+    stop, start, toggle, skip, ready, solo: monitoring, setSolo, reviewSource, reviewLoop, reviewCoverage, replay }
 }

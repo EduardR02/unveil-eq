@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { stages, type Stage } from './session'
 import { musicEvents } from './listening'
+import { activityDelta, type Action, type ActivityHistory } from './activity'
 
 declare const CLOUD_BUILD: boolean
 export const cloud = typeof CLOUD_BUILD !== 'undefined' && CLOUD_BUILD
-const disabled = 'eq.noStats', lastSeen = 'eq.lastVisitDay'
+const disabled = 'eq.noStats', lastSeen = 'eq.lastVisitDay', historyKey = 'eq.activityDays'
 export const privacySignal = cloud && (navigator.doNotTrack === '1' || ('globalPrivacyControl' in navigator && !!navigator.globalPrivacyControl))
 
 function allowed() {
@@ -16,9 +17,35 @@ function allowed() {
 // pause, an EQ switch or a moment of silence can't inflate source usage.
 const played = new Set<string>()
 let counting = false
+const screen = ['open', 'see_sweep', 'see_balance', 'see_fine_tune', 'see_compare', 'see_export'] as const
+
+export function countAction(action: Action) {
+  if (!counting || !allowed()) return
+  function increment() {
+    // Recheck after waiting for another tab, including a concurrent opt-out.
+    if (!counting || !allowed()) return
+    try {
+      const stored = localStorage.getItem(historyKey)
+      const seen: ActivityHistory = stored ? JSON.parse(stored) : {}
+      const changes = activityDelta(seen, new Date().toISOString().slice(0, 10), action)
+      if (changes.some(([, reach]) => reach)) localStorage.setItem(historyKey, JSON.stringify(seen))
+      void fetch('/api/activity', {
+        method: 'POST', credentials: 'omit', keepalive: true, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(changes),
+      }).catch(() => { /* Best effort; never retry an increment. */ })
+    } catch { /* Storage may be unavailable or full. */ }
+  }
+  // Serialize just the local read/modify/write, not the network request.
+  if (navigator.locks) void navigator.locks.request(historyKey, increment).catch(() => {})
+  else increment()
+}
 export function countMusic(event: string) {
-  if (!counting || played.has(event) || !musicEvents.has(event) || !allowed()) return
-  if (event.startsWith('play:')) played.add(event)
+  if (!counting || !musicEvents.has(event) || !allowed()) return
+  if (event === 'play:file' || event === 'play:tab') {
+    countAction(event === 'play:file' ? 'play_file' : 'play_tab')
+    if (played.has(event)) return
+    played.add(event)
+  }
   void fetch('/api/music', {
     method: 'POST', credentials: 'omit', keepalive: true, headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(event),
@@ -44,6 +71,7 @@ function start(): Counter {
   }
   send(+first, +visit, 1, 0)
   counting = true
+  countAction('open')
   function flush() {
     const now = performance.now()
     const seconds = Math.min(120, Math.round((now - last) / 1000))
@@ -65,8 +93,11 @@ function start(): Counter {
   return {
     enter(stage: Stage) {
       if (stage === 'Start') return
-      const bit = 1 << (stages.indexOf(stage) - 1)
-      pending |= bit & ~reached
+      const index = stages.indexOf(stage)
+      const bit = 1 << (index - 1)
+      countAction(screen[index])
+      if (reached & bit) return
+      pending |= bit
       reached |= bit
     },
     stop() {
@@ -97,6 +128,7 @@ export function useTraffic(stage: Stage) {
       if (enabled) {
         localStorage.setItem(disabled, '1')
         localStorage.removeItem(lastSeen)
+        localStorage.removeItem(historyKey)
       } else localStorage.removeItem(disabled)
     } catch { setEnabled(false); return }
     setEnabled(!enabled)

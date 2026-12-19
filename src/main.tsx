@@ -67,7 +67,8 @@ function useLayer(target: FitRequest['target'], { fit: { rate, tolerance }, uppe
   return { layer, failed, retry: () => setFailure(null) }
 }
 
-const Studio = memo(function Studio({ session, title, update, shown, go, open, active }: {
+const Studio = memo(function Studio({ session, title, update, shown, go, open, active, saved, muted }: {
+  saved: boolean; muted: boolean
   session: Session; title: string; update: Update; shown: boolean; go: (next: Stage) => void; open: (dialog: Dialog) => void; active: boolean
 }) {
   const { fit, upperHz, resume: stage = 'Sweep' } = session
@@ -100,11 +101,11 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   }, [filters, fit.rate, sweeping])
   const compare = stage === 'Compare', exporting = stage === 'Export'
   const listening = stage === 'Balance' || stage === 'Fine tune' || compare
-  // Warm only the saved curves during Balance and Fine tune, never slider previews.
-  // A new preference must not interrupt a correction still being fitted.
-  const correctionFit = useLayer(corrected, session, !sweeping)
-  const preferenceFit = useLayer(preferred, session, !sweeping)
   const needFile = compare || exporting
+  // Listening uses the curves directly. Only fit filters for an open file
+  // preview or export; each layer keeps its completed fits between visits.
+  const correctionFit = useLayer(corrected, session, shown && needFile)
+  const preferenceFit = useLayer(preferred, session, shown && needFile)
   // A rename changes the exported header, not the pair being auditioned.
   const exportTitle = exporting ? title : undefined
   const compiled = useMemo(() => needFile && correctionFit.layer && preferenceFit.layer
@@ -127,10 +128,10 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
       <Sweep active={active && sweeping} {...{ session, update, base, go, open }} />
     </div>
     <div hidden={!listening}>
-      <Music active={active && listening} {...{ session, update, compare, comparison, go, rawPreference, compensation, preferred }}
+      <Music active={active && listening} {...{ session, update, compare, comparison, go, rawPreference, compensation, preferred, muted }}
         correction={corrected} filters={filters} onFilters={onFilters} manual={manual.gain} />
     </div>
-    {exporting && <Export {...curves} {...fit} {...{ session, title, upperHz, scope, setScope, go, failed }} onImport={comparison.onImport}
+    {exporting && <Export {...curves} {...fit} {...{ session, title, upperHz, scope, setScope, go, failed, saved }} onImport={comparison.onImport}
       setUpperHz={upperHz => update({ upperHz })} configure={(rate, tolerance) => update({ fit: { rate, tolerance } })} />}
   </>
 })
@@ -204,8 +205,8 @@ function App({ store }: { store: SessionStore }) {
   useLayoutEffect(() => {
     // Let each stage capture its playback cursor in its own layout effect first.
     const stageChanged = previous.current !== stage
-    // The deck stops tab audio on deactivation, not between listening stages.
-    if (!player.playingLive) player.stop()
+    // The deck owns all music, including tab audio, until it deactivates.
+    if (!player.playingMusic) player.stop()
     if (!stageChanged) return
     previous.current = stage
     document.title = `${stage} · Unveil EQ`
@@ -328,7 +329,8 @@ function App({ store }: { store: SessionStore }) {
       {warning && <p className="notice" role="alert">{warning} {warning !== stale && 'Download your work in Sessions before leaving.'}</p>}
       {stage === 'Start' && <Welcome {...{ session, go, title, startOver }} choose={() => setDialog('headphones')} />}
       {studio !== 'closed' && <div hidden={studio === 'hidden'}>
-        <Studio key={device} {...{ session, title, update, go }} shown={studio === 'open'} open={setDialog}
+        <Studio key={device} {...{ session, title, update, go }} shown={studio === 'open'} open={setDialog} muted={level === 0}
+          saved={stage === 'Export' && !!store.save && !unsaved && !warning}
           active={studio === 'open' && !dialog && (visible || player.playingLive)} />
       </div>}
     </main>
@@ -341,9 +343,10 @@ function App({ store }: { store: SessionStore }) {
         <ResearchSetting checked={researchEnabled} />
         <div className="siteStats">
           {stats.privacySignal ? <p>Site statistics are off because of your browser’s privacy settings.</p>
-            : <label><input type="checkbox" checked={stats.enabled} onChange={stats.toggle} />Include my visits and music activity in site statistics</label>}
-          <p>We count visits, page views, steps reached and time with this tab visible, grouped by day and country. To estimate daily listeners, this browser remembers the last visit date. No user ID or IP address is saved in our statistics.</p>
-          <p>We also count music selections, playback by source and clicks on our featured tracks and playlist. These daily totals aren’t linked to your tuning. We don’t collect file names, tab titles or browsing history.</p>
+            : <label><input type="checkbox" checked={stats.enabled} onChange={stats.toggle} />Include my activity in site statistics</label>}
+          <p>We count visits, steps opened and time on screen by day and country. We also count actions like playing a sweep, comparing EQs, copying presets and starting downloads. These counts don’t include your EQ, even when research sharing is on.</p>
+          <p>To avoid counting you twice, this browser remembers the last day you used each feature. Turning statistics off clears those dates. We don’t store user IDs or IP addresses in the statistics.</p>
+          <p>Music counts cover files, tab playback and clicks on featured tracks and the playlist. We don’t collect file names, tab titles or browsing history.</p>
           <p>Loading a headphone measurement requests it from GitHub.</p>
         </div>
       </details>}

@@ -5,6 +5,7 @@ export type MatchMode = 'adaptive' | 'full' | 'off' | 'manual'
 export type Setting = { curve: Curve; right?: Curve }
 export type Comparison = {
   mode: MatchMode; center: Setting; a: Setting; b: Setting
+  corners?: Setting[] // Remaining extrema of a two-axis adjustment.
   manualDb?: number // B relative to A; positive attenuates A.
   position?: number // Manual blend: -1 is A, +1 is B; Compare uses the actual profile.
 }
@@ -63,11 +64,13 @@ export function usesMusicMatch(mode: MatchMode) {
   return mode === 'adaptive' || mode === 'full'
 }
 
-function offAnchor({ center, a, b }: Comparison) {
+function offAnchor({ center, a, b, corners }: Comparison) {
   const peak = commonPeak(center.curve, center.right)
   const left = center === a ? peak : alignedPeak(center, a.curve, a.right)
   const right = center === b ? peak : alignedPeak(center, b.curve, b.right)
-  return -Math.max(peak, left, right)
+  let max = Math.max(peak, left, right)
+  if (corners) for (const corner of corners) max = Math.max(max, alignedPeak(center, corner.curve, corner.right))
+  return -max
 }
 
 function adaptiveAnchor(power: Power, { center, a, b }: Comparison) {
@@ -91,7 +94,7 @@ export function matchLoop(power: Power, comparison: Comparison, playing?: Playin
     const { center, a, b } = comparison
     // Slider moves and passage edits do not change shared headroom.
     const anchorDb = old && !usesMusicMatch(old.comparison.mode) &&
-      old.comparison.center === center && old.comparison.a === a && old.comparison.b === b
+      old.comparison.center === center && old.comparison.a === a && old.comparison.b === b && old.comparison.corners === comparison.corners
       ? old.anchorDb : offAnchor(comparison)
     return { power, comparison, anchorDb, offsetDb: 0, limitDb: 0 }
   }

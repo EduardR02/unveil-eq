@@ -1,11 +1,12 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { clamp, type Curve } from './grid'
 import { center, correction, number, player, suspect, type Session, type Settings, type Stage, type Update } from './session'
-import { duration, fraction } from './sweep-time'
-import { capture, context, describe, fading, guarded, nudge, observe, refine, resize, reviewMark, sizes, type Review } from './sweep-model'
+import { duration } from './sweep-time'
+import { capture, context, describe, fading, guarded, loopOffset, nudge, observe, refine, resize, reviewMark, sizes, type Review } from './sweep-model'
 import { remember, undo, type Observations } from './sweep-history'
 import { SweepDisplay } from './SweepDisplay'
 import { limitEQ } from './upperEQ'
+import { countAction } from './traffic'
 import { Icon, Modal, SweepMode } from './ui'
 import './sweep.css'
 
@@ -21,13 +22,14 @@ const introKey = 'overtone.sweepIntro'
 let introDismissed = false
 
 const protection = 'Protect saves the mark but keeps Sweep from boosting or cutting this range.'
-const reflections = 'Sound bouncing off your ear can make some high notes louder or quieter. The exact pitch varies with ear shape and headphone fit.'
+const trebleDip = 'A narrow dip can shift with headphone fit. A bigger boost may not help.'
+const treblePeak = 'If the peak moves when you adjust your headphones, skip it. If it stays put, try a small cut.'
 
 function ProtectionHelp() {
   return <details className="sw-protection-help">
     <summary>When should I use Protect?</summary>
     <p>{protection}</p>
-    <p>{reflections} If a spot shifts when you reposition your headphones, try protecting it.</p>
+    <p>Try Protect if a spot moves when you reposition your headphones. This can happen with high notes.</p>
   </details>
 }
 
@@ -101,6 +103,7 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
   const [loopReverse, setLoopReverse] = useState<boolean>()
   const reverse = loopReverse ?? mainReverse
   const [loopPosition, setLoopPosition] = useState<number>()
+  const looping = useRef(false)
   const [scrubbing, setScrubbing] = useState(false)
   const manual = useRef<{ hz: number; ready: boolean } | null>(null)
   const [position, setPosition] = useState(low)
@@ -138,7 +141,7 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
   const previewCurve = useMemo(() => proposed === others ? beforeCurve : limitEQ(correction(base, proposed), upperHz),
     [base, others, proposed, beforeCurve, upperHz])
   const curve = before ? beforeCurve : previewCurve
-  // Match reference headroom across Before and Preview so toggling never shifts overall volume.
+  // Match headroom with and without this mark so toggling never shifts overall volume.
   const sweepPeak = useMemo(() => {
     let peak = 0
     for (const db of beforeCurve) peak = Math.max(peak, db)
@@ -148,6 +151,8 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
   const view = selected ? context(selected, bounds, review?.anchor) : settings
   const sign = Math.sign(selected?.db ?? 0)
   const amount = Math.abs(selected?.db ?? 0)
+  const weakest = amount <= 0.25
+  const strongest = amount >= (sign < 0 ? 12 : 6)
   const protectedSpot = selected?.excluded
   const fadingOut = !!selected && fading(selected, bounds)
   const atLow = !!selected && selected.lo <= bounds.low + 1e-6
@@ -157,9 +162,8 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
   const loop = !!review
   const span = duration(from, to, settings)
   const seconds = loop ? clamp(span, 2.2, 8) : span
-  const playhead = selected ? clamp(loopPosition ?? center(selected), view.low, view.high) : cursor
-  const offset = loop && loopPosition !== undefined ? fraction(from, to, playhead, linear) * seconds : 0
-  const asking = loop && !sign
+  const playhead = selected ? clamp(loopPosition ?? (playing ? from : center(selected)), view.low, view.high) : cursor
+  const reaction = settings.delay > 0 ? ' Sweep accounts for your reaction time.' : ''
 
   function dismissIntro() {
     setIntro(false)
@@ -229,9 +233,11 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
   function audition(hz: number) {
     try {
       player.scrub(hz, curve, sweepPeak)
+      return true
     } catch (error) {
       endScrub(null)
       setError(error instanceof RangeError ? error.message : failure)
+      return false
     }
   }
   function configure(next: Settings) {
@@ -247,7 +253,6 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
   }
   function turn() {
     if (review) {
-      if (playing) setLoopPosition(player.frequency || playhead)
       setLoopReverse(!reverse)
       return
     }
@@ -281,6 +286,7 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
     replay(press, at)
   }
   function ended() {
+    if (!loop) countAction('sweep_end')
     if (gesture.current) release(gesture.current.source, end)
     else { setPosition(end); setRun(0) }
   }
@@ -297,7 +303,10 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
     change({ ...review, mark: nudge(review.mark, left !== reverse, bounds, reverse) })
   }
   function close(accept: boolean) {
-    if (accept && review) update(remember(session, review.index, proposed))
+    if (accept && review) {
+      update(remember(session, review.index, proposed))
+      if (proposed.length > marks.length) countAction('sweep_mark')
+    }
     setReview(null)
     setBefore(false)
     setFine(false)
@@ -322,10 +331,10 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
     return () => { generation.current++ }
   }, [active])
   useLayoutEffect(() => () => { manual.current = null }, [])
-  // Mark and the initial answers disappear after use. Start Tab on the first review control.
+  // Mark disappears when the loop opens. Keep focus in the editor.
   useLayoutEffect(() => {
     if (loop) playbackButton.current?.focus({ preventScroll: true })
-  }, [loop, asking])
+  }, [loop])
   useLayoutEffect(() => {
     if (active && loop) {
       const target = fine && !protectedSpot ? finePanel : instrument
@@ -344,31 +353,38 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
     try {
       await player.unlock()
       if (manual.current !== drag || !active) return
-      drag.ready = true
-      audition(drag.hz)
+      drag.ready = audition(drag.hz)
+      if (drag.ready) countAction('sweep_manual')
     } catch {
       if (manual.current !== drag) return
       endScrub(null)
       setError(failure)
     }
   })
-  // On deactivation, interrupt() must read the live frequency before this
-  // cleanup stops the source. It changes run/scrubbing to end playback.
+  // Only a transport change ends the source. Keep it alive across edits so
+  // the player can hand off at the exact audio frame, even after a seek.
   useLayoutEffect(() => {
-    if (scrubbing) {
-      void unlockScrub()
-      return () => player.stop()
+    if (!run && !scrubbing) return
+    if (scrubbing) void unlockScrub()
+    return () => {
+      looping.current = false
+      player.stop()
     }
-    if (!run) return
+  }, [run, scrubbing])
+  useLayoutEffect(() => {
+    if (!run || scrubbing) return
     if (!seconds) { setRun(0); return }
     try {
+      const offset = loop ? loopOffset(from, to, seconds, linear, loopPosition, looping.current) : 0
       player.sweep(from, to, seconds, curve, loop, sweepPeak, linear, offset)
+      looping.current = loop
     } catch (error) {
       setRun(0)
       setError(error instanceof RangeError ? error.message : failure)
+      return
     }
-    return () => player.stop()
-  }, [run, from, to, seconds, curve, loop, sweepPeak, linear, offset, scrubbing])
+    if (!loop) countAction('sweep_play')
+  }, [run, from, to, seconds, curve, loop, sweepPeak, linear, loopPosition, scrubbing])
 
   const keyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || document.querySelector('dialog[open]')) return
@@ -416,19 +432,19 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
   function guidance() {
     if (review) {
       if (selected && upperHz !== undefined && selected.lo >= upperHz) return `You can save this spot, but your EQ stops at ${limit(upperHz)}.`
-      if (!sign) return 'Compare the highlighted spot with both sides of the loop. Skip it if it sounds even.'
+      if (!sign) return 'Was this spot louder or quieter than the tones around it? If neither, skip it.'
       if (protectedSpot) return protection
-      if (before) return 'Choose Preview to hear the adjustment again.'
-      if (review.automatic && sign > 0 && amount < sizes[1]) return 'Narrow spots start with a smaller boost. Compare Before and Preview.'
-      return editing ? 'Compare Before and Preview, then save your changes.' :
-        'Compare Before and Preview. A smaller change may be enough, even if you still hear a difference.'
+      const preview = `Preview ${sign < 0 ? 'cuts' : 'boosts'} this spot by ${amount} dB.`
+      if (selected && selected.hi >= 6500 && !suspect(selected)) return `${preview} ${sign > 0 ? trebleDip : treblePeak}`
+      return sign < 0 ? `${preview} Use the smallest cut that softens the jump.`
+        : `${preview} Use the smallest boost that eases the dip.`
     }
-    if (complete) return marks.length ? 'You can double-check your changes in reverse or move on to music.' :
+    if (complete) return marks.length ? 'Continue to Balance to hear your changes on music, or sweep back to check a spot.' :
       'If nothing stood out, you can go straight to Balance.'
     if (pass > 1 && marks.length) return 'Some variation is natural. Only revisit spots that still bother you.'
     return low < 3000 && high >= 2000
-      ? 'Mark brief jumps or dips in volume. A gradual rise around 2–3 kHz is normal.'
-      : 'Mark spots that sound louder or quieter than the tones on either side.'
+      ? 'Mark sudden jumps or dips in volume. A gradual rise around 2–3 kHz is normal.'
+      : 'Mark sudden jumps or dips in volume. Don’t try to make every tone equally loud.'
   }
   const playback = <button ref={playbackButton} className={'sw-play' + (review || playing || complete ? '' : ' primary')} disabled={!!holding} onClick={playing || pending ? pause : !review && complete ? verify : play}>
     <Icon name={playing || pending ? 'pause' : 'play'} />{pending ? 'Starting…' : playing ? 'Pause' : review ? 'Play loop' : complete ? 'Sweep again' : cursor === start ? 'Start sweep' : 'Resume'}
@@ -438,21 +454,11 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
   </button>
   const reverseButton = <button className="ghost sw-reverse" title={review ? 'Reverse loop direction' : 'Reverse sweep direction'}
     aria-pressed={reverse} disabled={!!holding || pending} onClick={turn}><Icon name={reverse ? 'next' : 'back'} />Reverse</button>
-  const heard = review && <div role="group" aria-labelledby="sw-sound">
-    <h3 id="sw-sound">{sign ? 'You heard' : 'How does the spot sound?'}</h3>
-    <div className="seg">
-      {[-1, 1].map(choice => <button key={choice} aria-pressed={sign === choice} onClick={() => {
-        if (choice !== sign) change({ ...review, ...describe(review, choice) })
-      }}>
-        <Icon name={choice < 0 ? 'peak' : 'dip'} />{choice < 0 ? 'Louder' : 'Quieter'}
-      </button>)}
-    </div>
-  </div>
   return <section className="sw-stage" data-spot={protectedSpot ? 'protected' : sign < 0 ? 'peak' : sign > 0 ? 'dip' : undefined}>
     {active && intro && <Modal title="New to tone sweeps?" close={dismissIntro}>
-      <p>If a few notes sound harsh, you might turn down all the treble. A sweep helps you find those notes before you adjust the overall balance with music.</p>
-      <p><strong>The tone doesn’t need to sound equally loud all the way through.</strong> Some variation comes from your ears. If nothing stands out, you can continue without marking anything.</p>
-      <p>For a sudden jump or dip, hold <strong>Mark spot</strong><span className="sw-shortcut"> or <kbd>Space</kbd></span> until it passes. Release to hear it again.</p>
+      <p>Listen for a sudden jump or dip in volume. <strong>Don’t try to make every tone equally loud.</strong> If nothing stands out, you can go straight to Balance.</p>
+      <p>Tap <strong>Mark spot</strong><span className="sw-shortcut"> or <kbd>Space</kbd></span> when you hear it. Hold for a longer stretch.{reaction}</p>
+      <p>You’ll hear the spot again with the tones around it. Choose <strong>Louder</strong> or <strong>Quieter</strong>, then compare with and without the change.</p>
       <p>Set a low, comfortable volume and leave it there as the highest notes fade.</p>
       <div className="row wrap">
         <button className="primary" aria-haspopup="dialog" onClick={() => { dismissIntro(); open('guide') }}>Hear examples</button>
@@ -461,8 +467,7 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
     </Modal>}
     <div className="stage-head" ref={heading}>
       <div>
-        <h1>{review ? !sign || protectedSpot ? 'Review spot' : sign < 0 ? 'Soften a loud spot' : 'Lift a quiet spot' :
-          complete ? 'Pass complete' : 'Tone sweep'}</h1>
+        <h1>{review ? 'Review spot' : complete ? 'Pass complete' : 'Tone sweep'}</h1>
         <p>{guidance()}</p>
       </div>
       {!review && <button className="ghost sw-examples" disabled={!!holding} aria-haspopup="dialog" aria-label="Hear examples" onClick={() => open('guide')}>
@@ -475,12 +480,11 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
         holding={holding} ended={ended} seek={seek} {...{ scrub, endScrub, scrubbing }} place={range => {
           if (review) change({ ...review, mark: resize(review, range) })
         }} />
-      {!!session.reviews?.length && <p className="sw-warning">Sweep plays your original marks. Adding, editing or deleting a mark clears all music reviews.</p>}
       {review && selected ? <div className="sw-editor" role="group" aria-label="Review marked spot" inert={scrubbing}>
         <div className="sw-editor-top">
           {playback}
           {reverseButton}
-          <small>Drag across the graph to listen. Use the handles to move or resize the spot.</small>
+          <small>Drag the chart to listen. Drag the edges to fit the spot.</small>
           <div className="sw-nudge" role="group" aria-label="Move the spot by 100 milliseconds">
             {[true, false].map(left => {
               const label = left !== reverse ? 'Earlier' : 'Later'
@@ -492,49 +496,61 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
             })}
           </div>
         </div>
-        <div className={'sw-questions' + (sign ? '' : ' is-new')}>
-          {!sign ? <>{heard}<button className="ghost" onClick={() => close(false)}>Skip spot</button></> :
-            protectedSpot ? <>{heard}<div className="sw-guard" role="status">Protected</div></> : <>
-            <div role="group" aria-labelledby="sw-listen">
-              <h3 id="sw-listen">Compare</h3>
-              <div className="seg">
-                <button aria-pressed={before} onClick={() => setBefore(true)}>Before</button>
-                <button aria-pressed={!before} onClick={() => setBefore(false)}>Preview</button>
-              </div>
+        <div className="sw-questions">
+          <div role="group" aria-labelledby="sw-sound">
+            <h3 id="sw-sound">{sign ? 'You heard' : 'What did you hear?'}</h3>
+            <div className="seg">
+              {[-1, 1].map(choice => <button key={choice} aria-pressed={sign === choice} onClick={() => {
+                if (choice !== sign) change({ ...review, ...describe(review, choice) })
+              }}>
+                <Icon name={choice < 0 ? 'peak' : 'dip'} />{choice < 0 ? 'Louder' : 'Quieter'}
+              </button>)}
             </div>
-            <div className="sw-strength" role="group" aria-labelledby="sw-strength">
-              <h3 id="sw-strength">Adjustment <span role="status">{selected.db > 0 ? '+' : ''}{selected.db} dB target</span></h3>
-              <div className="sw-refine">
-                {([-1, 1] as const).map(direction => {
-                  const next = refine(review, sign * direction < 0 ? -1 : 1)
-                  return <button key={direction} disabled={next.mark.db === selected.db} onClick={() => change({ ...review, ...next })}>{direction < 0 ? 'Weaker' : 'Stronger'}</button>
-                })}
+          </div>
+          {!sign ? <button className="ghost" onClick={() => close(false)}>Skip spot</button> :
+            protectedSpot ? <div className="sw-guard" role="status">Protected</div> : <>
+              <div role="group" aria-labelledby="sw-listen">
+                <h3 id="sw-listen">Compare</h3>
+                <div className="seg sw-compare">
+                  <button aria-pressed={before} onClick={() => setBefore(true)}>Without this mark</button>
+                  <button aria-pressed={!before} onClick={() => setBefore(false)}>Preview</button>
+                </div>
               </div>
-            </div>
-          </>}
+              <div role="group" aria-labelledby="sw-strength">
+                <h3 id="sw-strength" aria-live="polite">
+                  {sign < 0 ? 'Cut' : 'Boost'}
+                  <span>{selected.db > 0 ? '+' : ''}{selected.db} dB</span>
+                </h3>
+                <div className="sw-refine">
+                  <button disabled={weakest} onClick={() => change({ ...review, ...refine(review, sign < 0 ? 1 : -1) })}>Weaker</button>
+                  <button disabled={strongest} onClick={() => change({ ...review, ...refine(review, sign < 0 ? -1 : 1) })}>Stronger</button>
+                </div>
+              </div>
+            </>}
         </div>
         {(protectedSpot || suspect(selected)) && <div className="sw-warning">
-          {(fadingOut || suspect(selected)) && <span role="status">{fadingOut ? 'The highest tones can fade out naturally, so Sweep won’t boost them here.' : reflections}</span>}
+          {(fadingOut || suspect(selected)) && <span role="status">{fadingOut ? 'The highest tones can fade out naturally, so Sweep won’t boost them here.' : sign > 0 ? trebleDip : treblePeak}</span>}
           {!fadingOut && <button onClick={() => change({ ...review, override: !!protectedSpot, mark: { ...review.mark, excluded: false } })}>{protectedSpot ? suspect(selected) ? 'Adjust anyway' : 'Remove protection' : 'Protect instead'}</button>}
         </div>}
         {!!sign && <div className="sw-accept">
-          {!protectedSpot && <button className="ghost sw-more" aria-label="More options" aria-expanded={fine} aria-controls="sw-fine" onClick={() => setFine(!fine)}><span>More<span> options</span></span> <Icon name="chevron" size={15} /></button>}
+          {!protectedSpot && <button className="ghost sw-more" aria-expanded={fine} aria-controls="sw-fine" onClick={() => setFine(!fine)}>
+            <span><span>Presets &amp; </span>0.25 dB</span> <Icon name="chevron" size={15} />
+          </button>}
           <button className="ghost" onClick={() => close(false)}>{editing ? 'Cancel' : 'Skip spot'}</button>
-          <button className="primary" disabled={before} onClick={() => close(true)}><Icon name="check" />{protectedSpot ? 'Keep protected' : editing ? 'Save changes' : 'Just right'}</button>
+          <button className="primary" disabled={before} title={before ? 'Choose Preview before saving' : undefined} onClick={() => close(true)}><Icon name="check" />{protectedSpot ? 'Keep protected' : editing ? 'Save changes' : 'Save spot'}</button>
         </div>}
         {!!sign && !protectedSpot && <div className="sw-fine" id="sw-fine" ref={finePanel} hidden={!fine}>
-          {heard}
           <div role="group" aria-labelledby="sw-size">
-            <h3 id="sw-size">Size of the difference</h3>
+            <h3 id="sw-size">Preset</h3>
             <div className="seg">
               {sizes.map((db, i) => <button key={db} aria-pressed={amount === db} onClick={() => adjust(db)}>{strengths[i]}</button>)}
             </div>
           </div>
           <div role="group" aria-labelledby="sw-step">
-            <h3 id="sw-step">Amount · {amount} dB</h3>
+            <h3 id="sw-step">{sign < 0 ? 'Cut' : 'Boost'} amount · {amount} dB</h3>
             <div className="sw-refine">
-              <button disabled={amount <= 0.25} onClick={() => adjust(amount - 0.25)}>−0.25 dB</button>
-              <button disabled={amount >= (sign < 0 ? 12 : 6)} onClick={() => adjust(amount + 0.25)}>+0.25 dB</button>
+              <button disabled={weakest} onClick={() => adjust(amount - 0.25)}>−0.25 dB</button>
+              <button disabled={strongest} onClick={() => adjust(amount + 0.25)}>+0.25 dB</button>
             </div>
           </div>
           {!suspect(selected) && <>
@@ -563,14 +579,14 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
                 if (f) replay(f, f)
               }}
               onContextMenu={e => e.preventDefault()}>
-              <Icon name="flag" />{holding ? 'Marking…' : <>Mark spot<kbd>Hold Space</kbd></>}
+              <Icon name="flag" />{holding ? 'Marking…' : <>Mark spot<kbd>Space</kbd></>}
             </button>}
           </div>
           {!complete && <div className="sw-cue" id="sw-cue">
-            {holding ? 'Release when the spot ends to hear it again.' : !playing && cursor !== start
+            {holding ? 'Release when the change ends to replay it with the tones around it.' : !playing && cursor !== start
               ? 'Drag across the graph to listen, then mark the exact spot.'
-              : playing ? 'Hold the button until the jump or dip ends. Release to replay it.'
-              : <>Hold <span className="sw-shortcut"><strong>Space</strong> or </span><strong>Mark spot</strong> until the jump or dip ends. You can also drag across the graph to listen.</>}
+              : playing ? <>Tap for one spot. Hold for a longer stretch.{reaction}</>
+              : <>Tap <strong>Mark spot</strong><span className="sw-shortcut"> or <strong>Space</strong></span> when you hear a change. Hold for a longer stretch.</>}
           </div>}
           <div className="sw-direction-controls">
             {(playing || cursor !== start) && <button className="ghost icon" title="Back to start" aria-label="Back to start" disabled={!!holding || pending} onClick={() => seek(start)}><Icon name="rewind" size={21} /></button>}
@@ -579,6 +595,10 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
         </div>}
     </div>
     {error && <p className="sw-warning" role="alert">{error}</p>}
+    {(!!session.choices.length || session.balanceEnd !== undefined || !!session.reviews?.length) && <p className="sw-note">
+      Sweep plays your original marks without Balance or music check edits.
+      {!!session.reviews?.length && ' Changing a mark resets only its own music adjustment.'}
+    </p>}
     {!review && <div inert={scrubbing}>
       <div className="sw-options">
         <SweepControls settings={settings} change={configure} disabled={!!holding || pending} />

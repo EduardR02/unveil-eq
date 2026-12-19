@@ -3,6 +3,17 @@ import { at, flat, index, N, type Curve } from './grid'
 import { autoEqRepository, catalogFingerprint } from './measurementCatalog'
 import { alphabet, codes, fingerprint, fixtures, revision } from './measurementIndex'
 
+const midStart = Math.ceil(index(300)), midEnd = Math.floor(index(3000))
+
+// Graph only: the grid has equal samples per octave. A single narrow notch
+// shouldn't shift the entire response, nor should a bass shelf or upper treble.
+export function alignedResponse(response: Curve, eq?: Curve): Curve {
+  let sum = 0
+  for (let i = midStart; i <= midEnd; i++) sum += response[i] + (eq ? eq[i] : 0)
+  const mean = sum / (midEnd - midStart + 1)
+  return response.map((db, i) => db + (eq ? eq[i] : 0) - mean)
+}
+
 export type Measurement = { source: string; url: string; curve: Curve }
 let catalog: Promise<string[]> | undefined
 

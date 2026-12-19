@@ -1,5 +1,6 @@
 import { decodeSession, fresh, type Session } from './session'
 import { modelPreset, startingLabel, type StartingPreset } from './startingEQ'
+import { retainedReviews, trimReviewUndo } from './sweep-history'
 
 export type Entry = { id: number; title: string; session: Session; legacyModel?: string }
 export type Library = { active: Entry; others: Entry[] }
@@ -18,8 +19,14 @@ function missingModel(s: Session) {
   return s.name && !s.base.length && !s.originalEQ?.base.length && hasCalibration(s) ? s.name : undefined
 }
 
+const names = [
+  'Aria', 'Ballad', 'Cadence', 'Duet', 'Encore', 'Fugue', 'Glissando', 'Harmony', 'Interlude',
+  'Jazz', 'Keynote', 'Legato', 'Melody', 'Nocturne', 'Overture', 'Prelude', 'Quartet', 'Rondo',
+  'Sonata', 'Tempo', 'Unison', 'Vibrato', 'Waltz', 'Xylophone', 'Yodel', 'Zither',
+]
+
 export function initialLibrary(session: Session): Library {
-  const title = session.name.trim() || 'Session 1'
+  const title = session.name.trim() || names[0]
   return { active: { id: 1, title, session, legacyModel: missingModel(session) }, others: [] }
 }
 
@@ -29,9 +36,17 @@ function nextId({ active, others }: Library) {
 
 export function nextSessionTitle(library: Library, title = '', id = nextId(library)) {
   const { active, others } = library
-  const name = title.trim() || `Session ${id}`
+  const taken = (name: string) => active.title === name || others.some(item => item.title === name)
+  const start = (id - 1) % names.length
+  if (!title.trim()) {
+    for (let i = 0; i < names.length; i++) {
+      const candidate = names[(start + i) % names.length]
+      if (!taken(candidate)) return candidate
+    }
+  }
+  const name = title.trim() || names[start]
   let unique = name
-  for (let n = 2; active.title === unique || others.some(item => item.title === unique); n++) unique = `${name} (${n})`
+  for (let n = 2; taken(unique); n++) unique = `${name} (${n})`
   return unique
 }
 
@@ -64,12 +79,34 @@ export function sameBase(a: number[], b: number[]) {
   return a === b || a.length === b.length && a.every((v, i) => v === b[i])
 }
 
+function firstReplacement<T>(previous?: T[], next?: T[]) {
+  if (previous && previous !== next) {
+    for (let i = 0; i < previous.length; i++) if (previous[i] !== next?.[i]) return i
+  }
+  return Infinity
+}
+
 export function editSession(library: Library, changes: Partial<Session>): Library {
   const { active } = library
   const before = active.session
   const session = { ...before, ...changes }
-  // Reviews address the original marks by position, not frequency.
-  if (session.reviews && (session.marks !== before.marks || !sameBase(session.base, before.base))) session.reviews = undefined
+  if (session.balanceEnd === undefined) delete session.finishedEarly
+  if (session.marks !== before.marks) {
+    // remember/undo supply the exact positional change, including duplicates.
+    // A raw replacement has no corresponding inverse.
+    if (!('reviews' in changes) || session.sweepUndo === before.sweepUndo && session.reviews === before.reviews) {
+      session.reviews = retainedReviews(before, session.marks)
+    }
+    if (session.sweepUndo === before.sweepUndo) session.sweepUndo = []
+  }
+  if (!sameBase(session.base, before.base)) {
+    session.reviews = undefined
+    session.sweepUndo = trimReviewUndo(session.sweepUndo)
+  } else if (session.sweepUndo?.length) {
+    const reviews = session.marks === before.marks ? firstReplacement(before.reviews, session.reviews) : Infinity
+    const choices = firstReplacement(before.choices, session.choices)
+    if (reviews !== Infinity || choices !== Infinity) session.sweepUndo = trimReviewUndo(session.sweepUndo, choices, reviews)
+  }
   if (changes.base && hasWork(before)) {
     // Save the previous version under its own name. Keep the active session
     // and deck in place. Immutable edits can share the untouched history.
@@ -81,13 +118,15 @@ export function editSession(library: Library, changes: Partial<Session>): Librar
 
 export function duplicate(library: Library, retry = false) {
   const { session, title, legacyModel } = library.active
-  const copy = retry ? { ...session, choices: [], reviews: undefined, manual: undefined, balanceEnd: undefined, resume: 'Balance' as const } : session
+  const copy = retry ? { ...session, choices: [], reviews: undefined, sweepUndo: trimReviewUndo(session.sweepUndo),
+    manual: undefined, balanceEnd: undefined, finishedEarly: undefined, resume: 'Balance' as const } : session
   return add(library, structuredClone(copy), `${title} · ${retry ? 'Balance' : 'Copy'}`, legacyModel)
 }
 
 export function recover(library: Library, { name, base, startingTarget }: StartingPreset) {
   const { session, title } = library.active
-  const restored = { ...session, name, base, startingTarget, originalEQ: undefined, reviews: undefined }
+  const restored = { ...session, name, base, startingTarget, originalEQ: undefined,
+    reviews: undefined, sweepUndo: trimReviewUndo(session.sweepUndo) }
   return add(library, restored, `${title} · ${startingLabel(restored)}`)
 }
 

@@ -37,9 +37,8 @@ export function Welcome({ session, title, go, choose, startOver }: {
   session: Session; title: string; go: (stage: Stage) => void; choose: () => void; startOver: () => void
 }) {
   const { name, base, resume, marks, choices } = session
-  const guided = guidedCount(choices)
-  const rounds = guided + (session.reviews?.some(review => review.guided) ? 1 : 0)
-  const adjustments = choices.length - guided
+  const rounds = guidedCount(choices)
+  const adjustments = choices.length - rounds
   const selected = !!name || !!base.length
   const filters = session.manual?.length ?? 0
   const hasProgress = !!resume && (marks.length > 0 || choices.length > 0 || filters > 0)
@@ -53,12 +52,12 @@ export function Welcome({ session, title, go, choose, startOver }: {
         {!!adjustments && <span data-step="Fine tune"><strong>{adjustments}</strong> fine {adjustments === 1 ? 'adjustment' : 'adjustments'}</span>}
         {!!filters && <span data-step="Fine tune"><strong>{filters}</strong> manual {filters === 1 ? 'filter' : 'filters'}</span>}
       </p> : <>
-        <p className="start-intro">Even a preset for your exact model can miss peaks and dips in the treble. What you hear depends on the shape of your ears and how your headphones fit.</p>
+        <p className="start-intro">Even a preset for your exact model can miss peaks and dips in the treble. The shape of your ears and how your headphones fit both matter. We’ll help you correct those differences and find the tuning you enjoy most.</p>
         <dl className="start-steps">
           <dt data-step="Sweep">Sweep</dt>
           <dd>Mark any sudden jumps or dips that bother you. Unveil EQ works out the adjustments.</dd>
           <dt data-step="Balance">Balance</dt>
-          <dd>Play a song you know and slide between two EQ settings until the balance sounds right.</dd>
+          <dd>Play a song you know and move the slider until it sounds right. Each comparison helps Unveil EQ learn your preferences.</dd>
           <dt data-step="Fine tune">Fine tune</dt>
           <dd>Adjust any range that still sounds off, then compare the result with and without EQ before exporting your preset.</dd>
         </dl>

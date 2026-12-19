@@ -4,18 +4,18 @@ import { loadMeasurement, measurementSource, type Measurement } from './measurem
 type Selection = { data: Measurement | null; error: string | null }
 
 export function useMeasurement(name: string | null | undefined) {
-  const [availableName, setAvailableName] = useState<string | null>(null)
+  const [model, setModel] = useState<{ name: string; source: string } | null>(null)
   const [selection, setSelection] = useState<Selection | null>(null)
-  const available = !!name && name === availableName
-  const enabled = available && selection !== null
+  const source = model && model.name === name ? model.source : null
+  const enabled = !!source && selection !== null
 
   useEffect(() => {
-    setAvailableName(null)
+    setModel(null)
     setSelection(null)
     if (!name) return
     let live = true
     measurementSource(name).then(source => {
-      if (live && source) setAvailableName(name)
+      if (live && source) setModel({ name, source })
     }, () => { /* An offline or mismatched local catalog cannot identify a model. */ })
     return () => { live = false }
   }, [name])
@@ -33,7 +33,7 @@ export function useMeasurement(name: string | null | undefined) {
   }, [enabled, name])
 
   function setEnabled(on: boolean) {
-    if (on !== enabled) setSelection(on && available ? { data: null, error: null } : null)
+    if (on !== enabled) setSelection(on && source ? { data: null, error: null } : null)
   }
-  return { available, enabled, setEnabled, data: enabled ? selection.data : null, error: enabled ? selection.error : null }
+  return { source, enabled, setEnabled, data: enabled ? selection.data : null, error: enabled ? selection.error : null }
 }

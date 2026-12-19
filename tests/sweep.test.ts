@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { at, flat } from '../src/grid'
 import { center, correction, held, region, width, type Settings } from '../src/session'
-import { capture, context, describe, guarded, move, nudge, observe, refine, resize, reviewMark } from '../src/sweep-model'
+import { capture, context, describe, guarded, loopOffset, move, nudge, observe, refine, resize, reviewMark } from '../src/sweep-model'
 import { remember, undo, validUndo } from '../src/sweep-history'
 import { duration, fraction, linearDefault, pitch } from '../src/sweep-time'
 
@@ -21,6 +21,24 @@ test('partial sweeps use full-pass speed and map playback time to pitch in eithe
       expect(duration(from, hz, mode ? linear : settings)).toBeCloseTo(mode ? 1.5 : 2.5, 8)
     }
   }
+})
+
+test('review edits follow the moving loop rather than repeating an earlier seek; pause and reverse preserve pitch', () => {
+  const hz = 3600, seconds = 2.2
+  for (const [from, to] of [[3000, 5000], [5000, 3000]]) {
+    for (const linear of [false, true]) {
+      expect(loopOffset(from, to, seconds, linear, undefined, false)).toBe(0)
+      const seek = loopOffset(from, to, seconds, linear, hz, false)!
+      expect(pitch(from, to, seek / seconds, linear)).toBeCloseTo(hz, 6)
+      expect(loopOffset(from, to, seconds, linear, hz, true)).toBeUndefined()
+    }
+  }
+})
+
+test('panning a paused review past its cursor keeps the next seek inside the new loop', () => {
+  expect(loopOffset(4000, 5000, 3, false, 3500, false)).toBe(0)
+  expect(loopOffset(5000, 4000, 3, true, 6000, false)).toBe(0)
+  expect(loopOffset(5000, 4000, 3, false, 3500, false)).toBe(3)
 })
 
 test('switching to linear rounds the current log pass to an available duration', () => {
@@ -176,8 +194,31 @@ test('only new quiet spots start with a smaller adjustment as their width narrow
     expect(resize({ ...quiet, mark: wide }, tap.mark).db).toBe(1)
   }
   const loud = describe(tap, -1)
-  expect(loud.mark.db).toBe(-2.5)
-  expect(resize(loud, region(4000, 1 / 3, settings)).db).toBe(-2.5)
+  expect(loud.mark.db).toBe(-2)
+  expect(resize(loud, region(4000, 1 / 3, settings)).db).toBe(-2)
+})
+
+test('even a fast treble tap suggests a smaller boost than a cut, whichever label is tried first', () => {
+  const timing = { ...settings, pace: 2 }
+  for (const reverse of [false, true]) {
+    const tap = reviewMark({ ...capture(8000, 8000, timing, reverse), pass: 1 }, 0)
+    const loud = describe(tap, -1)
+    const quiet = describe(tap, 1)
+    expect(guarded(quiet, timing)).toMatchObject({ db: 1, excluded: false })
+    expect(guarded(loud, timing)).toMatchObject({ db: -2, excluded: false })
+    expect(describe(loud, 1).mark).toEqual(quiet.mark)
+    expect(describe(quiet, -1).mark).toEqual(loud.mark)
+  }
+})
+
+test('changing labels keeps manual and saved strengths within the boost limit', () => {
+  const saved = reviewMark({ ...peak, db: -2.5 }, 0)
+  const quiet = describe(saved, 1)
+  expect(quiet.mark.db).toBe(2.5)
+  expect(describe(quiet, -1).mark).toEqual(saved.mark)
+  const chosen = describe(quiet, 1, 1.25)
+  expect(describe(chosen, -1).mark.db).toBe(-1.25)
+  expect(describe(describe(saved, -1, 12), 1).mark.db).toBe(6)
 })
 
 test('resizing keeps explicit amounts, refinements and saved boosts even when they match a suggestion', () => {

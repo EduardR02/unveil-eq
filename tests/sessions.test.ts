@@ -8,7 +8,6 @@ import { remember, undo } from '../src/sweep-history'
 import { reviewedLayers } from '../src/sweepReview'
 import { add } from '../src/grid'
 import { limitEQ, previewEQ } from '../src/upperEQ'
-import { tuningPayload } from '../src/tuningResearch'
 
 function tuned(): Session {
   return {
@@ -22,10 +21,17 @@ function tuned(): Session {
 }
 
 test('the suggested session name avoids collisions with both active and saved names', () => {
-  const library = newSession(initialLibrary({ ...fresh(), name: 'Session 3' }), 'Session 3 (2)')
-  const suggested = nextSessionTitle(library)
-  expect(suggested).toBe('Session 3 (3)')
-  expect(newSession(library, suggested).active.title).toBe(suggested)
+  let library = initialLibrary(fresh())
+  const existing = new Set([library.active.title])
+  for (let i = 0; i < 32; i++) {
+    const suggested = nextSessionTitle(library)
+    expect(existing.has(suggested)).toBe(false)
+    existing.add(suggested)
+    library = newSession(library, suggested)
+  }
+  const copy = newSession(library, library.others[1].title)
+  expect(existing.has(copy.active.title)).toBe(false)
+  expect(copy.others[0]).toEqual(library.active)
 })
 
 test('Retry Balance starts from the same Sweep with independent undo and no guided or manual choices', () => {
@@ -88,7 +94,6 @@ test('reviewed correction and balance survive downloads and duplicates; Retry re
   const preview = previewEQ(limitEQ(correction, session.upperHz), preference(session.choices.slice(0, -1)),
     last.direction, last.value!, session.upperHz, null, compensation)
   expect(preview).toEqual(add(limitEQ(correction, session.upperHz), preferred))
-  expect(tuningPayload(session, correction, preferred, [], 'a1939999-eaa5-402a-a68f-dc528f36d2dc')).toBeNull()
 
   const copy = duplicate(restored).active.session
   expect(reviewedLayers(copy)).toEqual({ correction, compensation })
@@ -114,6 +119,130 @@ test('only changing the raw Sweep or starting EQ invalidates music reviews', () 
     expect(changed.active.session.reviews).toBeUndefined()
     expect(changed.others[0].session).toEqual(source)
   }
+})
+
+test('deleting an identical observation remaps each group and promotes a surviving second axis across reload and undo', () => {
+  const mark = tuned().marks[0]
+  const source: Session = { ...tuned(), marks: [mark, { ...mark }, { ...mark }], sweepUndo: [], reviews: [
+    { indices: [2, 0, 1], strength: 0.7, after: 0, guided: true },
+    { indices: [0], strength: null, after: 1, guided: false },
+    { indices: [0], strength: 0, second: { indices: [2, 1], strength: 0.4 }, after: 2, guided: false, local: 'set' },
+    { indices: [1], strength: 0.9, second: { indices: [0, 2], strength: 0.1 }, after: 2, guided: false, local: 'set' },
+  ] }
+  const library = initialLibrary(source)
+  const removed = editSession(library, remember(source, 0, source.marks.slice(1)))
+  const expected = [
+    { indices: [1, 0], strength: 0.7, after: 0, guided: true },
+    { indices: [1, 0], strength: 0.4, after: 2, guided: false, local: 'set' },
+    { indices: [0], strength: 0.9, second: { indices: [1], strength: 0.1 }, after: 2, guided: false, local: 'set' },
+  ]
+  expect(removed.active.session.reviews).toStrictEqual(expected)
+  const file = sessionJSON(removed.active)
+  for (const copy of [duplicate(removed), importSession(removed, file), initialLibrary(load({ getItem: () => file }))]) {
+    const session = copy.active.session
+    expect(session.reviews).toStrictEqual(expected)
+    const restored = editSession(copy, undo(session)).active.session
+    expect(restored.reviews).toStrictEqual(source.reviews)
+    expect(restored.marks).toEqual(source.marks)
+    expect(restored.choices).toEqual(source.choices)
+    expect(restored.balanceEnd).toBe(source.balanceEnd)
+  }
+  expect(removed.active.session.reviews).toStrictEqual(expected)
+})
+
+test('inserting, protecting and unprotecting equal marks do not transfer decisions between slots', () => {
+  const mark = tuned().marks[0]
+  const source: Session = { ...tuned(), marks: [mark, mark], sweepUndo: [], reviews: [
+    { indices: [0], strength: 0.3, second: { indices: [1], strength: 0 }, after: 1, guided: false, local: 'set' },
+    { indices: [0, 1], strength: 0.5, after: 2, guided: false, local: 'scale' },
+  ] }
+  const inserted = remember(source, 0, [mark, ...source.marks])
+  const protectedState = remember(inserted, 2, [mark, mark, { ...mark, excluded: true }])
+  const unprotected = remember(protectedState, 2, inserted.marks)
+  const expected = [
+    { indices: [1], strength: 0.3, after: 1, guided: false, local: 'set' },
+    { indices: [1], strength: 0.5, after: 2, guided: false, local: 'scale' },
+  ]
+  expect(protectedState.reviews).toStrictEqual(expected)
+  expect(unprotected.reviews).toStrictEqual(expected)
+  const saved = load({ getItem: () => JSON.stringify({ ...source, ...unprotected }) })
+  expect(undo(saved).reviews).toStrictEqual(expected)
+  expect(undo(undo(undo(saved))).reviews).toStrictEqual(source.reviews)
+})
+
+test('undo restores the old mark checks without replacing later music decisions or keeping checks on its replacement', () => {
+  const mark = tuned().marks[0]
+  const source: Session = { ...tuned(), marks: [mark, { ...mark }], sweepUndo: [], reviews: [
+    { indices: [1], strength: 0.2, after: 1, guided: true },
+    { indices: [0, 1], strength: 0.6, after: 2, guided: false, local: 'scale' },
+  ] }
+  const revised = editSession(initialLibrary(source), remember(source, 1, [mark, { ...mark, db: -2 }]))
+  const surviving = { indices: [0], strength: 0.6, after: 2, guided: false, local: 'scale' as const }
+  expect(revised.active.session.reviews).toStrictEqual([surviving])
+  const recent = { indices: [0], strength: 0.8, after: 2, guided: false, local: 'set' as const }
+  const checked = editSession(revised, { reviews: [...revised.active.session.reviews!,
+    { ...recent, second: { indices: [1], strength: 0.9 } }] })
+  const restored = editSession(checked, undo(checked.active.session)).active.session
+  expect(restored.reviews).toStrictEqual([...source.reviews!, recent])
+  expect(restored.marks).toEqual(source.marks)
+  expect(restored.choices).toEqual(source.choices)
+})
+
+test('music undo keeps earlier recoverable groups but cannot rejoin a replacement check at the same slot', () => {
+  const mark = tuned().marks[0]
+  const source: Session = { ...tuned(), marks: [mark, { ...mark }], sweepUndo: [], reviews: [
+    { indices: [1, 0], strength: 0.3, after: 1, guided: false },
+    { indices: [0], strength: 0.5, after: 2, guided: false },
+  ] }
+  const edited = editSession(initialLibrary(source), remember(source, 0, [{ ...mark, db: -2 }, source.marks[1]]))
+  const earlier = editSession(edited, { choices: source.choices.slice(0, 1) })
+  expect(undo(earlier.active.session).reviews).toStrictEqual(source.reviews!.slice(0, 1))
+
+  const removed = editSession(edited, { reviews: undefined })
+  const replacement = { indices: [1], strength: 0.3, after: 1, guided: false }
+  const checked = editSession(removed, { reviews: [replacement] })
+  expect(undo(checked.active.session).reviews).toStrictEqual([replacement])
+})
+
+test('undoing nested edits preserves a later guided check without duplicating guided status', () => {
+  const mark = tuned().marks[0]
+  const source: Session = { ...tuned(), marks: [mark, { ...mark }, { ...mark }], sweepUndo: [],
+    reviews: [{ indices: [0, 1], strength: 0, after: 1, guided: true }] }
+  const first = remember(source, 0, source.marks.slice(1))
+  const second = remember(first, 0, first.marks.slice(1))
+  const checked = { ...source, ...second, reviews: [{ indices: [0], strength: 0.4, after: 2, guided: true }] }
+  const restored = undo(undo(checked))
+  expect(restored.reviews).toStrictEqual([
+    { indices: [0, 1], strength: 0, after: 1, guided: false },
+    { indices: [2], strength: 0.4, after: 2, guided: true },
+  ])
+})
+
+test('a new EQ, Retry or undoing music cannot resurrect stale checks from Sweep undo', () => {
+  const source: Session = { ...tuned(), reviews: [{ indices: [0], strength: 0, after: 2, guided: false }] }
+  const removed = editSession(initialLibrary(source), remember(source, 0, []))
+  const preset = modelPreset(source.name)
+  for (const changed of [duplicate(removed, true), recover(removed, preset), editSession(removed, preset),
+    editSession(removed, { choices: source.choices.slice(0, -1) })]) {
+    const saved = importSession(changed, sessionJSON(changed.active)).active.session
+    const restored = undo(saved)
+    expect(restored.marks).toEqual(source.marks)
+    expect(restored.reviews).toBeUndefined()
+  }
+  expect(undo(removed.active.session).reviews).toEqual(source.reviews)
+})
+
+test('a raw list replacement retains only unique, unchanged observations, even at identical frequencies', () => {
+  const mark = tuned().marks[0]
+  const source: Session = { ...tuned(), marks: [mark, { ...mark }, { ...mark }], sweepUndo: [], reviews: [
+    { indices: [0, 2], strength: 0, after: 1, guided: false },
+    { indices: [1], strength: 0.4, after: 2, guided: false },
+  ] }
+  const changed = editSession(initialLibrary(source), { marks: [source.marks[1], { ...mark }, source.marks[0]] })
+  expect(changed.active.session.reviews).toEqual([
+    { indices: [2], strength: 0, after: 1, guided: false },
+    { indices: [0], strength: 0.4, after: 2, guided: false },
+  ])
 })
 
 test('even bypassed manual-only work is backed up when changing starting sound and cleared on reset', () => {

@@ -95,7 +95,7 @@ export function buildPassages(rate: number, left: Float32Array, right?: Float32A
 
 const reviewSeconds = 6
 const minContrast = 0.1 // dB RMS; skip traces, not a threshold of hearing
-export type ReviewSelector = (focus: ArrayLike<number>, midpoint: ArrayLike<number>, pin?: Loop | null) =>
+export type ReviewSelector = (focus: ArrayLike<number>, midpoint: ArrayLike<number>, pin?: Loop | null, second?: ArrayLike<number>) =>
   (Loop & { coverage: number }) | null
 
 // Score the same fixed phrase we'll play. Unlike loudness matching, a review
@@ -115,7 +115,7 @@ export function reviewSelector({ duration, step, columns, sums, levels, energy }
     return value
   }
 
-  return (focus, midpoint, pin) => {
+  return (focus, midpoint, pin, second) => {
     if ((pin ? pin.end - pin.start : duration) < 1) return null
     let low = Infinity, high = -Infinity, peak = -Infinity
     for (let i = 0; i < N; i++) {
@@ -153,6 +153,7 @@ export function reviewSelector({ duration, step, columns, sums, levels, energy }
       // only the remaining variation in dB can change its tonal balance.
       const from = first * columns, to = last * columns
       let total = 0, sum = 0, sum2 = 0, loudest = 0, bin = 0
+      let y = 0, yy = 0, xy = 0
       for (let i = 0; i < N; i++) {
         const dry = power(from, to, i)
         if (dry > loudest) { loudest = dry; bin = i }
@@ -160,8 +161,21 @@ export function reviewSelector({ duration, step, columns, sums, levels, energy }
         total += weight
         sum += weight * delta
         sum2 += weight * delta ** 2
+        if (second) {
+          const other = second[i] - second[0]
+          y += weight * other
+          yy += weight * other ** 2
+          xy += weight * delta * other
+        }
       }
-      const variance = sum2 / total - (sum / total) ** 2
+      let variance = sum2 / total - (sum / total) ** 2
+      if (second) {
+        // Small eigenvalue of the two music-weighted, gain-centered changes.
+        // Two individually strong but redundant axes aren't two useful controls.
+        const other = yy / total - (y / total) ** 2
+        const cov = xy / total - (sum / total) * (y / total)
+        variance = (variance + other - Math.hypot(variance - other, 2 * cov)) / 2
+      }
       if (variance < minContrast ** 2 || variance <= best) continue
 
       // Even one sinusoid spreads across the taper's sidelobes and two

@@ -31,6 +31,8 @@ Open [localhost:5173](http://127.0.0.1:5173/).
 
 `bun test` runs the tests. `bun run build` type-checks and writes a static site to `dist/`. Local and static builds have no analytics or research submissions. The hosted version has separate controls for both under **Settings → Privacy and sharing**. Audio processing stays in your browser.
 
+Site statistics count actions such as playing a sweep, copying a preset or starting a download. Your browser remembers the last day you used each feature so repeat visits and actions can be counted separately. These statistics don’t include your EQ. You can turn them off independently of sharing a tuning for research.
+
 ## Credits
 
 [MIT](LICENSE) covers the project code. Headphone data comes from [AutoEq](public/autoeq-license.txt). The optional [PEQdB Diamond](https://peqdb.com/studio/) reference is credited separately. Third-party assets retain their respective terms.

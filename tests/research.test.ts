@@ -6,10 +6,12 @@ import { decodeSession, fresh, type Session } from '../src/session'
 import { tuningPayload } from '../src/tuningResearch'
 import { fileNumbers, listeningSummary, picks } from '../src/listening'
 import worker from '../worker'
+import { activityDelta, type ActivityHistory } from '../src/activity'
 
-const schema = await Bun.file(new URL('../migrations/0001_research.sql', import.meta.url)).text()
+const schema = (await Promise.all(['0001_research', '0002_activity'].map(name =>
+  Bun.file(new URL(`../migrations/${name}.sql`, import.meta.url)).text()))).join('\n')
 const models = (await Bun.file(new URL('../public/autoeq.txt', import.meta.url)).text()).trim().split(/\r?\n/)
-const session: Session = { ...fresh(), name: models[3], seed: 78234617, balanceEnd: 2,
+const session: Session = { ...fresh(), name: models[3], seed: 78234617, balanceEnd: 2, finishedEarly: true,
   marks: [{ lo: 7400, hi: 8000, pass: 1, db: 5, excluded: true }],
   choices: [
     { direction: focusDirection('low', 1), value: 0.6 },
@@ -202,6 +204,60 @@ test('shared listening counts deduplicate auditions, follow undo and never ident
     const rows = db.query('SELECT data FROM tunings').all()
     expect(rows).toEqual([{ data: JSON.stringify(body) }])
     expect(JSON.stringify(body)).not.toMatch(/mp3|bugablue|marriage-of-figaro/)
+  } finally { db.close() }
+})
+
+test('opening Export is not an export; copying, downloading and layer exports count without a research row', async () => {
+  const { db, send } = setup()
+  const seen: ActivityHistory = {}
+  try {
+    for (const action of ['open', 'see_export', 'layer_download'] as const) {
+      expect(await send('activity', activityDelta(seen, '2026-12-19', action))).toBe(204)
+    }
+    expect(db.query('SELECT * FROM daily_activity').get()).toMatchObject({ opened_export: 1, exported_full: 0, exported_any: 1 })
+    for (const action of ['full_copy', 'full_download', 'open', 'full_copy'] as const) {
+      expect(await send('activity', activityDelta(seen, '2026-12-19', action))).toBe(204)
+    }
+    expect(db.query('SELECT * FROM daily_activity').get()).toMatchObject({
+      active_browsers: 1, exported_full: 1, exported_any: 1, full_copies: 2, full_downloads: 1,
+    })
+    expect(db.query('SELECT * FROM tunings').all()).toEqual([])
+    expect(db.query('SELECT * FROM activity WHERE event LIKE \'funnel_%\'').all()).toEqual([])
+  } finally { db.close() }
+})
+
+test('repeated passes, direct entry and returning browsers count separately from ordered conversion', async () => {
+  const { db, send } = setup()
+  const seen: ActivityHistory = {}
+  try {
+    for (const action of ['open', 'balance_choice', 'balance_finish', 'sweep_manual', 'sweep_play', 'sweep_play',
+      'sweep_end', 'full_download', 'balance_choice', 'balance_finish'] as const) {
+      expect(await send('activity', activityDelta(seen, '2026-12-18', action))).toBe(204)
+    }
+    expect(db.query("SELECT * FROM activity WHERE event='funnel_export'").get()).toBeNull()
+    db.run("UPDATE activity SET day=date('now','-1 day')")
+    // An open tab crosses midnight. Reaching Export again should not create a new browser.
+    expect(await send('activity', activityDelta(seen, '2026-12-19', 'full_copy'))).toBe(204)
+    expect(await send('activity', activityDelta({}, '2026-12-19', 'open'))).toBe(204)
+    const totals = (name: string) => db.query('SELECT * FROM activity_totals WHERE event=?').get(name)
+    expect(totals('open')).toMatchObject({ distinct_browsers: 2, browser_days: 3 })
+    expect(totals('sweep_listen')).toMatchObject({ distinct_browsers: 1, actions: 3 })
+    expect(totals('export_full')).toMatchObject({ distinct_browsers: 1, browser_days: 2, actions: 2 })
+    expect(totals('funnel_export')).toMatchObject({ distinct_browsers: 1, actions: 1 })
+    expect(db.query("SELECT * FROM daily_activity WHERE day=date('now')").get()).toMatchObject({ first_seen: 1, returning_browsers: 1 })
+  } finally { db.close() }
+})
+
+test('invalid activity packets cannot inject names, dates, duplicates or arbitrary counters', async () => {
+  const { db, send } = setup()
+  try {
+    for (const bad of [[], [['private.mp3', 1]], [['open', 3]], [['open', 0.1]], [['open', 1, 'user']],
+      [['open', 1], ['open', 0]], [['sweep_play', '1']], { event: 'open' }]) {
+      expect(await send('activity', bad)).toBe(400)
+    }
+    expect(await send('activity', [['open', 2]], 'https://other.invalid')).toBe(403)
+    expect(await send('activity', 'a'.repeat(161))).toBe(413)
+    expect(db.query('SELECT * FROM activity').all()).toEqual([])
   } finally { db.close() }
 })
 

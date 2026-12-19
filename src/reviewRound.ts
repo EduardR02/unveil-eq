@@ -1,31 +1,26 @@
 import { add, flat, type Curve } from './grid'
-import { guidedCount, roundLimit } from './inference'
+import { guidedCount } from './inference'
 import { musicContrast } from './musicContrast'
 import type { Session, SweepReview } from './session'
 import { reviewCandidates, reviewedLayers } from './sweepReview'
 import { limitEQ } from './upperEQ'
 
-export type ReviewRound = { indices: number[]; guided: boolean; flip: boolean }
+export type ReviewRound = { indices: number[]; guided: boolean; flip: boolean; restore?: boolean }
 
-export function balanceRounds({ choices, reviews }: Session) {
-  return guidedCount(choices) + Number(!!reviews?.some(review => review.guided))
+// This check is optional, after Balance. It never uses up a guided round.
+export function reviewDue(session: Session) {
+  return !session.reviews?.length && guidedCount(session.choices) > 0 &&
+    session.marks.some(m => !m.excluded && m.db && m.lo < (session.upperHz ?? Infinity))
 }
 
-// A settled broad balance says nothing about a local correction. Offer one
-// check at a natural stop (including ties), or reserve the last guided slot.
-export function reviewDue(session: Session, done: boolean) {
-  if (session.balanceEnd !== undefined || session.reviews?.length || !session.marks.some(m => !m.excluded && m.db)) return false
-  const rounds = balanceRounds(session)
-  return rounds >= 4 && rounds < roundLimit && (done || rounds === roundLimit - 1)
-}
-
-export function selectReview(session: Session, current: Curve, contrast: (focus: Curve, midpoint: Curve) => number) {
+export function selectReview(session: Session, current: Curve, contrast?: (focus: Curve, midpoint: Curve) => number) {
+  const candidates = reviewCandidates(session)
+  if (!contrast) return candidates[0]?.indices
   const midpoint = flat()
   let best = 0, indices: number[] | undefined
-  for (const candidate of reviewCandidates(session)) {
+  for (const candidate of candidates) {
     const { focus } = candidate
-    // focus is the actual alternative minus the saved mix, including the
-    // reconstructed Balance. Keep the starting EQ and manual filters in both.
+    // Only the selected sweep contribution differs between endpoints.
     for (let i = 0; i < focus.length; i++) midpoint[i] = current[i] + focus[i] / 2
     // The passage already accounts for the size of the change in dB. Only
     // carry over the modest priority for boosts and single-region checks.
@@ -38,9 +33,9 @@ export function selectReview(session: Session, current: Curve, contrast: (focus:
   return indices
 }
 
-export function withReview(session: Session, { indices, guided }: ReviewRound, strength: number | null): Session {
+export function withReview(session: Session, { indices, guided, restore }: ReviewRound, strength: number | null): Session {
   const after = session.choices.length
-  const review: SweepReview = { indices, guided, strength, after }
+  const review: SweepReview = { indices, guided, strength, after, local: restore ? 'set' : 'scale' }
   return { ...session, reviews: [...(session.reviews ?? []), review], balanceEnd: session.balanceEnd ?? after }
 }
 

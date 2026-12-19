@@ -10,8 +10,10 @@
 .mu-title { justify-content: flex-start; gap: 4px 18px }
 .mu-preference { display: block; color: var(--step); font-weight: 650 }
 .mu-slider-cue { color: var(--fine); font-weight: 680 }
-.mu-explore { display: grid; grid-template-columns: minmax(0, 1fr) }
-.mu-range-hint p { margin-top: 5px }
+.mu-round { display: flex; align-items: center; gap: 12px }
+.mu-round button { padding: 6px; font-size: 13px }
+.mu-axis-x { color: var(--pink) }
+.mu-axis-y { color: var(--mint) }
 .mu-preset-bar {
   display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px;
   border-top: 1px solid var(--line); padding-top: 16px;
@@ -28,7 +30,7 @@
 .mu-preset-toggle[aria-expanded=true] svg { transform: rotate(180deg) }
 #mu-presets { margin-top: 16px }
 .ft .mu-preset-bar { margin-top: 4px }
-.mu > .mu-explore + .ft { margin-top: 18px }
+.mu > .mu-result + .ft { margin-top: 14px }
 .mu-exit { padding-inline: 8px; margin-right: -8px }
 .mu-result { justify-content: flex-start; gap: 2px 20px }
 .mu-result .row { gap: 4px }
@@ -67,6 +69,10 @@
 
 .mu-history, .mu-extras, .mu-imports { border-top: 1px solid var(--line); padding-top: 12px }
 .mu-history { margin-top: 24px; gap: 4px 16px }
+.mu-check { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 22px }
+.mu-check h3, .mu-check button { color: var(--mint) }
+.mu-check button { border-color: color-mix(in srgb, var(--mint) 48%, var(--line)) }
+.mu-check-play { margin-block: 24px }
 .mu-history .ghost:first-child { margin-left: -8px }
 .mu-history .ghost:last-child:not(:first-child), .mu-extras > .ghost { margin-right: -8px }
 .mu-extras { display: grid; align-items: start; grid-template-columns: minmax(0, 1fr) auto }
@@ -112,6 +118,7 @@
 .mu-areas svg { color: var(--muted) }
 
 .mu-listen { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px }
+.mu-review-graph { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line) }
 .mu-mode > span { color: var(--muted); font-size: 14px }
 .mu-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px }
 .mu-pair > div { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px }
@@ -123,7 +130,7 @@
 
 @media (max-width: 760px) {
   .mu-keys { display: none }
-  .mu > .mu-explore + .ft { margin-top: 12px }
+  .mu > .mu-result + .ft { margin-top: 10px }
   .mu-match, .mu-settings, .mu-decide { flex-direction: column; align-items: stretch }
   .mu-match, .mu-match:has(.mu-trim) { gap: 8px; align-items: stretch }
   .mu-match > div:first-child { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px }
@@ -140,9 +147,10 @@
   .mu-preset-bar { column-gap: 12px }
   .mu-preset-toggle { flex-basis: 148px; padding-inline: 10px; font-size: 13px }
   .mu-preset-bar small { font-size: 12px; line-height: 1.4 }
-  .mu-title { flex-direction: column; align-items: flex-start }
+  .mu-title { display: contents }
+  .mu-round { order: 1; width: 100%; justify-content: space-between }
+  .mu-round button { margin: -8px -6px -8px 0 }
   .mu-title .mu-progress { font-size: 13px; gap: 5px }
-  .mu-title:has(.mu-progress) { flex: 1 }
   .mu-title:has(.mu-progress) + .mu-exit { font-size: 13px; gap: 6px }
   .mu-listen { gap: 16px }
   .mu-mode .seg { width: 100% }

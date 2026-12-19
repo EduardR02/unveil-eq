@@ -78,7 +78,7 @@ export function Guide() {
         }
       }
       // 800 Hz is halfway through this log sweep. Keep the same headroom for every loop.
-      player.sweep(640, 1000, 4.5, curve, true, guidePeak)
+      player.sweep(640, 1000, 4.5, curve, true, guidePeak, false, 0)
     } catch {
       if (id !== token.current) return
       setPlaying(null)
@@ -98,7 +98,7 @@ export function Guide() {
     <h3>What to mark</h3>
     <p>You’re listening for a sudden change that stands out from <em>both</em> sides. A gradual rise near 2–3 kHz is normal. There’s no need to make every pitch equally loud.</p>
     <p>Tap <strong>Mark spot</strong><span className="sw-shortcut"> or <kbd>Space</kbd></span> to replay a short spot. Hold the button<span className="sw-shortcut"> or <kbd>Space</kbd></span> to mark a range. Drag on the chart to hear the pitch at any point.</p>
-    <p>Compare <strong>Before</strong> and <strong>Preview</strong>. Try a small change first. If you’re unsure, skip the spot, especially if a dip moves when you reposition your headphones.</p>
+    <p>Switch between <strong>Without this mark</strong> and <strong>Preview</strong> to hear what changes. If you’re unsure, skip the spot, especially if a dip moves when you reposition your headphones.</p>
     <small className="sw-shortcut">Use the left and right arrows to move a mark. Esc pauses the sweep.</small>
   </>
 }

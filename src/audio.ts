@@ -1,7 +1,7 @@
 import { clamp } from './grid'
 import type { Curve } from './grid'
 import { MusicFilter, outputGain, renderSweep, soloSections, spliceLoop, sweepLevel, toneGain, type Spectrum } from './playback-dsp'
-import { pitch } from './sweep-time'
+import { fraction, pitch } from './sweep-time'
 import { passagePower, type PassageIndex } from './passage'
 import { matchLoop, playbackTrim, usesMusicMatch, type Comparison, type Match, type Setting } from './loudness'
 import { LIVE_SILENCE_RMS, LiveSpectrum, type LiveState } from './liveMatch'
@@ -15,7 +15,8 @@ export const initialVolume = 40
 type Voice<T extends AudioScheduledSourceNode = AudioBufferSourceNode> = {
   source: T; gate: GainNode; started: number; fadeEnd: number
 }
-type Sweep = Voice & { kind: 'sweep'; from: number; to: number; linear: boolean; offset: number }
+type SweepClock = { from: number; to: number; linear: boolean; length: number; started: number; offset: number }
+type Sweep = Voice & { kind: 'sweep'; clock: SweepClock }
 type Scrub = Voice<OscillatorNode> & {
   kind: 'scrub'; amplitude: AudioParam; curve: Curve; ceilingPeak: number; level: number
 }
@@ -42,6 +43,8 @@ type Live = {
   signal: Signal
   comparison: Comparison
   onState?: (state: LiveState) => void
+  release?: boolean
+  opening?: number
   timer: number
 }
 
@@ -57,6 +60,21 @@ export function sweepEndpoint(hz: number, rate: number) {
 export function sweepFrame(seconds: number, rate: number, length: number, repeat: boolean) {
   const frame = Math.max(0, Math.round(seconds * rate))
   return repeat ? frame % length : Math.min(frame, length)
+}
+
+// Render edits against the audio clock AFTER the new samples are ready.
+// A gain-only edit keeps the very same frame and phase, including on wrap.
+// Changing range or direction keeps the current pitch when it still fits.
+export function sweepHandoff(old: SweepClock, from: number, to: number, linear: boolean, length: number,
+  when: number, rate: number) {
+  const frame = sweepFrame(old.offset + when - old.started, rate, old.length, true)
+  if (old.from === from && old.to === to && old.linear === linear && old.length === length) {
+    return { clock: old, frame }
+  }
+  const hz = pitch(old.from, old.to, frame / old.length, old.linear)
+  const t = from === to ? 0 : fraction(from, to, hz, linear)
+  const next = t >= 0 && t < 1 ? Math.min(length - 1, Math.round(t * length)) : 0
+  return { clock: { from, to, linear, length, started: when, offset: next / rate }, frame: next }
 }
 
 // A fractional start makes Chromium interpolate every sample, even at unity
@@ -198,10 +216,18 @@ class EQBank {
 
     // The target rises at a fixed rate, so the remaining time gives the
     // other side's current gain, including a reversal partway through a fade.
-    const incoming = clamp((this.fadeEnd - now) / EQ_FADE, 0, 1)
-    this.fadeEnd = now + (1 - incoming) * EQ_FADE
-    active.mix.gain.cancelScheduledValues(now).setValueAtTime(1 - incoming, now).linearRampToValueAtTime(0, this.fadeEnd)
-    other.mix.gain.cancelScheduledValues(now).setValueAtTime(incoming, now).linearRampToValueAtTime(1, this.fadeEnd)
+    // Put both channel ramps on the same future render block. Cancelling
+    // an in-flight ramp at currentTime can rewind it by a quantum.
+    const when = playbackStart(this.input.context)
+    const incoming = clamp((this.fadeEnd - when) / EQ_FADE, 0, 1)
+    this.fadeEnd = when + (1 - incoming) * EQ_FADE
+    const ramp = (gain: AudioParam, start: number, end: number) => {
+      if (gain.cancelAndHoldAtTime) gain.cancelAndHoldAtTime(when)
+      else gain.cancelScheduledValues(when).linearRampToValueAtTime(start, when)
+      gain.setValueAtTime(start, when).linearRampToValueAtTime(end, this.fadeEnd)
+    }
+    ramp(active.mix.gain, 1 - incoming, 0)
+    ramp(other.mix.gain, incoming, 1)
     this.active = other
     this.alternate = active
     return true
@@ -321,6 +347,8 @@ function ceiling(ctx: AudioContext) {
 
 export class Player {
   private audio?: AudioContext
+  private idleTimer?: number
+  private suspending?: Promise<void>
   private master!: GainNode
   private volume = outputGain(initialVolume / 100)
   private current?: Sweep | Scrub | Music | Live
@@ -328,7 +356,12 @@ export class Player {
   private clock = 0
   private excerpts = new WeakMap<Recording, Excerpt>()
   private solo: Solo | null = null
-  private liveTap?: { stream: MediaStream; source: MediaStreamAudioSourceNode; recorder: LiveRecorder }
+  private liveTap?: {
+    stream: MediaStream; source: MediaStreamAudioSourceNode; recorder: LiveRecorder
+    meter: LiveSpectrum; eq: MusicFilter
+    paused?: { match: Match; active: Setting & { trimDb: number } }
+  }
+  private retiring = new Map<MediaStream, Live>()
 
   setSolo(range: Solo | null): void {
     if (range?.lowHz === this.solo?.lowHz && range?.highHz === this.solo?.highHz) return
@@ -349,7 +382,21 @@ export class Player {
   // Decode directly to the output rate. A mismatched AudioBuffer would be
   // linearly resampled again by the source during every pass of the loop.
   decodeAudioData(data: ArrayBuffer) {
-    return this.context.decodeAudioData(data)
+    const decoded = this.context.decodeAudioData(data)
+    this.sleepWhenIdle()
+    return decoded
+  }
+
+  // Decoding, cancelling a tab picker and finishing a one-shot can all
+  // leave a running context without a voice. Let short pauses and tails
+  // finish, then release the device until the next playback request.
+  private sleepWhenIdle() {
+    window.clearTimeout(this.idleTimer)
+    this.idleTimer = window.setTimeout(() => {
+      const ctx = this.audio
+      if (this.current || ctx?.state !== 'running') return
+      this.suspending = ctx.suspend().finally(() => { this.suspending = undefined })
+    }, 2000)
   }
 
   attachLiveBuffer(stream: MediaStream, onSeconds: (seconds: number) => void): LiveRecorder {
@@ -357,20 +404,30 @@ export class Player {
     const ctx = this.context
     const source = ctx.createMediaStreamSource(stream)
     const recorder = new LiveRecorder(ctx, source, onSeconds)
-    this.liveTap = { stream, source, recorder }
+    const meter = new LiveSpectrum(ctx.sampleRate)
+    this.liveTap = { stream, source, recorder, meter, eq: new MusicFilter(meter.base) }
     return recorder
   }
 
   detachLiveBuffer(): void {
     if (!this.liveTap) return
     this.liveTap.recorder.detach()
-    this.liveTap.source.disconnect()
+    // Playback owns its own connections until the output ramp completes.
     this.liveTap = undefined
+  }
+
+  releaseLive(stream: MediaStream) {
+    const fading = this.retiring.get(stream)
+    if (fading) fading.release = true
+    else for (const track of stream.getTracks()) track.stop()
   }
 
   async unlock(): Promise<void> {
     const ctx = this.context
+    window.clearTimeout(this.idleTimer)
+    if (this.suspending) await this.suspending
     if (ctx.state !== 'running') await ctx.resume()
+    this.sleepWhenIdle()
   }
 
   setVolume(value: number): void {
@@ -380,7 +437,7 @@ export class Player {
 
   // Use the device's output clock, not the render head, which may be many
   // frames ahead on wireless devices. Extrapolate between render quanta.
-  private elapsed(voice: Voice) {
+  private elapsed(voice: Pick<Voice, 'started'>) {
     const ctx = this.context
     const stamp = ctx.getOutputTimestamp?.()
     const audible = stamp?.performanceTime && stamp.contextTime !== undefined && ctx.state === 'running'
@@ -393,13 +450,14 @@ export class Player {
   get frequency(): number {
     const voice = this.current
     if (voice?.kind !== 'sweep') return 0
-    const { length, sampleRate } = voice.source.buffer!
-    const frame = sweepFrame(voice.offset + this.elapsed(voice), sampleRate, length, voice.source.loop)
-    if (frame === length) {
+    const { clock } = voice
+    const frame = sweepFrame(clock.offset + this.elapsed(clock), this.context.sampleRate, clock.length, voice.source.loop)
+    if (frame === clock.length) {
       this.current = undefined
+      this.sleepWhenIdle()
       return 0
     }
-    return pitch(voice.from, voice.to, frame / length, voice.linear)
+    return pitch(clock.from, clock.to, frame / clock.length, clock.linear)
   }
 
   get playingLive(): boolean { return this.current?.kind === 'live' }
@@ -418,11 +476,18 @@ export class Player {
     if (voice.kind === 'music') this.pausedAt = this.position
     this.current = undefined
     this.fadeOut(voice, this.context.currentTime)
+    this.sleepWhenIdle()
   }
 
   private fadeOut(voice: Sweep | Scrub | Music | Live, when: number, keep?: Signal, end = when + FADE) {
     if (voice.kind === 'live') {
       window.clearInterval(voice.timer)
+      window.clearTimeout(voice.opening)
+      if (this.liveTap?.stream === voice.stream) {
+        const { match, active: { curve, right, trimDb } } = voice.signal.bank
+        this.liveTap.paused = { match, active: { curve, right, trimDb } }
+      }
+      this.retiring.set(voice.stream, voice)
       voice.signal.monitor.close(null, when, () => {
         try { voice.source.disconnect(voice.splitter) } catch { /* already disconnected */ }
         try { voice.source.disconnect(voice.gate) } catch { /* already disconnected */ }
@@ -431,6 +496,10 @@ export class Player {
         voice.right.disconnect()
         voice.gate.disconnect()
         voice.signal.bank.close()
+        if (this.retiring.get(voice.stream) === voice) {
+          this.retiring.delete(voice.stream)
+          if (voice.release) this.releaseLive(voice.stream)
+        }
       })
       return
     }
@@ -460,22 +529,29 @@ export class Player {
   }
 
   sweep(fromHz: number, toHz: number, seconds: number, curve: Curve, repeat: boolean,
-    ceilingPeak?: number, linear = false, offsetSeconds = 0): void {
-    this.stop()
+    ceilingPeak?: number, linear = false, offsetSeconds?: number): void {
+    const old = repeat && offsetSeconds === undefined && this.current?.kind === 'sweep' && this.current.source.loop
+      ? this.current : undefined
+    if (!old) this.stop()
     const ctx = this.context, rate = ctx.sampleRate
     const from = sweepEndpoint(fromHz, rate), to = sweepEndpoint(toHz, rate)
     const length = Math.max(1, Math.round(seconds * rate))
-    const frame = sweepFrame(offsetSeconds, rate, length, repeat)
-    if (frame === length) return
+    const seek = sweepFrame(offsetSeconds ?? 0, rate, length, repeat)
+    if (seek === length) return
     const buffer = ctx.createBuffer(1, length, rate)
     renderSweep(buffer.getChannelData(0), rate, from, to, curve, ceilingPeak, linear)
     const source = ctx.createBufferSource(), gate = ctx.createGain()
     source.buffer = buffer
     source.loop = repeat
     source.connect(gate)
-    const voice = this.fadeIn(source, gate, playbackStart(ctx)), offset = frame / rate
-    source.start(voice.started, offset)
-    this.current = { ...voice, kind: 'sweep', from, to, linear, offset }
+    const when = playbackStart(ctx)
+    const { clock, frame } = old ? sweepHandoff(old.clock, from, to, linear, length, when, rate)
+      : { clock: { from, to, linear, length, started: when, offset: seek / rate }, frame: seek }
+    const end = old && old.fadeEnd > when ? old.fadeEnd : when + FADE
+    const voice = this.fadeIn(source, gate, when, this.master, end)
+    source.start(when, frame / rate)
+    if (old) this.fadeOut(old, when, undefined, end)
+    this.current = { ...voice, kind: 'sweep', clock }
   }
 
   scrub(hz: number, curve: Curve, ceilingPeak: number): void {
@@ -587,22 +663,23 @@ export class Player {
     }
     this.stop()
     const ctx = this.context
-    const source = this.liveTap?.stream === stream ? this.liveTap.source : ctx.createMediaStreamSource(stream)
+    const tap = this.liveTap?.stream === stream ? this.liveTap : undefined
+    const source = tap?.source ?? ctx.createMediaStreamSource(stream)
     const gate = ctx.createGain()
-    const now = ctx.currentTime
-    gate.gain.setValueAtTime(0, now)
-    gate.gain.linearRampToValueAtTime(1, now + FADE)
+    gate.gain.value = 0
     const splitter = ctx.createChannelSplitter(2)
     const left = ctx.createAnalyser(), rightAnalyser = ctx.createAnalyser()
     left.fftSize = rightAnalyser.fftSize = 4096
     source.connect(splitter)
     splitter.connect(left, 0)
     splitter.connect(rightAnalyser, 1)
-    const meter = new LiveSpectrum(ctx.sampleRate)
-    const eq = new MusicFilter(meter.base)
+    // A mute is not a new song. Reuse this tab's spectrum and level anchor.
+    const meter = tap?.meter ?? new LiveSpectrum(ctx.sampleRate)
+    const eq = tap?.eq ?? new MusicFilter(meter.base)
     const input = ctx.createGain()
     const monitor = new Monitor(ctx, this.master, this.solo)
-    const bank = new EQBank(input, monitor.input, eq, matchLoop(meter.power, comparison), 1, curve, right, alternate)
+    const bank = new EQBank(input, monitor.input, eq, matchLoop(meter.power, comparison, tap?.paused), 1, curve, right, alternate)
+    if (tap) tap.paused = undefined
     const signal: Signal = { input, eq, bank, monitor, changing: false }
     source.connect(gate).connect(input)
 
@@ -613,6 +690,26 @@ export class Player {
       kind: 'live', stream, source, gate, splitter, left, right: rightAnalyser,
       meter, signal, comparison, onState, timer: 0,
     }
+    // Chromium can deliver a block of silence before joining a stream
+    // mid-wave. Start the ramp when PCM arrives, not while the capture
+    // pipeline is still warming up. Don't gate a deliberately quiet tab
+    // indefinitely or soften the next song's attack.
+    const warmUntil = ctx.currentTime + 0.15
+    const hasSignal = (v: number) => v !== 0
+    function openGate() {
+      left.getFloatTimeDomainData(bufL)
+      rightAnalyser.getFloatTimeDomainData(bufR)
+      const now = ctx.currentTime
+      if (now < warmUntil && !bufL.some(hasSignal) && !bufR.some(hasSignal)) {
+        voice.opening = window.setTimeout(openGate, 8)
+        return
+      }
+      // The first capture packet can be followed by an empty 10 ms
+      // packet while the browser aligns the stream to the device clock.
+      const when = now + 0.02
+      gate.gain.setValueAtTime(0, when).linearRampToValueAtTime(1, when + FADE)
+    }
+    openGate()
     voice.timer = window.setInterval(() => {
       if (this.current !== voice) return
       left.getFloatTimeDomainData(bufL)

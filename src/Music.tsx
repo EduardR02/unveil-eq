@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState }
 import { add, clamp, type Curve } from './grid'
 import { focusDirection, focusOf, guidedCount, preference, propose, rangeDirection, roundLimit, widen, type ChoiceRange, type Focus } from './inference'
 import { reviewableMarks, reviewedLayers, reviewStrengths } from './sweepReview'
-import { reviewCurve, reviewDue, reviewPair, selectReview, strengthAt, withReview, type ReviewRound } from './reviewRound'
+import { restoreMarks, reviewCurve, reviewDue, reviewPair, selectReview, strengthAt, turnOffMarks, withReview, type ReviewRound } from './reviewRound'
 import { limitEQ, previewEQ } from './upperEQ'
 import { FineTune } from './FineTune'
 import { SweepStrength } from './SweepStrength'
@@ -317,10 +317,12 @@ export function Music({ session, update, correction, rawPreference, compensation
   const curve = selected ? selected.curve : pad && !hearSaved ? padCurve : balance
   const empty = compare && pair[0] === pair[1]
   const alternate = diff && !empty ? (selected === left ? diff.b : diff.a) : undefined
+  // A new draw or label matters even if it resolves to the same EQ (including X).
+  const blindCue = useMemo(() => trial && trial.vote === null ? Symbol() : undefined, [trial, channel])
   // Keep the same excerpt when moving from solo to a full-mix adjustment.
   const focus = pad?.horizontal ?? checkedPair?.focus ?? (compare ? diff?.focus : onBalance ? direction : undefined)
   const deck = useDeck(active && !!curve && !empty, muted, resume, curve ?? idCurve, focus ?? idCurve, match, selected?.right,
-    exploring ? selection : null, alternate, firstRound && !complete && !last && !manual, !!review || !!pad, pad?.vertical)
+    exploring ? selection : null, alternate, firstRound && !complete && !last && !manual, !!review || !!pad, pad?.vertical, blindCue)
   const reviewLoop = review && deck.reviewLoop
   const fixed = !!deck.reviewSource
   const reviewReady = deck.ready && !!reviewLoop && !checkedPair?.same
@@ -353,7 +355,7 @@ export function Music({ session, update, correction, rawPreference, compensation
   }, [pair, uploaded])
 
   useLayoutEffect(() => {
-    // Undo can open a saved adjustment on its own stage.
+    // Never carry an unfinished comparison into a different stage.
     setProbe(current => (onBalance || fine) && current?.fineTune === fine ? current : null)
     setValue(0); setStronger(false)
   }, [fine, onBalance])
@@ -397,19 +399,30 @@ export function Music({ session, update, correction, rawPreference, compensation
   useEffect(() => {
     if (audition !== null) roundMusic.add(audition instanceof File ? fileNumber(audition) : audition)
   }, [audition, roundMusic, fileNumber, choices, session.base, session.marks, sweepMode, direction, upperHz])
+  // A new passage needs a fresh listen, not a new draw or a reveal.
+  const blindPassage = trial && !answered ? deck.reviewLoop : null
+  useLayoutEffect(() => {
+    if (trial && !answered) setHeard(0)
+  }, [blindPassage, trial, answered])
   // Don't carry an audible side across pairs or in from a Balance round.
   const heardPair = useRef<{ key: symbol; sides: number } | null>(null)
   useEffect(() => {
     if (!deck.audible) return
     if (compare) {
       // Analytics never resets or supplies the blind test's eligibility mask.
-      setHeard(mask => mask | (1 << channel))
-      if (channel === 2) return
-      if (heardPair.current?.key !== pairKey) heardPair.current = { key: pairKey, sides: 0 }
-      const played = heardPair.current
-      if (played.sides === 3) return
-      played.sides |= 1 << channel
-      if (played.sides === 3) countAction('compare_heard')
+      if (channel !== 2) {
+        if (heardPair.current?.key !== pairKey) heardPair.current = { key: pairKey, sides: 0 }
+        const played = heardPair.current
+        if (played.sides !== 3) {
+          played.sides |= 1 << channel
+          if (played.sides === 3) countAction('compare_heard')
+        }
+      }
+      // Count the new A even if the previous round ended on A, but not a
+      // label skipped over before the blind transition has settled.
+      if (!blindCue) return
+      const timer = window.setTimeout(() => setHeard(mask => mask | (1 << channel)), 180)
+      return () => clearTimeout(timer)
     } else if (review) {
       // Require both extremes on the same stream or excerpt. Merely
       // dragging through the midpoint doesn't qualify as hearing both.
@@ -417,7 +430,7 @@ export function Music({ session, update, correction, rawPreference, compensation
       const timer = window.setTimeout(() => setHeard(mask => mask | (value < 0 ? 1 : 2)), 180)
       return () => clearTimeout(timer)
     } else if (value !== 0) setHeard(mask => mask | (value < 0 ? 1 : 2))
-  }, [deck.audible, compare, channel, pairKey, value, choices, session.base, marks, direction, upperHz, matchMode, review, reviewLoop, manualDb])
+  }, [deck.audible, compare, channel, blindCue, blindPassage, pairKey, value, choices, session.base, marks, direction, upperHz, matchMode, review, reviewLoop, manualDb])
 
   function changeMatchMode(next: MatchMode) {
     if (matchMode === next) return
@@ -482,9 +495,10 @@ export function Music({ session, update, correction, rawPreference, compensation
     preview(null)
     countAction('review_save')
   }
-  function setStrength(indices: number[], strength: 0 | 1) {
-    if (!indices.some(i => strengths[i] !== strength)) return
-    const review = { indices, guided: false, after: choices.length, local: 'set' as const, strength, direct: true as const }
+  function setStrength(indices: number[], strength: 0 | 1 | 'restore') {
+    const review = strength === 'restore' ? restoreMarks(session, indices)
+      : strength === 0 ? turnOffMarks(indices, strengths, choices.length)
+      : { indices, guided: false, after: choices.length, local: 'set' as const, strength, direct: true as const }
     update({ reviews: [...(reviews ?? []), review], balanceEnd: balanceEnd ?? choices.length })
   }
   function undoReview() {
@@ -544,7 +558,6 @@ export function Music({ session, update, correction, rawPreference, compensation
     // Reopen the actual pair (including any extra contrast) at the restored center.
     if (last.range) setSelection(normalizeRange(last.range))
     preview({ direction: last.direction, fineTune: wasFineTune, range: last.range })
-    if (wasFineTune !== fine) go(wasFineTune ? 'Fine tune' : 'Balance')
   }
   function repeat() {
     if (!last?.fineTune) return
@@ -556,12 +569,7 @@ export function Music({ session, update, correction, rawPreference, compensation
     setChannel(ch); void deck.start()
   }
   function changeTest(next: Trial | null) {
-    // Break continuity before a blind shuffle so the switch can't give away A.
-    // A live tab should come straight back, unless the listener muted it.
-    if (!deck.live || next) {
-      deck.stop()
-      if (deck.live && deck.playing) void deck.start()
-    }
+    // Only reassign labels. The deck keeps its current transport and clock.
     setHeard(0); setChannel(0); setTrial(next)
   }
   function vote(pick: Side | 'tie') {
@@ -623,17 +631,19 @@ export function Music({ session, update, correction, rawPreference, compensation
       onClick={() => { if (mode !== (trial?.mode ?? 'Listen')) changeTest(mode === 'Listen' ? null : shuffle(mode, pairKey)) }}>{mode}</button>)}
   </div>
 
-  const undoButton = lastReview ? <button className="ghost" onClick={undoReview}>
+  // Only the latest decision is reversible without reinterpreting later choices.
+  // Show the action on the stage that recorded it, including a guided sweep check.
+  const undoButton = lastReview ? lastReview.guided === onBalance && <button className="ghost" onClick={undoReview}>
     <Icon name="undo" size={15}/> {lastReview.guided || lastReview.strength === null ? 'Undo check' : 'Undo'}
-  </button> : last && (!fine || last.fineTune) && <button className="ghost" onClick={undo}>
-    <Icon name="undo" size={15}/> {last.fineTune && !fine ? 'Undo fine tune' : 'Undo last'}
+  </button> : last && !!last.fineTune === fine && <button className="ghost" onClick={undo}>
+    <Icon name="undo" size={15}/> {fine ? 'Undo last' : 'Undo round'}
   </button>
   const result = exploring && (lastReview && !lastReview.guided ? <div className="row wrap mu-result">
     <span role="status"><Icon name="check" size={16}/> {lastReview.second
       ? `${lastReview.indices.length + lastReview.second.indices.length} marks saved`
       : <>{reviewedSpot} · {lastReview.strength === null ? 'No change'
         : lastReview.strength === 0 ? 'Off' : lastReview.local === 'scale'
-        ? lastReview.strength === 1 ? 'Unchanged' : `Reduced by ${Math.round(100 * (1 - lastReview.strength))}%`
+        ? lastReview.strength === 1 ? 'Restored' : `Reduced by ${Math.round(100 * (1 - lastReview.strength))}%`
         : `${Math.round(1000 * lastReview.strength) / 10}% kept`}</>}</span>
     <button className="ghost" disabled={!deck.ready} onClick={() => lastReview.second
       ? openPad([lastReview.indices, lastReview.second.indices]) : checkMarks(lastReview.indices, false)}><Icon name="loop" size={15}/> Edit</button>
@@ -658,6 +668,7 @@ export function Music({ session, update, correction, rawPreference, compensation
             {review ? 'Sweep check' : complete ? <><Icon name="check" size={17} />{rounds ? `${rounds} ${rounds === 1 ? 'round' : 'rounds'} saved` : 'Guided rounds paused'}</>
               : <>Round {rounds + 1} <small>· {roundLimit} max</small></>}
           </span>
+          {!review && undoButton}
           {direction && <button className="ghost" title="Keep saved choices and skip this round. You can resume later."
             onClick={finishEarly}>Finish early</button>}
         </div>}
@@ -734,7 +745,6 @@ export function Music({ session, update, correction, rawPreference, compensation
         {offerCheck && fixed && !suggested && <small>Try another passage or song to hear a sweep adjustment more clearly.</small>}
         {!proposal?.done && rounds < roundLimit ? <button className="ghost" onClick={() => update({ balanceEnd: undefined })}>Resume guided rounds</button>
           : !lastReview && proposal?.reason === 'ties' && <small>Balance stopped after two ties. Your earlier choices are saved.</small>}
-        {undoButton}
       </div>
     </section> : review ? <section className="mu-balance">
       <div className="row mu-question">
@@ -891,7 +901,7 @@ export function Music({ session, update, correction, rawPreference, compensation
           </div>
         </div>}
       </details>
-      {direction && undoButton}
+      {direction && fine && undoButton}
     </div>}
     {compare && !empty && !trial && diff && <CompareResponse session={session} a={diff.a.curve} b={diff.b.curve}
       rightA={diff.a.right} rightB={diff.b.right} />}

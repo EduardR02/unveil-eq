@@ -44,6 +44,22 @@ export function withReview(session: Session, { indices, guided, restore }: Revie
   return { ...session, reviews: [...(session.reviews ?? []), review], balanceEnd: session.balanceEnd ?? after }
 }
 
+export function turnOffMarks(indices: number[], levels: number[], after: number): SweepReview {
+  return { indices, after, guided: false, local: 'set', strength: 0, direct: true, from: indices.map(i => levels[i]) }
+}
+
+// Restore only the muted members of a selection. A mixed group keeps each
+// mark's own last audible amount in a single undoable snapshot.
+export function restoreMarks(session: Session, indices: number[]): SweepReview {
+  const prior = reviewStrengths(session, true)
+  const from = indices.map(i => prior[i] || 1)
+  const common = from[0]
+  const after = session.choices.length
+  return from.every(level => level === common)
+    ? { indices, after, guided: false, local: 'set', strength: common }
+    : { indices, after, guided: false, local: 'scale', from, strength: 1 }
+}
+
 export function strengthAt({ flip }: ReviewRound, position: number) {
   return (1 + (flip ? -position : position)) / 2
 }

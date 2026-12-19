@@ -33,7 +33,7 @@ function reviewData({ indices, strength, after, guided, local, second, direct, f
   return {
     indices, strength: strength === null ? null : hundredths(strength), after,
     guided: guided ? 1 : 0, mode: direct ? reviewMode.direct : from ? reviewMode.estimatedScale : reviewMode[local ?? 'rebalanced'],
-    ...(from && { from: from.map(hundredths) }),
+    ...(!direct && from && { from: from.map(hundredths) }),
     second: second ? { indices: second.indices, strength: hundredths(second.strength) } : null,
   }
 }
@@ -64,7 +64,7 @@ export function tuningPayload(session: Session, correction: Curve, final: Curve,
   const projected = reviews?.some(r => !r.local && r.strength !== null)
   const tonal = projected ? limitEQ(preference(choices), upperHz) : final
   const estimates = session.sweepMode === 'partial' && marks.some(m => !m.excluded && m.db)
-    || reviews?.some(r => r.from)
+    || reviews?.some(r => !r.direct && r.from)
   const history = {
     reviews: reviews?.map(reviewData) ?? [],
     compensation: projected ? sample(final, curveBins, 100, tonal) : null,

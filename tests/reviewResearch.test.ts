@@ -100,6 +100,9 @@ test('disabling a mark without auditioning is not a listening vote or proof of B
   const skipped = contribution(decodeSession({ ...session, choices: [], reviews: [review], balanceEnd: 0 }))
   expect(skipped).toMatchObject({ balanceComplete: false, balanceEnd: null })
   expect(skipped.reviews[0].mode).toBe(3)
+  const muted = contribution(decodeSession({ ...session, choices: [], reviews: [{ ...review, from: [0.75] }] }))
+  expect(muted.reviews).toEqual(skipped.reviews)
+  expect(validTuning(muted)).toBe(true)
   expect(validTuning(skipped)).toBe(true)
   expect(validTuning({ ...skipped, reviews: [{ ...skipped.reviews[0], strength: 0.5 }] })).toBe(false)
   const paused = { ...session, reviews: [{ ...review, direct: undefined, after: 1 }] }

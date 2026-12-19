@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { add, at, flat, hz } from '../src/grid'
 import { focusDirection, guidedCount, preference, propose, roundLimit } from '../src/inference'
 import { decodeSession, fresh, type Session } from '../src/session'
-import { reviewCurve, reviewDue, reviewPair, selectReview, strengthAt, withReview } from '../src/reviewRound'
+import { restoreMarks, reviewCurve, reviewDue, reviewPair, selectReview, strengthAt, turnOffMarks, withReview } from '../src/reviewRound'
 import { buildPassages, reviewSelector } from '../src/passage'
 import { reviewableMarks, reviewedLayers, reviewStrengths } from '../src/sweepReview'
 import { limitEQ, previewEQ } from '../src/upperEQ'
@@ -65,6 +65,33 @@ test('later counter-marks cannot revise the strength heard in an earlier music c
   expect(reviewedLayers(restored)).toEqual(reviewedLayers(added))
   expect(reviewedLayers({ ...restored, ...undo(restored) })).toEqual(reviewedLayers(saved))
   expect(() => decodeSession({ ...saved, reviews: [{ ...saved.reviews![0], from: [0.75] }] })).toThrow()
+})
+
+test('Turn on remembers unequal estimates after changing the default, saving and reloading', () => {
+  const s = marked()
+  s.sweepMode = 'partial'
+  const levels = reviewStrengths(s)
+  const off = turnOffMarks([0, 1], levels, 0)
+  const reopened = decodeSession(JSON.parse(JSON.stringify({ ...s, sweepMode: 'full', reviews: [off] })))
+  expect(reviewStrengths(reopened)).toEqual([0, 0, 1])
+  const restored = restoreMarks(reopened, [1, 0])
+  expect(reviewStrengths({ ...reopened, reviews: [off, restored] })).toEqual(levels)
+  expect(reviewedLayers({ ...reopened, reviews: [off, restored] })).toEqual(reviewedLayers(s))
+})
+
+test('turning marks on after other changes restores their own levels, including the second pad axis', () => {
+  const s = marked()
+  s.sweepMode = 'partial'
+  s.marks.push({ lo: 1200, hi: 1600, pass: 1, db: -3, excluded: false })
+  const adjusted = padReview([[0], [1]], { x: 0.34, y: 0.71 }, 0)
+  const off = padReview([[0], [1]], { x: 0, y: 0 }, 0)
+  s.reviews = [adjusted, off, { indices: [3], strength: 0.82, local: 'set', after: 0, guided: false }]
+  expect(reviewStrengths(s)).toEqual([0, 0, 1, 0.82])
+  const single = restoreMarks(s, [1])
+  expect(reviewStrengths({ ...s, reviews: [...s.reviews, single] })).toEqual([0, 0.71, 1, 0.82])
+  const restored = decodeSession(JSON.parse(JSON.stringify({ ...s, reviews: [...s.reviews, restoreMarks(s, [1, 0])] })))
+  expect(reviewStrengths(restored)).toEqual([0.34, 0.71, 1, 0.82])
+  expect(reviewedLayers(restored)).toEqual(reviewedLayers({ ...s, reviews: [adjusted, s.reviews[2]] }))
 })
 
 test('two-axis edits save both strengths atomically and replay the exact full mix after a reload', () => {

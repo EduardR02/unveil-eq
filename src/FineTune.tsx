@@ -20,7 +20,7 @@ type Review = {
   options: React.ReactNode
   picked: Set<number>; setPicked: (next: Set<number>) => void
   pairSuggestion?: Axes; openPad: (axes: Axes) => void
-  onTry: (indices: number[]) => void; onSet: (indices: number[], strength: 0 | 1) => void
+  onTry: (indices: number[]) => void; onSet: (indices: number[], strength: 0 | 1 | 'restore') => void
 }
 type Drag = { id: number; grip?: Grip; origin: number; left: number; width: number; range: ChoiceRange }
 const span = (N - 1) / OCT
@@ -76,7 +76,8 @@ function useSweepMarks({ marks, strengths, fixed, picked, setPicked, pairSuggest
 
   const guidance = !count ? <>A smoother sweep can sound less natural in music. <strong>Select a dot or a mark below</strong> to hear how much to keep.</>
     : !ready ? 'Choose music above to hear your changes in the full mix.'
-    : mixed && !axes ? 'Some marks are off. Select two marks to adjust separately, or turn the whole selection on.'
+    : off ? <>Choose <strong>Turn on</strong> to restore the previous strength, or adjust it while you listen.</>
+    : mixed && !axes ? 'Turn on the disabled marks to adjust the whole selection with one slider.'
     : axes ? <>Adjust {grouped ? 'two groups' : 'both marks'} independently on a pad{!mixed && ', or use one slider for the whole selection'}.</>
     : count === 1 ? 'Use the slider to adjust this correction while you listen to your full EQ.'
     : 'Use one slider for all selected marks, or select two to adjust them independently.'
@@ -96,8 +97,10 @@ function useSweepMarks({ marks, strengths, fixed, picked, setPicked, pairSuggest
       <button className="ghost ft-clear" aria-label="Clear selection" title="Clear selection" onClick={() => setPicked(new Set())}>
         {count} selected <Icon name="close" size={15} />
       </button>
-      {reduced && <button className="ghost" onClick={() => onSet(selected, 1)}>Use 100%</button>}
-      {!off && <button className="ghost" onClick={() => onSet(selected, 0)}>Turn off</button>}
+      {off || mixed ? <button className="ghost ft-on" onClick={() => onSet(selected.filter(i => !strengths[i]), 'restore')}>
+        {mixed ? 'Turn on disabled marks' : 'Turn on'}
+      </button> : reduced && <button className="ghost" onClick={() => onSet(selected, 1)}>Use 100%</button>}
+      {!off && <button className="ghost" onClick={() => onSet(selected.filter(i => strengths[i]), 0)}>Turn off</button>}
     </>}
     {!mixed && <button className={count && !axes ? 'primary' : undefined}
       disabled={!count || !ready} onClick={() => onTry(selected)}>

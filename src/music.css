@@ -95,8 +95,9 @@
 .mu-balance .primary { min-width: 152px }
 .mu-balance .mu-actions > button:first-child { min-width: 76px }
 
-.mu-history, .mu-extras, .mu-imports { border-top: 1px solid var(--line); padding-top: 12px }
-.mu-history { margin-top: 24px; gap: 4px 16px }
+.mu-extras, .mu-imports { border-top: 1px solid var(--line); padding-top: 12px }
+.mu-history { margin-top: 12px; gap: 4px 16px }
+.mu-history:empty { display: none }
 .mu-check { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 22px }
 .mu-check h3, .mu-check button { color: var(--mint) }
 .mu-check button { border-color: color-mix(in srgb, var(--mint) 48%, var(--line)) }
@@ -154,7 +155,10 @@
 .mu-pair select { width: 100%; height: 42px; text-overflow: ellipsis }
 .mu-switch { display: flex; gap: 16px }
 .mu-switch button[data-side] { flex: 1 }
-.mu-imports { align-items: baseline; padding-top: 16px }
+.mu-imports, .mu-empty { align-items: flex-start }
+.mu-imports { padding-top: 16px }
+.mu-imports .mu-keys { min-height: 42px; margin-left: auto }
+.mu-imports .eq-invite, .mu-empty .eq-invite { flex: 1 1 240px }
 
 @media (max-width: 760px) {
   .mu-keys { display: none }
@@ -178,7 +182,7 @@
   .mu-preset-toggle { flex-basis: 148px; padding-inline: 10px; font-size: 13px }
   .mu-preset-bar small { font-size: 12px; line-height: 1.4 }
   .mu-title { display: contents }
-  .mu-round { order: 1; width: 100%; justify-content: space-between }
+  .mu-round { order: 1; width: 100%; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px }
   .mu-round button { margin: -8px -6px -8px 0 }
   .mu-title .mu-progress { font-size: 13px; gap: 5px }
   .mu-title:has(.mu-progress) + .mu-exit { font-size: 13px; gap: 6px }

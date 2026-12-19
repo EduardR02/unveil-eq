@@ -17,7 +17,7 @@ export type Settings = { low: number; high: number; pace: number; delay: number;
 // their Balance projection, which must stay frozen under subsequent edits.
 export type SweepReview = {
   indices: number[]; strength: number | null; after: number; guided: boolean; local?: 'scale' | 'set'
-  from?: number[] // Strength heard for each index before scaling an estimated mix.
+  from?: number[] // Strength heard for each index before scaling or switching off.
   direct?: true // Disable/restore without a listening comparison.
   // Two absolute settings from one gesture share one place in the history.
   second?: { indices: number[]; strength: number }
@@ -94,7 +94,7 @@ function decodeReviews(reviews: SweepReview[], marks: Mark[], choices: number) {
     const { indices, strength, after, guided, local, second, direct, from } = review
     if (!Number.isInteger(after) || after < previous || after > choices
       || (local !== undefined && local !== 'scale' && local !== 'set')
-      || from !== undefined && (local !== 'scale' || !Array.isArray(from) || from.length !== indices?.length
+      || from !== undefined && (local !== 'scale' && !(direct && strength === 0) || !Array.isArray(from) || from.length !== indices?.length
         || !from.every(value => validStrength(value, false)))
       || typeof guided !== 'boolean' || guided && hadGuided
       || direct !== undefined && (direct !== true || guided || local !== 'set' || second || strength !== 0 && strength !== 1)

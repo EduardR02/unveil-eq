@@ -198,7 +198,7 @@ const Waveform = memo(function Waveform({ track, loop, head, elapsed, select, se
 })
 
 export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume'], curve: Curve, focus: ArrayLike<number>, comparison: Comparison, right?: Curve,
-  selection: ChoiceRange | null = null, alternate?: MusicProfile, firstBalance = false, reviewing = false, secondFocus?: Curve) {
+  selection: ChoiceRange | null = null, alternate?: MusicProfile, firstBalance = false, reviewing = false, secondFocus?: Curve, blindCue?: symbol) {
   const [songs, setSongs] = useState<File[]>([])
   const [index, setIndex] = useState(0)
   const [musicView, setMusicView] = useState<'initial' | 'player' | 'guide'>('initial')
@@ -614,7 +614,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
         if (!player.playingLive || previous?.stream !== live.stream || previous.comparison !== comparison) {
           player.playLive(live.stream, curve, right, comparison, alternate, meter)
           lastLive.current = { stream: live.stream, comparison }
-        } else player.tune(curve, right, alternate)
+        } else player.tune(curve, right, alternate, !!blindCue)
       } catch {
         stop(); setLiveError('Live playback failed. Try re-capturing the tab.')
       }
@@ -628,11 +628,11 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
         const pos = previous?.cursor === cursor && player.playingMusic && !player.playingLive ? null : contain(activeLoop, cursor.at)
         player.play(activeTrack.buffer, activeLoop.start, activeLoop.end, pos, curve, right, comparison, alternate)
         last.current = { loop: activeLoop, cursor, comparison, track: activeTrack }
-      } else player.tune(curve, right, alternate)
+      } else player.tune(curve, right, alternate, !!blindCue)
     } catch {
       stop(); (frozen ? setLiveError : setError)('Playback failed. Try another track or a shorter loop.')
     }
-  }, [active, run, liveMode, live, frozen, activeTrack, activeLoop, comparison, cursor, curve, right, alternate, meter, stop])
+  }, [active, run, liveMode, live, frozen, activeTrack, activeLoop, comparison, cursor, curve, right, alternate, blindCue, meter, stop])
 
   // Paint after the playback effect has installed the new track, loop or
   // seek. A child layout effect would still read the previous audio clock.
@@ -666,7 +666,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   const matching = <div><h3>Loudness matching</h3>
     <p>{comparison.mode === 'off' ? 'Matching is off, so a bass boost can make the whole song sound louder.'
       : comparison.mode === 'manual' ? 'You set the difference by ear. If you change songs or trim the loop, check that A and B still sound equally loud.'
-      : liveMode ? 'We estimate loudness from the last few seconds of music. After changing songs, give it a few seconds or capture a loop to compare the same passage.'
+      : liveMode ? `We estimate loudness from up to the last ${LIVE_CLIP_SECONDS} seconds of tab audio. Loop a clip to compare the same passage.`
       : 'We estimate loudness from the music in your loop and update it as you trim. For very short or sparse loops, we also use nearby music.'}</p>
     <p>Choose a mode in <strong>Listening options</strong>. All modes ignore fixed volume offsets in EQs and can lower both sounds together to avoid clipping. This only affects playback.</p>
   </div>

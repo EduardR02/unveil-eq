@@ -8,19 +8,25 @@ function setStrength(levels: number[], marks: Mark[], indices: number[], strengt
   for (const i of indices) if (!marks[i].excluded) levels[i] = scale ? levels[i] * strength : strength
 }
 
-export function reviewStrengths({ marks, reviews, sweepMode }: Pick<Session, 'marks' | 'reviews' | 'sweepMode'>): number[] {
+export function reviewStrengths({ marks, reviews, sweepMode }: Pick<Session, 'marks' | 'reviews' | 'sweepMode'>, lastActive = false): number[] {
   const estimated = sweepMode === 'partial' ? estimatedStrengths(marks) : undefined
   if (!reviews?.length) return estimated ?? new Array<number>(marks.length).fill(1)
   const strengths = new Array<number>(marks.length)
   for (const { indices, strength, local, second, from } of reviews) {
     if (strength === null) continue
-    if (local === 'scale') {
+    if (lastActive && strength === 0) {
+      // A muted mark may have used an estimate that has since changed.
+      if (from) for (let j = 0; j < indices.length; j++) {
+        if (from[j]) strengths[indices[j]] = from[j]
+      }
+    } else if (local === 'scale') {
       for (let j = 0; j < indices.length; j++) {
         const i = indices[j]
-        strengths[i] = (from?.[j] ?? strengths[i] ?? 1) * strength
+        const base = from?.[j] ?? strengths[i] ?? 1
+        if (!lastActive || base) strengths[i] = base * strength
       }
     } else setStrength(strengths, marks, indices, strength)
-    if (second) setStrength(strengths, marks, second.indices, second.strength)
+    if (second && (!lastActive || second.strength)) setStrength(strengths, marks, second.indices, second.strength)
   }
   for (let i = 0; i < marks.length; i++) strengths[i] ??= estimated?.[i] ?? 1
   return strengths

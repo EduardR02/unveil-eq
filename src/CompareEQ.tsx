@@ -82,6 +82,7 @@ export function useComparison(correction: Curve, preference: Curve, manual: Curv
 
 export function CompareEQ({ onImport }: { onImport: LoadEQ }) {
   const formats = useId()
+  const [showFormats, setShowFormats] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const request = useRef(0)
   const [notice, setNotice] = useState<{ role: 'status' | 'alert'; text: string } | null>(null)
@@ -125,10 +126,10 @@ export function CompareEQ({ onImport }: { onImport: LoadEQ }) {
         else cancel()
       }} />
     </label>
-    <details>
-      <summary>File formats</summary>
-      <small id={formats}>Use an Equalizer APO .txt or .cfg file (including GraphicEQ or separate channels), or a correction .csv. Files stay on this device and don’t change your tuning.</small>
-    </details>
+    <button className="ghost" aria-expanded={showFormats} aria-controls={formats} onClick={() => setShowFormats(!showFormats)}>
+      File formats <Icon name="chevron" size={15} />
+    </button>
+    <small id={formats} hidden={!showFormats}>Use an Equalizer APO .txt or .cfg file (including GraphicEQ or separate channels), or a correction .csv. Files stay on this device and don’t change your tuning.</small>
     {notice && <small role={notice.role}>{notice.text}</small>}
   </section>
 }

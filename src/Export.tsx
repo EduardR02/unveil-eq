@@ -150,8 +150,8 @@ export function Export({ session, saved, title, correction, preference, manual, 
   return <div className="ex">
     <div className="stage-head ex-head">
       <div>
-        <h1>{flat ? 'No changes to export' : 'Export EQ'}</h1>
-        <p>{!flat ? 'Equalizer APO format · works with Peace, EasyEffects, Poweramp EQ and more' : upperHz !== undefined
+        <h1>{flat ? 'No changes to export' : scope === 'both' ? 'Export EQ' : `Export ${scopes[scope].toLowerCase()}`}</h1>
+        <p>{!flat ? 'Equalizer APO format for Peace, EasyEffects, Poweramp EQ and more' : upperHz !== undefined
           ? 'Try turning off the upper EQ limit or adjust your tuning.'
           : 'Use Sweep to even out loud notes or Balance to adjust the music by ear.'}</p>
       </div>
@@ -165,15 +165,18 @@ export function Export({ session, saved, title, correction, preference, manual, 
           <button className="primary" disabled={!text} onClick={download}><Icon name="download" />Download .txt</button>
         </>}
       </div>
-      {!flat && saved && <p className="ex-return">Some adjustments are easier to judge after a few days of listening. Your session is saved in this browser, so you can come back and make changes at any time.</p>}
-      {research && <div className="ex-sharing">{research.control}</div>}
-      {!flat && <aside className="ex-support" aria-label="Support Unveil EQ">
-        <p><strong>We spend hundreds, sometimes thousands, chasing better sound.</strong>
-          If you’re enjoying your headphones more now, I’d appreciate your support.</p>
+      {!flat && saved && <p className="ex-return">
+        <Icon name="check" size={16} />
+        <span><strong>Session saved in this browser.</strong> Listen for a few days and come back anytime to fine-tune your EQ.</span>
+      </p>}
+      <aside className="ex-support" aria-label="Support Unveil EQ">
+        <p><strong>We spend hundreds or even thousands chasing better sound.</strong>
+          If you’re enjoying your headphones more, I’d appreciate your support.</p>
         <a className="button" href="https://ko-fi.com/eduardsstudio" target="_blank" rel="noopener noreferrer">
           Support on Ko-fi <Icon name="next" size={16} />
         </a>
-      </aside>}
+      </aside>
+      {research && <div className="ex-sharing">{research.control}</div>}
     </div>
     {!flat && !text && !failed && <div className="ex-status row wrap" role="status">
       {!compiled ? 'Preparing EQ…' : <>
@@ -235,16 +238,6 @@ export function Export({ session, saved, title, correction, preference, manual, 
       <LimitForm key={upperHz} upperHz={upperHz} setUpperHz={setUpperHz} hasManual={hasManual} />
     </details>
 
-    {!flat && <details ref={guide} className="ex-guide-steps">
-      <summary>Apply the EQ on Windows<Icon name="chevron" /></summary>
-      <p className="ex-peace">Using Peace GUI? Click <strong>Import</strong> and open the downloaded <code>.txt</code> file.</p>
-      <ol>
-        <li>Install <a href="https://sourceforge.net/projects/equalizerapo/" target="_blank" rel="noreferrer">Equalizer APO</a>. Select your headphones during setup and restart if prompted.</li>
-        <li>Use <strong>Copy text</strong> above or copy the contents of the downloaded file.</li>
-        <li>Back up <code>C:\Program Files\EqualizerAPO\config\config.txt</code>. Open the original in Notepad, replace its contents with the copied text and save.</li>
-      </ol>
-      <p>The file includes a preamp. Turn off other EQs and apply this file only once. Restore your backup to undo.</p>
-    </details>}
     {preset && <details ref={filters}>
       <summary>Filter details<small>{count} {count === 1 ? 'filter' : 'filters'} · Preamp {db(preset.headroom)}</small><Icon name="chevron" /></summary>
       <div className="ex-output stack">
@@ -267,6 +260,16 @@ export function Export({ session, saved, title, correction, preference, manual, 
           </table>
         </div>}
       </div>
+    </details>}
+    {!flat && <details ref={guide} className="ex-guide-steps">
+      <summary>Apply the EQ on Windows<Icon name="chevron" /></summary>
+      <p className="ex-peace">Using Peace GUI? Click <strong>Import</strong> and open the downloaded <code>.txt</code> file.</p>
+      <ol>
+        <li>Install <a href="https://sourceforge.net/projects/equalizerapo/" target="_blank" rel="noreferrer">Equalizer APO</a>. Select your headphones during setup and restart if prompted.</li>
+        <li>Use <strong>Copy text</strong> above or copy the contents of the downloaded file.</li>
+        <li>Back up <code>C:\Program Files\EqualizerAPO\config\config.txt</code>. Open the original in Notepad, replace its contents with the copied text and save.</li>
+      </ol>
+      <p>The file includes a preamp. Turn off other EQs and apply this file only once. Restore your backup to undo.</p>
     </details>}
     {onImport && <CompareFile onImport={onImport} flat={flat} />}
   </div>

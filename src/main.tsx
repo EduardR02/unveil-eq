@@ -20,7 +20,7 @@ import { preference } from './inference'
 import { limitEQ } from './upperEQ'
 import { initialVolume } from './audio'
 import { add, clamp } from './grid'
-import { compactPlan, compile, emptyLayer, response, type FitRequest, type Layer, type Scope } from './peq'
+import { emptyLayer, exportPlan, response, type FitRequest, type Layer, type Scope } from './peq'
 import type { ManualFilter } from './manual'
 
 const titles = { guide: 'What to listen for', headphones: 'Starting sound', settings: 'Settings', sessions: 'Sessions' }
@@ -28,20 +28,20 @@ type Dialog = keyof typeof titles
 type FitResult = FitRequest & { layer: Layer }
 const noFilters: ManualFilter[] = []
 
-function useLayer(target: FitRequest['target'], { fit: { rate, tolerance }, upperHz }: Session, enabled: boolean, maxFilters?: number) {
-  const request = useMemo(() => ({ target, rate, tolerance, upperHz, maxFilters }), [target, rate, tolerance, upperHz, maxFilters])
+function useLayer(request: FitRequest | null, enabled: boolean) {
   const [cache, setCache] = useState<FitResult[]>([])
   const [failure, setFailure] = useState<FitRequest | null>(null)
-  const failed = failure === request
+  const failed = request !== null && failure === request
   const layer = useMemo(() => {
-    if (!target.some(Boolean)) return emptyLayer
+    if (!request) return emptyLayer
+    const { target, rate, tolerance, upperHz, maxFilters } = request
     // Undo and returning from Sweep can recreate identical immutable curves.
     // Check every sample before exposing a previous fit, even before effects run.
     return cache.find(entry => entry.rate === rate && entry.tolerance === tolerance && entry.upperHz === upperHz &&
       entry.maxFilters === maxFilters && (entry.target === target || target.every((v, i) => v === entry.target[i])))?.layer
-  }, [cache, target, rate, tolerance, upperHz, maxFilters])
+  }, [cache, request])
   useEffect(() => {
-    if (!enabled || layer || failed) return
+    if (!enabled || !request || layer || failed) return
     let worker: Worker | undefined
     let cancelled = false
     function fail() { if (!cancelled) setFailure(request) }
@@ -102,20 +102,16 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   const listening = stage === 'Balance' || stage === 'Fine tune' || compare
   const needFile = compare || exporting
   const [scope, setScope] = useState<Scope>('both')
-  // Only the file and its preview use the budget. Listening always uses the
-  // original curves, and uncapped modes keep fitting each layer separately.
-  const plan = useMemo(() => needFile && fit.superCompact ? compactPlan(corrected, preferred, manual, scope) : null,
-    [needFile, fit.superCompact, corrected, preferred, manual, scope])
-  const first = useLayer(fit.superCompact ? plan?.target ?? idCurve : corrected, session, shown && needFile, plan?.maxFilters)
-  const second = useLayer(fit.superCompact ? idCurve : preferred, session, shown && needFile)
+  // Only the file and its preview use the budget. Listening uses the original curves.
+  const plan = useMemo(() => needFile ? exportPlan(corrected, preferred, manual, scope, fit, upperHz) : null,
+    [needFile, corrected, preferred, manual, scope, fit, upperHz])
+  const first = useLayer(plan?.first ?? null, shown)
+  const second = useLayer(plan?.second ?? null, shown)
   // A rename changes the exported header, not the pair being auditioned.
   const exportTitle = exporting ? title : undefined
-  const compiled = useMemo(() => {
-    if (!needFile || !first.layer || !second.layer) return null
-    if (fit.superCompact) return plan?.finish(first.layer, fit.rate, exportTitle) ?? null
-    return compile(first.layer, second.layer, fit.rate, exportTitle, manual)
-  }, [needFile, first.layer, second.layer, fit.superCompact, plan, fit.rate, exportTitle, manual])
-  const blocked = !!fit.superCompact && !!first.layer && !compiled
+  const compiled = useMemo(() => plan && first.layer && second.layer
+    ? plan.finish(first.layer, second.layer, exportTitle) : null, [plan, first.layer, second.layer, exportTitle])
+  const blocked = needFile && !!first.layer && !!second.layer && !compiled
   const failed = first.failed || second.failed
   function retry() { first.retry(); second.retry() }
   const curves = { correction: corrected, preference: preferred, manual, compiled }

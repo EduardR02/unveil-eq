@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { Band, warp } from '../src/biquad'
-import { at, N, type Filter } from '../src/grid'
+import { at, flat, hz, N, type Filter } from '../src/grid'
 import { compile, fitLayer, preamp, response } from '../src/peq'
 import { fitBands } from '../src/peq-fit'
 import { limitEQ } from '../src/upperEQ'
@@ -94,6 +94,64 @@ test('a ten-section budget keeps the bass and alternating treble peaks of a more
     expect(Math.abs(at(gain, f) - at(target, f))).toBeLessThan(0.5)
   }
   expect(tailPeak(filters, rate, upperHz)).toBeLessThanOrEqual(0.1)
+})
+
+test('extra slots improve a rounded full fit after three manual filters reserve their places', () => {
+  const rate = 48000, upperHz = 17500
+  const peaks = [
+    [4, 8500, 0.13], [-4, 9200, 0.045], [2, 10000, 0.04],
+    [-1, 10800, 0.03], [0.8, 11200, 0.025], [-0.65, 11600, 0.03],
+    [2.5, 12500, 0.035], [-3, 14000, 0.07], [3, 15200, 0.055],
+  ]
+  const target = limitEQ(flat().map((_, i) => {
+    let db = 2 * Math.cos(0.013 * i) + 3 * Math.sin(0.024 * i)
+    for (const [gain, center, width] of peaks) {
+      db += gain * Math.exp(-0.5 * (Math.log2(hz(i) / center) / width) ** 2)
+    }
+    return db
+  }), upperHz)
+  let rms = Infinity, peak = Infinity, worst = Infinity
+  for (const budget of [10, 15, 20, Infinity]) {
+    const filters = fitBands(target, rate, 0.15, upperHz, budget - 3)
+    expect(filters.length + 3).toBeLessThanOrEqual(budget)
+    expect(tailPeak(filters, rate, upperHz)).toBeLessThanOrEqual(0.1)
+    const bands = filters.map(filter => new Band(filter, rate))
+    let energy = 0, grid = 0, mid = 0
+    for (let i = 0; i < N; i++) {
+      let error = target[i]
+      for (const band of bands) error -= band.db(warp(hz(i), rate))
+      energy += error * error
+      grid = Math.max(grid, Math.abs(error))
+      if (!i) continue
+      let miss = (target[i - 1] + target[i]) / 2
+      for (const band of bands) miss -= band.db(warp(hz(i - 0.5), rate))
+      mid = Math.max(mid, Math.abs(miss))
+    }
+    expect(Math.sqrt(energy / N)).toBeLessThanOrEqual(rms)
+    expect(grid).toBeLessThanOrEqual(peak)
+    expect(Math.max(grid, mid)).toBeLessThanOrEqual(worst)
+    rms = Math.sqrt(energy / N)
+    peak = grid
+    worst = Math.max(grid, mid)
+    if (budget >= 20) {
+      const curve = response(filters, rate)
+      for (const f of [10800, 11600]) {
+        expect(at(curve, 11200) - at(curve, f)).toBeGreaterThan((at(target, 11200) - at(target, f)) / 2)
+      }
+    }
+  }
+  expect(worst).toBeLessThan(0.15)
+  expect(rms).toBeLessThan(0.03)
+})
+
+test('custom and adaptive budgets stop at one filter for an isolated bass shelf', () => {
+  const rate = 48000
+  const target = response([{ type: 'LSC', freq: 115, gain: 4, q: 0.7 }], rate)
+  for (const budget of [1, 64, Infinity]) {
+    const filters = fitBands(target, rate, 0.15, undefined, budget)
+    expect(filters).toHaveLength(1)
+    expect(Math.abs(at(response(filters, rate), 40) - at(target, 40))).toBeLessThan(0.01)
+  }
 })
 
 test('tiny budgets approximate a shelf without spending extra slots to settle the cutoff', () => {

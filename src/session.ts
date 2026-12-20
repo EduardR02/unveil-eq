@@ -6,6 +6,7 @@ import { shift } from './sweep-time'
 import { maxUpperHz, minUpperHz } from './upperEQ'
 import { isTrackKey, type TrackKey } from './listening'
 import { decodeManual, type ManualFilter } from './manual'
+import { exportModes, validFilterLimit, type ExportFit } from './peq'
 
 export const player = new Player()
 export const markLimit = 512, choiceLimit = 256
@@ -33,15 +34,15 @@ export type Session = StartingEQ & {
   reviews?: SweepReview[]
   sweepMode?: 'partial' | 'full'
   originalEQ?: StartingEQ
-  fit: { rate: number; tolerance: number; superCompact?: true }
+  fit: ExportFit
   upperHz?: number
   manual?: ManualFilter[]
   sweepUndo?: SweepUndo[]
   resume?: Exclude<Stage, 'Start'>
 }
 export const defaults: Settings = { low: 1000, high: 20000, pace: 6, delay: 190 }
-const defaultFit = { rate: 48000, tolerance: 0.25 }
-export const superCompactFit = { tolerance: 0.15, superCompact: true } as const
+export const exportRates = [44100, 48000, 88200, 96000, 192000]
+const defaultFit: ExportFit = { rate: 48000, mode: 'balanced' }
 export function fresh(): Session {
   return { version: 2, sweepMode: 'partial', name: '', base: [], marks: [], choices: [], pass: 1, seed: Math.floor(Math.random() * 1e8),
     settings: { ...defaults }, fit: { ...defaultFit }, sweepUndo: [], balanceEnd: undefined,
@@ -138,13 +139,16 @@ function decodeUndo(marks: Mark[], history: SweepUndo[] | undefined, choices: nu
   }
   return clean
 }
-function decodeFit(fit: Session['fit']): Session['fit'] {
-  if ([44100, 48000, 88200, 96000, 192000].includes(fit?.rate)) {
-    const { rate, tolerance, superCompact } = fit
-    if (superCompact === true) return { rate, ...superCompactFit }
-    if ([0.15, 0.25, 0.5].includes(tolerance)) return { rate, tolerance }
+function decodeFit(fit: ExportFit & { tolerance?: number; superCompact?: boolean }): ExportFit {
+  if (!exportRates.includes(fit?.rate)) return { ...defaultFit }
+  const { rate, mode, customLimit, tolerance, superCompact } = fit
+  if (typeof mode === 'string' && Object.hasOwn(exportModes, mode)) {
+    if (validFilterLimit(customLimit)) return { rate, mode, customLimit }
+    return { rate, mode: mode === 'custom' ? 'balanced' : mode }
   }
-  return { ...defaultFit }
+  // Old Precision and Super Compact both stored 0.15.
+  return { rate, mode: superCompact === true ? 'superCompact' : tolerance === 0.15 ? 'precision'
+    : tolerance === 0.5 ? 'compact' : 'balanced' }
 }
 
 // Decode a private copy (JSON or an IndexedDB read). An invalid record must

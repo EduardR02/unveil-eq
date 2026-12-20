@@ -3,7 +3,8 @@ import { add, at, flat, hz, N, OCT } from '../src/grid'
 import type { Curve, Filter } from '../src/grid'
 import { audition, focusDirection, preference, propose, rangeDirection, type Choice } from '../src/inference'
 import { musicProfile } from '../src/musicProfile'
-import { compactPlan, compile, emptyLayer, fit, fitLayer, format, preamp, presetFor, response, sameShape, withoutSweepGain, type Compiled, type Scope } from '../src/peq'
+import { compile, emptyLayer, exportPlan, fit, fitLayer, format, preamp, presetFor, response, sameShape, withoutSweepGain } from '../src/peq'
+import type { Compiled, ExportFit, ExportPlan, Scope } from '../src/peq'
 import { limitEQ } from '../src/upperEQ'
 import { correction, fresh, load } from '../src/session'
 import { reviewedLayers } from '../src/sweepReview'
@@ -171,7 +172,13 @@ function reopen(compiled: Compiled, scope: Scope) {
   return { text, curve }
 }
 
-function trebleExport(features: [gain: number, center: number, sigma: number][], tolerance: number) {
+function renderPlan(plan: ExportPlan) {
+  const first = plan.first ? fitLayer(plan.first) : emptyLayer
+  const second = plan.second ? fitLayer(plan.second) : emptyLayer
+  return plan.finish(first, second)!
+}
+
+function trebleExport(features: [gain: number, center: number, sigma: number][], mode: ExportFit['mode']) {
   const rate = 48000, upperHz = 17000
   const target = limitEQ(flat().map((_, i) => {
     const f = hz(i)
@@ -182,97 +189,133 @@ function trebleExport(features: [gain: number, center: number, sigma: number][],
     }
     return db
   }), upperHz)
-  const correction = fitLayer({ target, rate, tolerance, upperHz })
-  expect(correction.filters.length).toBeGreaterThan(0)
-  const { curve } = reopen(compile(correction, { filters: [], gain: null }, rate), 'both')
+  const compiled = renderPlan(exportPlan(target, flat(), emptyLayer, 'both', { rate, mode }, upperHz)!)
+  const { curve } = reopen(compiled, 'both')
   expect(Math.abs(at(curve, upperHz))).toBeLessThanOrEqual(0.1)
-  return { filters: correction.filters, peakError: maxError(curve, target), curve, target }
+  return { filters: compiled.correction.filters, peakError: maxError(curve, target), curve, target }
 }
 
-for (const [mode, tolerance] of [['Compact', 0.5], ['Balanced', 0.25], ['Precision', 0.15]] as const) {
+for (const mode of ['superCompact', 'compact', 'balanced', 'precision'] as const) {
   test(`${mode} keeps both shoulders of a small treble peak on a falling slope`, () => {
     const { curve, target } = trebleExport([
       [1.6, 9400, 0.28], [-1.1, 10700, 0.08], [0.75, 11200, 0.03],
       [-0.45, 11600, 0.05], [0.45, 12100, 0.04],
-    ], tolerance)
+    ], mode)
     // A flat segment can meet the pointwise budget but lose the peak.
     // Keep at least half the requested rise from each neighboring trough.
     const tip = at(curve, 11200), expected = at(target, 11200)
-    expect(Math.abs(tip - expected)).toBeLessThanOrEqual(tolerance)
+    expect(Math.abs(tip - expected)).toBeLessThanOrEqual(0.15)
     for (const f of [10700, 11600]) {
       const shoulder = at(curve, f), wanted = at(target, f)
-      expect(Math.abs(shoulder - wanted)).toBeLessThanOrEqual(tolerance)
+      expect(Math.abs(shoulder - wanted)).toBeLessThanOrEqual(0.15)
       expect(tip - shoulder).toBeGreaterThanOrEqual((expected - wanted) / 2)
     }
   })
 }
 
 test('Balanced exports a small isolated treble cut even when its overall RMS is low', () => {
-  const { filters, peakError } = trebleExport([[-0.65, 12400, 0.027]], 0.25)
+  const { filters, peakError } = trebleExport([[-0.65, 12400, 0.027]], 'balanced')
   expect(filters).toHaveLength(1)
   expect(peakError).toBeLessThan(0.15)
 })
 
-for (const [mode, tolerance, maxMiss] of [['Balanced', 0.25, 0.45], ['Precision', 0.15, 0.3]] as const) {
+for (const mode of ['balanced', 'precision'] as const) {
   test(`${mode} preserves closely spaced treble peaks and dips in the downloaded APO preset`, () => {
     const { filters, peakError } = trebleExport([
       [2, 11500, 0.13], [-1.5, 12100, 0.04], [1.2, 12600, 0.022],
       [-2, 13150, 0.026], [3.6, 14100, 0.05], [-1.1, 15400, 0.1],
-    ], tolerance)
-    expect(peakError).toBeLessThan(maxMiss)
+    ], mode)
+    expect(peakError).toBeLessThan(0.3)
     expect(filters.length).toBeLessThanOrEqual(12)
   })
 }
 
-test('Super Compact shares the file budget, preserving manual values and the actual preview', () => {
-  const rate = 48000
-  const peak = (freq: number, gain: number): Filter => ({ type: 'PK', freq, gain, q: 4 })
-  const correction = response([peak(220, 4), peak(4000, -6)], rate)
-  const preference = response([peak(220, -4), peak(750, 3)], rate)
-  const filters = Array.from({ length: 8 }, (_, i) => peak(15000.125 + 500 * i, -0.123))
-  const manual = { filters, gain: response(filters, rate) }
-  const plan = compactPlan(correction, preference, manual, 'both')!
-  const fitted = fitLayer({ target: plan.target!, maxFilters: plan.maxFilters, rate, tolerance: 0.15 })
-  const output = plan.finish(fitted, rate)!
-  const { text, curve } = reopen(output, 'both')
-  expect(text.match(/^Filter \d+:/gm)).toHaveLength(10)
-  expect(text).toContain('# Correction + Preference\r\nFilter 1:')
-  expect(text).toContain('# Manual filters\r\nFilter 3: ON PK Fc 15000.125 Hz Gain -0.123 dB Q 4')
-  expect(presetFor(output, 'both')!.manual).toEqual(filters)
-  expect(maxError(curve, add(add(correction, preference), manual.gain))).toBeLessThan(0.3)
-  expect(Math.max(...curve) + output.both.headroom).toBeLessThanOrEqual(0)
-  expect(presetFor(output, 'correction')).toBeNull()
-  expect(presetFor(output, 'preference')).toBeNull()
+for (const [mode, limit] of [['superCompact', 10], ['compact', 15], ['balanced', 20]] as const) {
+  test(`${mode} shares the file budget, preserving manual values and the actual preview`, () => {
+    const rate = 48000
+    const peak = (freq: number, gain: number): Filter => ({ type: 'PK', freq, gain, q: 4 })
+    const correction = response([peak(220, 4), peak(4000, -6)], rate)
+    const preference = response([peak(220, -4), peak(750, 3)], rate)
+    const filters = Array.from({ length: limit - 2 }, (_, i) => peak(15000.125 + 250 * i, -0.123))
+    const manual = { filters, gain: response(filters, rate) }
+    const plan = exportPlan(correction, preference, manual, 'both', { rate, mode })!
+    const fitted = fitLayer(plan.first!)
+    const output = plan.finish(fitted, emptyLayer)!
+    const { text, curve } = reopen(output, 'both')
+    expect(text.match(/^Filter \d+:/gm)).toHaveLength(limit)
+    expect(text).toContain('# Correction + Preference\r\nFilter 1:')
+    expect(text).toContain('# Manual filters\r\nFilter 3: ON PK Fc 15000.125 Hz Gain -0.123 dB Q 4')
+    expect(presetFor(output, 'both')!.manual).toEqual(filters)
+    expect(maxError(curve, add(add(correction, preference), manual.gain))).toBeLessThan(0.3)
+    expect(Math.max(...curve) + output.both.headroom).toBeLessThanOrEqual(0)
+    expect(presetFor(output, 'correction')).toBeNull()
+    expect(presetFor(output, 'preference')).toBeNull()
 
-  // With only one slot left, a previous two-band result must not escape.
-  const nine = [...filters, peak(19000, 0.5)]
-  const tighter = compactPlan(correction, preference, { filters: nine, gain: response(nine, rate) }, 'both')!
-  expect(tighter.finish(fitted, rate)).toBeNull()
-  const refit = fitLayer({ target: tighter.target!, maxFilters: tighter.maxFilters, rate, tolerance: 0.15 })
-  const limited = reopen(tighter.finish(refit, rate)!, 'both')
-  expect(limited.text.match(/^Filter \d+:/gm)).toHaveLength(10)
-  expect(limited.text).toContain('# Manual filters\r\nFilter 2: ON PK Fc 15000.125 Hz Gain -0.123 dB Q 4')
+    // With only one slot left, a previous two-band result must not escape.
+    const extra = [...filters, peak(19500, 0.5)]
+    const tighter = exportPlan(correction, preference, { filters: extra, gain: response(extra, rate) }, 'both', { rate, mode })!
+    expect(tighter.finish(fitted, emptyLayer)).toBeNull()
+    const limited = reopen(renderPlan(tighter), 'both')
+    expect(limited.text.match(/^Filter \d+:/gm)).toHaveLength(limit)
+    expect(limited.text).toContain('# Manual filters\r\nFilter 2: ON PK Fc 15000.125 Hz Gain -0.123 dB Q 4')
+  })
+
+  test(`${mode} reserves manual slots only for scopes that include them`, () => {
+    const rate = 48000
+    const filters = Array.from({ length: limit + 1 }, (_, i): Filter => ({ type: 'PK', freq: 500 + i * 500, gain: 1, q: 3 }))
+    const correction = response(filters.slice(0, 1), rate), preference = response(filters.slice(1, 2), rate)
+    const manual = { filters, gain: response(filters, rate) }
+    for (const scope of ['both', 'manual'] as const) expect(exportPlan(correction, preference, manual, scope, { rate, mode })).toBeNull()
+    for (const scope of ['correction', 'preference'] as const) {
+      const plan = exportPlan(correction, preference, manual, scope, { rate, mode })!
+      const { text, curve } = reopen(renderPlan(plan), scope)
+      expect(text).not.toContain('# Manual filters')
+      expect(text).toContain(scope === 'correction' ? '# Correction\r\n' : '# Preference\r\n')
+      expect(maxError(curve, scope === 'correction' ? correction : preference)).toBeLessThan(0.15)
+    }
+    const exact = filters.slice(0, limit), full = { filters: exact, gain: response(exact, rate) }
+    expect(exportPlan(correction, preference, full, 'both', { rate, mode })).toBeNull()
+    const only = renderPlan(exportPlan(correction, preference, full, 'manual', { rate, mode })!)
+    const cancelled = renderPlan(exportPlan(correction, correction.map(v => -v), full, 'both', { rate, mode })!)
+    expect(reopen(only, 'manual').text).toBe(reopen(cancelled, 'both').text)
+    expect(presetFor(only, 'manual')!.manual).toEqual(exact)
+  })
+}
+
+test('Custom spends only the slots left after manual filters and does not pad a simple fit', () => {
+  const rate = 48000
+  const settings = { rate, mode: 'custom' } as const
+  const peak = (freq: number, gain: number): Filter => ({ type: 'PK', freq, gain, q: 4 })
+  const correction = response([peak(220, 4)], rate), preference = response([peak(4000, -6)], rate)
+  const filters = [peak(800, 1), peak(1400, -2)]
+  const manual = { filters, gain: response(filters, rate) }
+  for (const customLimit of [1, 2]) {
+    expect(exportPlan(correction, preference, manual, 'both', { ...settings, customLimit })).toBeNull()
+  }
+  const single = renderPlan(exportPlan(correction, preference, manual, 'preference', { ...settings, customLimit: 1 })!)
+  const solo = reopen(single, 'preference')
+  expect(solo.text.match(/^Filter \d+:/gm)).toHaveLength(1)
+  expect(maxError(solo.curve, preference)).toBeLessThan(0.15)
+  const capped = renderPlan(exportPlan(correction, preference, manual, 'both', { ...settings, customLimit: 3 })!)
+  expect(reopen(capped, 'both').text.match(/^Filter \d+:/gm)).toHaveLength(3)
+  expect(presetFor(capped, 'both')!.manual).toEqual(filters)
+  const roomy = renderPlan(exportPlan(correction, preference, manual, 'both', { ...settings, customLimit: 64 })!)
+  const { text, curve } = reopen(roomy, 'both')
+  expect(text.match(/^Filter \d+:/gm)).toHaveLength(4)
+  expect(maxError(curve, add(add(correction, preference), manual.gain))).toBeLessThan(0.15)
 })
 
-test('Super Compact never discards manual filters or spends their slots on a nonzero fit', () => {
-  const rate = 48000
-  const filters = Array.from({ length: 11 }, (_, i): Filter => ({ type: 'PK', freq: 500 + i * 500, gain: 1, q: 3 }))
-  const correction = response(filters.slice(0, 1), rate), preference = response(filters.slice(1, 2), rate)
+test('Precision can keep more than 20 manual filters and still fit correction and preference together', () => {
+  const rate = 96000
+  const filters = Array.from({ length: 21 }, (_, i): Filter => ({ type: 'PK', freq: 500 + i * 500, gain: -1, q: 3 }))
   const manual = { filters, gain: response(filters, rate) }
-  for (const scope of ['both', 'manual'] as const) expect(compactPlan(correction, preference, manual, scope)).toBeNull()
-  for (const scope of ['correction', 'preference'] as const) {
-    const plan = compactPlan(correction, preference, manual, scope)!
-    const layer = fitLayer({ target: plan.target!, rate, maxFilters: plan.maxFilters, tolerance: 0.15 })
-    const { text, curve } = reopen(plan.finish(layer, rate)!, scope)
-    expect(text).not.toContain('# Manual filters')
-    expect(maxError(curve, scope === 'correction' ? correction : preference)).toBeLessThan(0.15)
-  }
-  const ten = filters.slice(0, 10), full = { filters: ten, gain: response(ten, rate) }
-  expect(compactPlan(correction, preference, full, 'both')).toBeNull()
-  const exact = compactPlan(correction, preference, full, 'manual')!.finish(emptyLayer, rate)!
-  const cancelled = compactPlan(correction, correction.map(v => -v), full, 'both')!.finish(emptyLayer, rate)!
-  expect(reopen(exact, 'manual').text).toBe(reopen(cancelled, 'both').text)
-  expect(presetFor(exact, 'manual')!.manual).toEqual(ten)
+  const correction = response([{ type: 'HSC', freq: 16000, gain: 5, q: 0.7 }], rate)
+  const preference = response([{ type: 'PK', freq: 500, gain: -2, q: 4 }], rate)
+  const output = renderPlan(exportPlan(correction, preference, manual, 'both', { rate, mode: 'precision' })!)
+  const { text, curve } = reopen(output, 'both')
+  expect(text).toContain('# Correction + Preference\r\nFilter 1:')
+  expect(presetFor(output, 'both')!.manual).toEqual(filters)
+  expect(maxError(curve, add(add(correction, preference), manual.gain))).toBeLessThan(0.3)
 })
 
 test('manual-only APO keeps the exact shelf and covers resonant overshoot for boosts and cuts', () => {
@@ -341,7 +384,7 @@ test('full and single-layer exports number only selected filters and calculate t
 })
 
 test('repeated plot edits, bass shelf and undo stay in Preference across reloads and APO exports', () => {
-  const fit = { rate: 96000, tolerance: 0.15 }
+  const fit = { rate: 96000, mode: 'editable' }
   const base = musicProfile('# Overtone - 96000 Hz\r\nPreamp: -3 dB\r\n\r\n# Correction\r\nFilter 1: ON PK Fc 17000 Hz Gain 3 dB Q 4\r\n\r\n# Preference\r\n').curve
   const marks = [{ lo: 4800, hi: 5600, db: -4, excluded: false, pass: 1 }]
   const guided = { direction: propose([], 0).direction, value: -0.3 }
@@ -354,9 +397,8 @@ test('repeated plot edits, bass shelf and undo stay in Preference across reloads
   const saved = JSON.stringify({ ...fresh(), base: Array.from(base), marks, choices, balanceEnd: 3, fit })
   const restored = load({ getItem: () => saved })
   function render(history: Choice[], sweep = restored.marks) {
-    const corrected = fitLayer({ target: correction(new Float64Array(restored.base), sweep), ...restored.fit })
-    const preferred = fitLayer({ target: preference(history), ...restored.fit })
-    return compile(corrected, preferred, restored.fit.rate)
+    const corrected = correction(new Float64Array(restored.base), sweep)
+    return renderPlan(exportPlan(corrected, preference(history), emptyLayer, 'both', restored.fit)!)
   }
 
   const before = render(choices.slice(0, 3))
@@ -391,7 +433,6 @@ test('repeated plot edits, bass shelf and undo stay in Preference across reloads
 })
 
 for (const sweepMode of ['full', 'partial'] as const) test(`a blended ${sweepMode} sweep exports the EQ heard without changing preference`, () => {
-  const { fit } = fresh()
   const session = {
     ...fresh(), sweepMode, marks: [{ lo: 4300, hi: 5250, db: 5, pass: 1, excluded: false }],
     choices: [{ direction: focusDirection('high', 0), value: 0.3 }],
@@ -403,13 +444,15 @@ for (const sweepMode of ['full', 'partial'] as const) test(`a blended ${sweepMod
   const layers = reviewedLayers(load({ getItem: () => JSON.stringify(saved) }))
   const p = add(raw, layers.compensation)
   expect(p).toEqual(raw)
-  const output = compile(fitLayer({ target: layers.correction, ...fit }), fitLayer({ target: p, ...fit }), fit.rate)
+  const output = renderPlan(exportPlan(layers.correction, p, emptyLayer, 'both', { rate: session.fit.rate, mode: 'editable' })!)
   const cFile = reopen(output, 'correction'), pFile = reopen(output, 'preference')
-  expect(maxError(cFile.curve, layers.correction)).toBeLessThan(3 * fit.tolerance)
-  expect(maxError(pFile.curve, p)).toBeLessThan(3 * fit.tolerance)
+  expect(maxError(cFile.curve, layers.correction)).toBeLessThan(0.45)
+  expect(maxError(pFile.curve, p)).toBeLessThan(0.45)
   const full = reopen(output, 'both')
   expect(maxError(full.curve, add(cFile.curve, pFile.curve))).toBeLessThan(1e-10)
-  expect(maxError(full.curve, heard)).toBeLessThan(6 * fit.tolerance)
+  expect(maxError(full.curve, heard)).toBeLessThan(0.9)
+  const merged = renderPlan(exportPlan(layers.correction, p, emptyLayer, 'both', session.fit)!)
+  expect(maxError(reopen(merged, 'both').curve, heard)).toBeLessThan(0.45)
 })
 
 test('Without Sweep leaves just the listening choices when starting from flat with estimated marks', () => {

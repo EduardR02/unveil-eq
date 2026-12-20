@@ -119,28 +119,55 @@ export function compile(correction: Layer, preference: Layer, rate: number, titl
   return { rate, title, correction, preference, manual, both }
 }
 
-export const compactLimit = 10
+export const exportModes = {
+  precision: { label: 'Precision', limit: Infinity },
+  balanced: { label: 'Balanced', limit: 20 },
+  compact: { label: 'Compact', limit: 15 },
+  superCompact: { label: 'Super Compact', limit: 10 },
+  custom: { label: 'Custom', limit: undefined },
+  editable: { label: 'Editable', limit: undefined },
+}
+export type ExportFit = { rate: number; mode: keyof typeof exportModes; customLimit?: number }
+export const maxCustomFilters = 64
+export function validFilterLimit(limit?: number): limit is number {
+  return limit !== undefined && Number.isInteger(limit) && limit >= 1 && limit <= maxCustomFilters
+}
+export function filterLimit({ mode, customLimit }: ExportFit) {
+  return mode === 'custom' ? customLimit ?? exportModes.balanced.limit : exportModes[mode].limit
+}
+export type ExportPlan = {
+  first: FitRequest | null
+  second: FitRequest | null
+  finish: (first: Layer, second: Layer, title?: string) => Compiled | null
+}
 export const combinedLabel = 'Correction + Preference'
 
-// A compact fit belongs to one scope. Reserve exact manual sections before
-// asking the worker for a single approximation of the selected tuning.
-export function compactPlan(correction: Curve, preference: Curve, manual: Layer, scope: Scope) {
+// Reserve the selected manual filters first. Only Editable needs two
+// independent fits; all other modes can spend every slot on the net curve.
+export function exportPlan(correction: Curve, preference: Curve, manual: Layer, scope: Scope,
+  fit: ExportFit, upperHz?: number): ExportPlan | null {
+  const { rate, mode } = fit
+  const exact = scope === 'both' || scope === 'manual' ? manual : emptyLayer
+  const limit = filterLimit(fit)
+  const maxFilters = limit === undefined ? undefined : limit - exact.filters.length
+  if (maxFilters !== undefined && maxFilters < 0) return null
   const correct = (scope === 'both' || scope === 'correction') && correction.some(Boolean)
   const prefer = (scope === 'both' || scope === 'preference') && preference.some(Boolean)
-  const exact = scope === 'both' || scope === 'manual' ? manual : emptyLayer
-  const maxFilters = compactLimit - exact.filters.length
-  if (maxFilters < 0) return null
-  const target = correct && prefer ? add(correction, preference) : correct ? correction : prefer ? preference : null
-  if (!maxFilters && target?.some(Boolean)) return null
+  const merged = correct && prefer && mode !== 'editable'
+  const target = merged ? add(correction, preference) : correction
+  const request = (target: Curve): FitRequest => ({ target, rate, tolerance: 0.15, upperHz, maxFilters })
+  const first = correct && (!merged || target.some(Boolean)) ? request(target) : null
+  const second = prefer && !merged ? request(preference) : null
+  if (maxFilters === 0 && (first || second)) return null
 
-  function finish(layer: Layer, rate: number, title?: string): Compiled | null {
-    if (layer.filters.length > maxFilters) return null
-    if (!correct || !prefer) return compile(correct ? layer : emptyLayer, prefer ? layer : emptyLayer, rate, title, exact)
-    const gain = combinedGain(layer.gain, null, exact.gain)
-    const both = { gain, ...file(layer.filters, [], exact.filters, rate, title, combinedLabel) }
-    return { rate, title, correction: emptyLayer, preference: emptyLayer, combined: layer.filters, manual: exact, both }
+  function finish(first: Layer, second: Layer, title?: string): Compiled | null {
+    if (maxFilters !== undefined && first.filters.length + second.filters.length > maxFilters) return null
+    if (!merged) return compile(first, second, rate, title, exact)
+    const gain = combinedGain(first.gain, null, exact.gain)
+    const both = { gain, ...file(first.filters, [], exact.filters, rate, title, combinedLabel) }
+    return { rate, title, correction: emptyLayer, preference: emptyLayer, combined: first.filters, manual: exact, both }
   }
-  return { target, maxFilters, finish }
+  return { first, second, finish }
 }
 
 export function presetFor(compiled: Compiled, scope: Scope) {

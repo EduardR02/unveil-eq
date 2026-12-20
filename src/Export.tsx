@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { hz, N, type Curve, type Filter } from './grid'
 import { ResponsePlot } from './EQPlot'
-import { combinedGain, combinedLabel, compactLimit, presetFor, scopes, type Compiled, type Layer, type Scope } from './peq'
-import { db, number, saveFile, superCompactFit, type Session, type Stage } from './session'
+import { combinedGain, combinedLabel, exportModes, filterLimit, maxCustomFilters, presetFor, scopes, validFilterLimit } from './peq'
+import type { Compiled, ExportFit, Layer, Scope } from './peq'
+import { db, exportRates, number, saveFile, type Session, type Stage } from './session'
 import { useResearch } from './Research'
 import { countAction } from './traffic'
 import { Icon, UpperLimit, validUpperLimit } from './ui'
@@ -19,12 +20,7 @@ type Props = {
 }
 type Trace = { label: string; tone: 'fit' | 'target' | 'correction' | 'preference' | 'manual' | 'error'; curve: Curve }
 
-const rates = [44100, 48000, 88200, 96000, 192000]
-const tolerances = [
-  { value: 0.15, label: 'Precision' },
-  { value: 0.25, label: 'Balanced' },
-  { value: 0.5, label: 'Compact' },
-]
+const modes = Object.keys(exportModes) as (keyof typeof exportModes)[]
 
 function CompareFile({ onImport, flat = false }: { onImport: LoadEQ; flat?: boolean }) {
   return <details>
@@ -54,13 +50,30 @@ function LimitForm({ upperHz, setUpperHz, hasManual }: Pick<Props, 'upperHz' | '
     if (canApply) setUpperHz(draft)
   }}>
     <UpperLimit value={draft} change={setDraft} manual={hasManual}>
-      <button type="submit" disabled={!canApply}>Apply limit</button>
+      {draft !== upperHz && <button type="submit" disabled={!canApply}>Apply limit</button>}
     </UpperLimit>
   </form>
 }
 
 export function Export({ session, saved, title, correction, preference, manual, compiled, failed, blocked, configure, go, onImport, scope, setScope, upperHz, setUpperHz }: Props) {
-  const { rate, tolerance, superCompact } = session.fit
+  const { rate, mode } = session.fit
+  const { label } = exportModes[mode]
+  const limit = filterLimit(session.fit)
+  const [draft, setDraft] = useState<number>()
+  const hint = useId()
+  const pending = draft !== undefined && draft !== limit
+  const invalid = pending && !validFilterLimit(draft)
+  function changeMode(mode: ExportFit['mode']) {
+    setDraft(undefined)
+    const next = { ...session.fit, mode }
+    if (mode === 'custom') next.customLimit ??= validFilterLimit(limit) ? limit : exportModes.balanced.limit
+    configure(next)
+  }
+  function commitLimit() {
+    if (!validFilterLimit(draft)) return
+    if (pending) configure({ ...session.fit, customLimit: draft })
+    setDraft(undefined)
+  }
   const [showLayers, setShowLayers] = useState(false)
   const guide = useRef<HTMLDetailsElement>(null)
   const filters = useRef<HTMLDetailsElement>(null)
@@ -74,8 +87,19 @@ export function Export({ session, saved, title, correction, preference, manual, 
   const flat = !hasTuning && !hasManual
   const research = useResearch(session, correction, preference, scope === 'both' && hasTuning)
   const manualOnly = scope === 'manual' || (scope === 'both' && hasManual && !hasTuning)
-  const canShowLayers = scope === 'both' && ((hasCorrection && hasPreference) || (hasTuning && hasManual))
-  const quality = superCompact ? 'Super Compact' : tolerances.find(t => t.value === tolerance)?.label
+  const multipleLayers = (hasCorrection && hasPreference) || (hasTuning && hasManual)
+  const canShowLayers = scope === 'both' && multipleLayers
+  const canSeparate = scope === 'both' && hasCorrection && hasPreference
+  const showMode = !manualOnly || mode === 'custom' || blocked
+  const modeSummary = mode === 'custom' ? `Custom (${limit} max)` : label
+  const layerHint = manualOnly ? 'Manual filters keep their exact settings.'
+    : scope === 'correction' ? 'Correction includes your starting EQ and sweep adjustments.'
+    : scope === 'preference' ? session.reviews?.some(review => !review.local)
+      ? 'Preference includes Balance, range adjustments and rebalancing from earlier reviews.'
+      : 'Preference includes Balance and range adjustments.'
+    : canSeparate ? mode === 'editable' ? 'Correction and preference stay in separate groups.'
+      : 'Correction and preference are fitted together.'
+    : ''
   const target = useMemo(() => {
     if (scope === 'correction') return correction
     if (scope === 'preference') return preference
@@ -168,8 +192,8 @@ export function Export({ session, saved, title, correction, preference, manual, 
           <button data-step="Balance" onClick={() => go('Balance')}><Icon name="music" />Try Balance</button>
         </> : <>
           <button className="ghost" aria-label="Back to Compare" onClick={() => go('Compare')}><Icon name="back" /><span>Compare</span></button>
-          <button disabled={!text} onClick={copy} aria-live="polite"><Icon name={copied ? 'check' : 'copy'} />{copied ? 'Copied' : 'Copy text'}</button>
-          <button className="primary" disabled={!text} onClick={download}><Icon name="download" />Download .txt</button>
+          <button disabled={!text || pending} onClick={copy} aria-live="polite"><Icon name={copied ? 'check' : 'copy'} />{copied ? 'Copied' : 'Copy text'}</button>
+          <button className="primary" disabled={!text || pending} onClick={download}><Icon name="download" />Download .txt</button>
         </>}
       </div>
       {!flat && saved && <p className="ex-return">
@@ -186,17 +210,17 @@ export function Export({ session, saved, title, correction, preference, manual, 
       {research && <div className="ex-sharing">{research.control}</div>}
     </div>
     {!flat && !text && !failed && <div className="ex-status row wrap" role="status">
-      {blocked ? <>
-        <span role="alert">{manual.filters.length > compactLimit
-          ? `${manual.filters.length} active manual filters exceed the Super Compact limit of ${compactLimit}. Disable some in Fine tune or switch modes.`
-          : manual.filters.length === compactLimit
-          ? `Manual filters use all ${compactLimit} slots. Disable at least one in Fine tune to make room for your tuning, or switch modes.`
-          : `The fit exceeds the ${compactLimit}-filter limit. Reload the page or switch modes.`}</span>
-        <button onClick={() => configure({ rate, tolerance: 0.25 })}>Use Balanced</button>
+      {blocked && limit !== undefined ? <>
+        <span role="alert">{manual.filters.length > limit
+          ? `${manual.filters.length} manual filters exceed the limit of ${limit}. Raise the limit or disable some in Fine tune.`
+          : manual.filters.length === limit
+          ? `Manual filters use ${limit === 1 ? 'the only slot' : `all ${limit} slots`}. Raise the limit or disable at least one in Fine tune.`
+          : `This preset exceeds the ${limit}-filter limit.`}</span>
+        <button onClick={() => changeMode('precision')}>Use Precision</button>
       </> : !compiled ? 'Preparing EQ…' : <>
         <p>The changes are too small for these settings.</p>
         {scope !== 'both' ? <button onClick={() => setScope('both')}>Use full preset</button>
-          : tolerance > 0.15 || superCompact ? <button onClick={() => configure({ rate, tolerance: 0.15 })}>Try Precision</button>
+          : mode !== 'precision' ? <button onClick={() => changeMode('precision')}>Try Precision</button>
           : <button data-step="Balance" onClick={() => go('Balance')}>Tune with Balance</button>}
       </>}
     </div>}
@@ -227,38 +251,57 @@ export function Export({ session, saved, title, correction, preference, manual, 
       <summary>
         <span className="ex-options-title"><Icon name="settings" size={17} />{flat ? 'EQ settings' : 'EQ & file settings'}</span>
         <small className="ex-settings-summary">
-          {!flat && <span>{scopes[scope]} · {rate / 1000} kHz{(!manualOnly || superCompact) && ` · ${quality}`}</span>}
+          {!flat && <span>{scopes[scope]} · {rate / 1000} kHz{showMode && ` · ${modeSummary}`}</span>}
+          {invalid && <span role="alert">Check filter count</span>}
           <span>Upper limit: {upperHz === undefined ? 'Off' : `${number(upperHz)} Hz`}</span>
         </small>
         <Icon name="chevron" />
       </summary>
       {!flat && <div className="ex-settings">
-        <label>Layers<select value={scope} onChange={e => setScope(e.target.value as Scope)}>
-          <option value="both">{scopes.both}</option>
-          <option value="correction" disabled={!hasCorrection}>{scopes.correction}</option>
-          <option value="preference" disabled={!hasPreference}>{scopes.preference}</option>
-          {hasManual && <option value="manual">{scopes.manual}</option>}
-        </select><small>{session.reviews?.some(review => !review.local)
-          ? 'Correction includes your starting EQ and reviewed sweep. Preference includes Balance, range adjustments and rebalancing from earlier reviews.'
-          : 'Correction includes your starting EQ and any changes to sweep marks. Preference includes Balance and range adjustments.'}
-          {hasManual && ' Manual filters stay separate.'}</small></label>
-        <label>Sample rate<select value={rate} onChange={e => configure({ ...session.fit, rate: +e.target.value })}>
-          {rates.map(r => <option value={r} key={r}>{r / 1000} kHz</option>)}
-        </select><small>Match the sample rate in Windows Sound settings.</small></label>
-        <label>Fit tolerance<select value={superCompact ? 'superCompact' : tolerance}
-          onChange={e => configure(e.target.value === 'superCompact' ? { rate, ...superCompactFit } : { rate, tolerance: +e.target.value })}>
-          {tolerances.map(t => <option key={t.value} value={t.value}>{t.label} · {t.value.toFixed(2)} dB</option>)}
-          <option value="superCompact">Super Compact · {compactLimit} filters max</option>
-        </select><small>{manualOnly ? 'Manual filters keep their exact values. Super Compact allows up to 10.'
-          : superCompact ? scope === 'both'
-            ? 'Correction and preference are fitted together. Each active manual filter keeps its exact settings and uses one of the 10 slots.'
-            : 'This layer gets up to 10 filters. Check Difference to see how closely the file matches.'
-          : 'Precision can use more filters to follow narrow peaks and dips. Compact favors fewer filters.'}</small></label>
+        <div className="ex-fields">
+          {showMode && <div className="ex-mode">
+            <label>Export mode<select value={mode} onChange={e => changeMode(e.target.value as ExportFit['mode'])}>
+              {modes.map(key => {
+                if (key === 'editable' && !canSeparate && mode !== key) return null
+                const { label, limit } = exportModes[key]
+                return <option key={key} value={key}>{label}{key === 'custom' ? '' : key === 'editable' ? ' · separate layers'
+                  : key === 'precision' ? ' · automatic' : ` · up to ${limit}`}</option>
+              })}
+            </select></label>
+            {mode === 'custom' && <label className="ex-count">Max filters
+              <input type="number" inputMode="numeric" min={1} max={maxCustomFilters} step={1} required
+                aria-invalid={invalid} aria-describedby={hint} value={Number.isNaN(draft) ? '' : draft ?? limit}
+                onFocus={e => e.currentTarget.select()} onChange={e => setDraft(e.currentTarget.valueAsNumber)}
+                onBlur={commitLimit} onKeyDown={e => {
+                  if (e.key === 'Enter') e.currentTarget.blur()
+                  if (e.key === 'Escape') setDraft(undefined)
+                }} />
+            </label>}
+          </div>}
+          {(multipleLayers || scope !== 'both') && <label className="ex-scope">Layers
+            <select value={scope} onChange={e => setScope(e.target.value as Scope)}>
+              <option value="both">{scopes.both}</option>
+              {(hasCorrection || scope === 'correction') && <option value="correction">{scopes.correction}</option>}
+              {(hasPreference || scope === 'preference') && <option value="preference">{scopes.preference}</option>}
+              {hasManual && <option value="manual">{scopes.manual}</option>}
+            </select>
+          </label>}
+          <label>Sample rate<select value={rate} title="Match the sample rate of your playback device."
+            onChange={e => configure({ ...session.fit, rate: +e.target.value })}>
+            {exportRates.map(r => <option value={r} key={r}>{r / 1000} kHz</option>)}
+          </select></label>
+        </div>
+        <small id={hint}>{invalid ? <span role="alert">Enter a whole number from 1 to {maxCustomFilters}.</span> : <>
+          {mode === 'custom' && `Set a limit from 1 to ${maxCustomFilters}. `}
+          {layerHint}
+          {hasManual && !manualOnly && scope === 'both' && (Number.isFinite(limit)
+            ? ' Manual filters count toward the limit.' : ' Manual filters stay separate.')}
+        </>}</small>
       </div>}
       <LimitForm key={upperHz} upperHz={upperHz} setUpperHz={setUpperHz} hasManual={hasManual} />
     </details>
 
-    {preset && <details ref={filters}>
+    {preset && <details ref={filters} hidden={pending}>
       <summary>Filter details<small>{count} {count === 1 ? 'filter' : 'filters'} · Preamp {db(preset.headroom)}</small><Icon name="chevron" /></summary>
       <div className="ex-output stack">
         <div className="row wrap">

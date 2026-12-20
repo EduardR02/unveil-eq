@@ -2,6 +2,7 @@
 .stage-head.ex-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 24px; margin-bottom: 16px }
 .ex-head h1 + p, .ex-return, .ex-support p { font-size: 14px }
 .ex-actions { grid-area: 1 / 2; display: flex; flex-wrap: wrap; gap: 8px }
+.ex-actions button:disabled { pointer-events: none }
 .ex-return { grid-column: 1 / -1; display: flex; gap: 8px; align-items: start }
 .ex-return svg { color: var(--mint); margin-top: 3px }
 .ex-return strong, .ex-support strong { color: var(--fg); font-weight: 650 }
@@ -79,24 +80,35 @@
 @media (hover: hover) {
   .ex > details > summary:hover { color: var(--pink) }
 }
-.ex > .ex-options > summary { min-height: 56px; gap: 6px 20px; padding-block: 14px }
+.ex > .ex-options > summary { gap: 6px 18px; padding-block: 14px }
 .ex-options-title { display: inline-flex; align-items: center; gap: 9px; color: var(--pink) }
 .ex > .ex-options > summary > svg { color: var(--pink) }
-.ex-settings-summary { display: flex; gap: 20px }
-.ex-settings-summary span + span { padding-left: 20px; border-left: 1px solid var(--line) }
+.ex-settings-summary { display: flex; gap: 18px }
+.ex-settings-summary span + span { padding-left: 18px; border-left: 1px solid #414649 }
 .ex-options[open] .ex-settings-summary { display: none }
-.ex-settings {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(292px, 1fr); gap: 20px 28px;
-  margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid var(--line);
+.ex-settings { margin: 0 0 16px; padding: 2px 0 16px; border-bottom: 1px solid #383d40 }
+.ex-fields, .ex-mode { display: flex; gap: 12px 18px; align-items: end }
+.ex-fields { flex-wrap: wrap }
+.ex-fields label { display: grid; gap: 6px; min-width: 0; font-size: 14px; font-weight: 660 }
+.ex-fields > label { flex: 1 1 136px }
+.ex-fields .ex-scope { flex-basis: 178px }
+.ex-mode { flex: 1.5 1 270px; min-width: 0; gap: 10px }
+.ex-mode label { flex: auto }
+.ex-mode .ex-count { flex: 0 0 92px }
+.ex-options select, .ex-options input[type='number'] {
+  width: 100%; height: 44px; background: var(--bg); border-color: #484f52; font-weight: 500;
 }
-.ex-settings label { display: grid; align-content: start; gap: 8px; min-width: 0; font-size: 14px; font-weight: 680 }
-.ex-settings small { font-weight: 500 }
-.ex-settings select { width: 100%; font-weight: 500 }
-.ex-options .upperLimit { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 28px; padding-bottom: 4px }
+.ex-options input[type='number'] { font: 400 16px var(--mono) }
+.ex-options input[aria-invalid='true'] { border-color: var(--amber) }
+.ex-settings > small:not(:empty) { display: block; margin-top: 10px }
+.ex-options .upperLimit { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 20px }
 .ex-options .upperLimit > .row { display: contents }
 .ex-options .upperLimit label.upperToggle { min-height: 24px; width: fit-content }
-.ex-options .upperLimit small { padding-left: 25px; max-width: 76ch }
+.ex-options .upperLimit small { padding-left: 25px }
 .ex-options .upperLimit .row > .row { grid-area: 1 / 2 / 3; align-self: center }
+.ex-options .upperLimit .row > .row:not(:has(button, input:enabled)), .ex-options .upperFrequency:has(input:disabled) { display: none }
+.ex-options .upperFrequency input[type='number'] { width: 106px }
+.ex-options .upperLimit button { min-height: 44px }
 
 .ex-response { --eq-height: clamp(296px, 42vh, 480px); padding: 16px 0 20px }
 .ex-toolbar { margin-bottom: 12px }
@@ -152,18 +164,14 @@
 }
 @media (max-width: 780px) {
   .ex-settings-summary { grid-column: 1 / -1 }
-  .ex-settings { grid-template-columns: minmax(0, 1fr) minmax(292px, 1fr) }
-  .ex-settings label:first-child { grid-column: 1 / -1 }
+  .ex-fields:has(.ex-scope) .ex-mode { flex-basis: 100% }
   .ex-options .upperLimit { grid-template-columns: minmax(0, 1fr) }
-  .ex-options .upperLimit .row > .row { grid-area: 3 / 1; justify-self: start; margin-top: 8px }
+  .ex-options .upperLimit .row > .row { grid-area: 3 / 1; justify-self: start; margin: 8px 0 0 25px }
   .ex-response { --eq-height: clamp(232px, 37vh, 340px) }
   .ex-toolbar { flex-direction: column-reverse; align-items: stretch }
   .ex-tools { justify-content: flex-end; flex-wrap: nowrap; gap: 10px; margin-left: 0 }
   .ex-tools .seg { flex: none }
   .ex-layers { margin-right: auto; font-size: 13px }
-}
-@media (max-width: 620px) {
-  .ex-settings { grid-template-columns: minmax(0, 1fr) }
 }
 @media (max-width: 520px) {
   .ex-feedback .seg { grid-template-columns: 1fr 1fr 1.2fr 1fr 1.1fr }
@@ -184,10 +192,12 @@
   .ex-table td span { display: none }
 }
 @media (max-width: 420px) {
-  .ex-settings select { font-size: 14px; padding-inline: 8px }
+  .ex-fields > label { flex-basis: 100% }
+  .ex-settings select { padding-inline: 8px }
+  .ex-mode .ex-count { flex-basis: 82px }
   .ex-legend { display: grid; grid-template-columns: 1fr 1fr }
   .ex-legend span:only-child { grid-column: 1 / -1 }
   .ex-actions button:not(.ghost) svg { display: none }
   .ex-actions button { padding-inline: 8px }
-  .ex-options .upperLimit .row > .row { gap: 8px }
+  .ex-options .upperLimit .row > .row { gap: 8px; margin-left: 0; flex-wrap: wrap }
 }

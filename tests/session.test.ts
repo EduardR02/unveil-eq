@@ -66,13 +66,43 @@ test('undo after returning to Balance keeps earlier manual choices separate', ()
   expect(guidedCount(restored.choices.slice(0, -1))).toBe(0)
 })
 
-test('Super Compact survives reload without turning existing Precision sessions into capped exports', () => {
-  const fit = { rate: 96000, tolerance: 0.15, superCompact: true }
-  const saved = JSON.stringify({ ...fresh(), fit, resume: 'Export' })
-  expect(load({ getItem: () => saved }).fit).toStrictEqual(fit)
-  const precision = { rate: 96000, tolerance: 0.15 }
-  expect(decodeSession({ ...fresh(), fit: precision }).fit).toStrictEqual(precision)
-  expect(decodeSession({ ...fresh(), fit: { ...precision, superCompact: 'false' } }).fit).toStrictEqual(precision)
+test('old fit settings keep the selected mode and rate, including Super Compact versus Precision', () => {
+  for (const [legacy, mode] of [
+    [{ tolerance: 0.15, superCompact: true }, 'superCompact'],
+    [{ tolerance: 0.15 }, 'precision'],
+    [{ tolerance: 0.15, superCompact: 'false' }, 'precision'],
+    [{ tolerance: 0.25 }, 'balanced'],
+    [{ tolerance: 0.5 }, 'compact'],
+  ] as const) {
+    const saved = JSON.stringify({ ...fresh(), fit: { rate: 96000, ...legacy }, resume: 'Export' })
+    expect(load({ getItem: () => saved }).fit).toStrictEqual({ rate: 96000, mode })
+  }
+})
+
+test('saved export modes round-trip without numeric limits or inherited mode names', () => {
+  for (const mode of ['precision', 'balanced', 'compact', 'superCompact', 'editable']) {
+    const fit = { rate: 44100, mode }
+    const saved = JSON.stringify({ ...fresh(), fit, resume: 'Export' })
+    expect(load({ getItem: () => saved }).fit).toStrictEqual(fit)
+  }
+  for (const mode of ['constructor', '__proto__', ['precision'], null]) {
+    expect(decodeSession({ ...fresh(), fit: { rate: 96000, mode } }).fit).toStrictEqual({ rate: 96000, mode: 'balanced' })
+  }
+  expect(decodeSession({ ...fresh(), fit: { rate: 0, mode: 'compact' } }).fit).toEqual(fresh().fit)
+})
+
+test('Custom remembers a valid maximum across reloads and mode changes, never accepting unsafe limits', () => {
+  for (const customLimit of [1, 13, 64]) {
+    for (const mode of ['custom', 'precision']) {
+      const fit = { rate: 88200, mode, customLimit }
+      const saved = JSON.stringify({ ...fresh(), fit })
+      expect(load({ getItem: () => saved }).fit).toStrictEqual(fit)
+    }
+  }
+  for (const customLimit of [undefined, null, 0, -1, 65, 12.5, '8', Infinity, NaN]) {
+    const fit = { rate: 88200, mode: 'custom', customLimit }
+    expect(decodeSession({ ...fresh(), fit }).fit).toStrictEqual({ rate: 88200, mode: 'balanced' })
+  }
 })
 
 test('manual filters resume Fine tune in order, at export precision, without limiting explicit frequencies', () => {

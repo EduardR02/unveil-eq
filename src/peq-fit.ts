@@ -6,11 +6,11 @@ type Problem = {
   curve: Curve; x: Curve; end: number; rate: number; tolerance: number; peakLimit: Curve
    knots: number[]; mass: Curve; jacobian: Float64Array; signs: Int8Array
 }
-type Result = { filters: Filter[]; residual: Curve; rms: number; peakExcess: number; spill: number; loss: number }
+type Result = { filters: Filter[]; residual: Curve; rms: number; spill: number; loss: number }
  const maxGain = 15, peakKnee = 0.6
 // Hold the neutral band to 0.1 dB per layer even at loose fit tolerances.
 // Start penalizing earlier and leave room for APO rounding and off-grid peaks.
- const spillThreshold = 0.04, maxSpill = 0.09
+ const spillThreshold = 0.04, maxSpill = 0.096
 
 // Match a first-order (zero-gain) digital section to the current residual.
 // A sparse search covers broad shapes. Narrow seeds come from the actual
@@ -21,7 +21,7 @@ function pursuit({ x, end, tolerance, peakLimit }: Problem, residual: Curve): Fi
     const threshold = i < end ? peakLimit[i] * 2 / 3 : spillThreshold
     // Give a short miss enough weight to compete with a broad residual
     // or the many neutral samples just beyond the upper limit.
-     const pressure = i >= end || peakLimit[i] < 0.8 * tolerance ? 8 : 4
+     const pressure = i >= end ? 16 : peakLimit[i] < 0.8 * tolerance ? 32 : 4
      weight[i] = (i < N ? 1 : 0) + pressure * Math.max(0, 1 - threshold / Math.abs(residual[i]))
   }
   let best = 0, seed: Filter | undefined
@@ -99,10 +99,10 @@ function solve(lower: Float64Array, rhs: Float64Array, step: Float64Array) {
 }
 
 // Bounded Levenberg-Marquardt. Refit all sections together after each
-// insertion/removal. Penalize the tail of the error distribution separately:
+// insertion. Penalize the tail of the error distribution separately:
 // a clearly audible narrow miss can have almost no effect on ten-octave RMS.
  function refine(data: Problem, start: Filter[], penalty: number, overlap: number, iterations = 16,
-   spillWeight = Math.max(8, penalty), spillKnee = spillThreshold): Result {
+   spillWeight = Math.max(8, penalty), spillKnee = spillThreshold, knee = 0): Result {
    const { curve, x, end, rate, peakLimit, knots, mass } = data
   const p = 3 * start.length, ceiling = hz(end - 1)
   if (data.jacobian.length < x.length * p) {
@@ -128,18 +128,17 @@ function solve(lower: Float64Array, rhs: Float64Array, step: Float64Array) {
         signs[i * filters.length + k] = Math.sign(db)
       }
     }
-    let sse = 0, tail = 0, peakExcess = 0, spill = 0, cancellation = 0
+    let sse = 0, tail = 0, spill = 0, cancellation = 0
     for (let i = 0; i < x.length; i++) {
       const e = Math.abs(residual[i])
       if (i >= end) spill = Math.max(spill, e)
-      else peakExcess = Math.max(peakExcess, e - peakLimit[i])
        if (i < N) sse += e * e
-       const limit = i < end ? peakKnee * peakLimit[i] : spillKnee
+       const limit = i < end ? Math.max(knee, peakKnee * peakLimit[i]) : spillKnee
        if (e > limit) tail += (e - limit) ** 2 * (i < end ? penalty : spillWeight)
        excess[i] = Math.max(0, excess[i] - Math.abs(curve[i]) - 5)
       cancellation += excess[i] ** 2
     }
-     return { filters, residual, peakExcess, spill, rms: Math.sqrt(sse / N), loss: sse + tail + overlap * cancellation }
+     return { filters, residual, spill, rms: Math.sqrt(sse / N), loss: sse + tail + overlap * cancellation }
   }
 
   let current = evaluate(start, new Float64Array(x.length))
@@ -150,7 +149,7 @@ function solve(lower: Float64Array, rhs: Float64Array, step: Float64Array) {
      rhs.fill(0)
      for (const i of knots) {
        const e = current.residual[i], offset = p * i
-       const limit = i < end ? peakKnee * peakLimit[i] : spillKnee
+       const limit = i < end ? Math.max(knee, peakKnee * peakLimit[i]) : spillKnee
        const pressure = i < end ? penalty : spillWeight
        const weight = mass[i] * ((i < N ? 1 : 0) + pressure * Math.max(0, 1 - limit / Math.abs(e)))
       for (let a = 0; a < p; a++) {
@@ -215,47 +214,8 @@ function solve(lower: Float64Array, rhs: Float64Array, step: Float64Array) {
   return current
 }
 
- // Linearize each section as [scale of its response, log center, log Q].
- // Removing it fixes all three coordinates at [-1, 0, 0]. Given the free
- // least-squares step, the extra cost of that constraint is the squared
- // displacement in the inverse metric of its 3x3 covariance block. One
- // factorization screens every deletion, including moves of nearby peaks.
- function deletions({ rate, x, knots, mass, end }: Problem, { filters, residual }: Result) {
-   const p = 3 * filters.length, bands = filters.map(f => new Band(f, rate))
-   const matrix = new Float64Array(p * p), lower = new Float64Array(p * p)
-   const row = new Float64Array(p), rhs = new Float64Array(p), step = new Float64Array(p)
-   for (const i of knots) {
-     const weight = i < end ? mass[i] : 8
-     for (let k = 0; k < bands.length; k++) row[3 * k] = bands[k].db(x[i], row, 3 * k)
-     for (let a = 0; a < p; a++) {
-       const v = weight * row[a]
-       rhs[a] += v * residual[i]
-       for (let b = 0; b <= a; b++) matrix[a * p + b] += v * row[b]
-     }
-   }
-   factor(matrix, lower, p, 0.01)
-   solve(lower, rhs, step)
-   const block = new Float64Array(9), root = new Float64Array(9)
-   const move = new Float64Array(3), dual = new Float64Array(3)
-   const scores = []
-   for (let k = 0; k < p; k += 3) {
-     for (let a = 0; a < 3; a++) {
-       rhs.fill(0)
-       rhs[k + a] = 1
-       solve(lower, rhs, row)
-       for (let b = 0; b <= a; b++) block[a * 3 + b] = row[k + b]
-       move[a] = step[k + a] + (a === 0 ? 1 : 0)
-     }
-     factor(block, root, 3, 0)
-     solve(root, move, dual)
-     scores.push({ drop: k / 3, cost: move[0] * dual[0] + move[1] * dual[1] + move[2] * dual[2] })
-   }
-   return scores.sort((a, b) => a.cost - b.cost)
- }
- 
- // Use both local shoulders, even in Compact. A quarter of the smaller
- // contrast at each end of a peak-to-dip pair leaves at least half the
- // difference intact. Don't count the upperEQ fade as another sweep mark.
+ // Protect both shoulders of a small peak, especially its tip. Don't
+ // count the upperEQ fade as another sweep mark.
  function limits(curve: Curve, end: number, tolerance: number) {
    const peak = new Float64Array(end).fill((tolerance < 0.2 ? 0.8 : 1) * tolerance)
    const last = end === N ? N - 1 : end - OCT / 12
@@ -269,18 +229,26 @@ function solve(lower: Float64Array, rhs: Float64Array, step: Float64Array) {
      const right = Math.min(i + OCT / 8, turns[j + 1] ?? last)
      const depth = Math.min(Math.abs(curve[i] - curve[left]), Math.abs(curve[i] - curve[right]))
      if (depth < 0.24) continue
-     const limit = Math.min(0.7 * tolerance, depth / 4)
-     for (let k = i - 1; k <= i + 1; k++) peak[k] = Math.min(peak[k], limit)
+     for (let k = i - 1; k <= i + 1; k++) peak[k] = Math.min(peak[k], depth / (k === i ? 5 : 4))
    }
    return peak
  }
  
- // With no slots left, relax the in-band goal rather than letting a
- // treble boost spill past the cutoff. Increase pressure in stages so the
- // centers and widths can move before the neutral band pins the gains.
- function constrainSpill(data: Problem, result: Result) {
+ // Polish each prefix independently. Penalize outliers relative to its
+ // current RMS so the worst peaks still stand out with very few slots.
+ // A bank spilling well past the cutoff can use the newest slot to
+ // cancel the tail instead. Refit all sections as the constraint tightens.
+ function polish(data: Problem, result: Result, overlap: number) {
+   if (result.spill > 0.12 && result.filters.length > 1) {
+     const edge: Filter = {
+       type: 'PK', freq: hz(data.end - 1), gain: clamp(result.residual[N], -maxGain, maxGain), q: 3,
+     }
+     result = refine(data, [...result.filters.slice(0, -1), edge], 1, overlap, 10)
+   } else if (result.spill <= 0.12) {
+     result = refine(data, result.filters, 8, overlap / 5, 8, 64, 0.05, 2 * result.rms)
+   }
    for (let weight = 256; result.spill > maxSpill && weight <= 2 ** 20; weight *= 16) {
-     result = refine(data, result.filters, 1, 0.0002, 16, weight)
+     result = refine(data, result.filters, 1, 0.0002, 8, weight)
    }
    return result
  }
@@ -307,8 +275,13 @@ function solve(lower: Float64Array, rhs: Float64Array, step: Float64Array) {
    // sections turning back to unity can have steep, opposing shoulders.
    const denseFrom = upperHz === undefined ? N - 1 : end - OCT / 4
    const mass = new Float64Array(x.length), knots = [0]
+   // Keep the entire stencil around sharp changes. A sparse gap next to
+   // a turning point otherwise lets a narrow section hide between knots.
+   let denseTo = 4
    for (let i = 1; i < N; i++) {
-     if (i < denseFrom && i % 5 && Math.abs(2 * curve[i] - curve[i - 1] - curve[i + 1]) <= 0.002) continue
+     const j = Math.min(i + 4, N - 2)
+     if (Math.abs(2 * curve[j] - curve[j - 1] - curve[j + 1]) > 0.002) denseTo = j + 4
+     if (i < denseFrom && i > denseTo && i % 5) continue
      const prev = knots[knots.length - 1], half = (i - prev) / 2
      knots.push(i)
      mass[prev] += half
@@ -329,113 +302,69 @@ function solve(lower: Float64Array, rhs: Float64Array, step: Float64Array) {
    // headroom in broad regions as well as at the protected extrema.
    const rmsLimit = tolerance < 0.2 ? 0.03 : tolerance < 0.4 ? 0.085 : 0.2
  
-   // Check APO rounding and the midpoints of the log-linear audition
-   // curve. A very steep taper or sub-grid notch may never meet all three
-   // goals. Retain the closest neutral fit, not the last insertion.
-   let closest: Filter[] | undefined, distance = Infinity
-   function checked(r: Result) {
-     if (r.rms > tolerance || r.peakExcess > 3 * tolerance || r.spill > maxSpill) return
+   // Keep the same search path for every budget, including after reserving
+   // manual slots. Replace a viable prefix only if neither the rounded RMS
+   // nor the worst error (including log-grid midpoints) gets worse.
+   let best: Filter[] = [], bestRms = Infinity, bestGrid = Infinity, bestPeak = Infinity
+   function check(r: Result) {
+     if (r.spill > maxSpill) return false
      const filters = r.filters.map(quantize)
      const bands = filters.map(f => new Band(f, rate))
-     let sse = 0, worst = 0
+     let sse = 0, grid = 0, peak = 0, accurate = true
      for (let i = 0; i < x.length; i++) {
        let error = curve[i]
        for (const band of bands) error -= band.db(x[i])
-       if (i < end) worst = Math.max(worst, Math.abs(error) / peakLimit[i])
-       else if (Math.abs(error) > maxSpill) return
-       if (i < N) sse += error * error
+       if (i < end) {
+         if (Math.abs(error) > peakLimit[i]) accurate = false
+       } else if (Math.abs(error) > maxSpill) return false
+       if (i < N) {
+         sse += error * error
+         grid = Math.max(grid, Math.abs(error))
+       }
+       peak = Math.max(peak, Math.abs(error))
        if (i && i <= end && i < N) {
          const f = hz(i - 0.5), mid = warp(f, rate)
          let miss = (curve[i - 1] + curve[i]) / 2
          for (const band of bands) miss -= band.db(mid)
-         if (upperHz !== undefined && f >= upperHz && Math.abs(miss) > maxSpill) return
-         worst = Math.max(worst, Math.abs(miss) / tolerance)
+         if (upperHz !== undefined && f >= upperHz && Math.abs(miss) > maxSpill) return false
+         peak = Math.max(peak, Math.abs(miss))
        }
      }
-     worst = Math.max(worst, Math.sqrt(sse / N) / rmsLimit)
-     if (worst <= 1) return filters
-     // A fixed budget optimizes the joint fit, not the fewest sections
-     // within a small margin of the tolerance.
-     if (maxFilters === undefined && worst < distance * 0.99) {
-       distance = worst
-       closest = filters
-     }
+     const rms = Math.sqrt(sse / N)
+     if (best.length && (rms > bestRms || grid > bestGrid || peak > bestPeak)) return false
+     best = filters
+     bestGrid = grid
+     bestPeak = peak
+     bestRms = rms
+     return accurate && rms <= rmsLimit && peak <= tolerance
    }
- 
-   // Let the topology settle under a gentle loss before pressing on the
-   // remaining misses. A failed high-pressure fit must not bias the next
-   // insertion toward a poor local minimum.
-   let overlap = 0.002
+
+   // Grow under a gentle loss; polishing a tight budget must not trap the
+   // next insertion in its local minimum. Stop on accuracy or stagnation,
+   // even for an adaptive budget or an unattainable sub-grid feature.
+   let overlap = 0.001
    let result = refine(data, [], 1, overlap)
-   let rounded = checked(result)
-   // Allow complex curves to keep growing while the fit improves. Stop
-   // when four insertions fail to reduce loss by 10%, or when the three
-   // parameters per section would outnumber the in-band observations.
+   if (check(result)) return best
    let checkpoint = Infinity, stale = 0
-   let beforeLast: Result | undefined
-   while (!rounded && result.loss > 1e-10 && 3 * (result.filters.length + 1) <= end) {
-     if (maxFilters !== undefined) {
-       if (result.filters.length >= maxFilters) break
-     } else {
-       if (closest && result.filters.length >= closest.length + 4) break
-       if (result.loss < checkpoint * 0.9) {
-         checkpoint = result.loss
-         stale = 0
-       } else if (++stale >= 4) break
-     }
+   const budget = Math.min(maxFilters ?? Infinity, Math.floor(end / 3))
+   while (result.filters.length < budget && result.loss > 1e-10) {
+     if (result.loss < checkpoint * 0.85) {
+       checkpoint = result.loss
+       stale = 0
+     } else if (++stale >= 4) break
+     if (best.length && result.filters.length >= best.length + 4) break
      const seed = pursuit(data, result.residual)
      if (!seed) break
-     const next = refine(data, [...result.filters, seed], 1, overlap)
+     const next = refine(data, [...result.filters, seed], 1, overlap, upperHz === undefined ? 10 : 12)
      if (next.loss >= result.loss * 0.999) {
        if (!overlap) break
        overlap = 0
        result = refine(data, result.filters, 1, overlap)
-       rounded = checked(result)
+       if (check(result)) break
        continue
      }
-     if (next.filters.length === maxFilters) beforeLast = result
      result = next
-     if (result.rms <= rmsLimit * 1.35 && result.peakExcess < tolerance * 0.75 && result.spill < 0.24) {
-       const trial = refine(data, result.filters, 16, overlap / 5, 22)
-       rounded = checked(trial)
-       if (rounded) result = trial
-     }
-     rounded ??= checked(result)
+     if (check(next) || check(polish(data, next, overlap))) break
    }
-   for (let pass = 0; pass < 4 && rounded && result.filters.length > 1; pass++) {
-     const candidates = deletions(data, result)
-     let best: Result | undefined
-     for (let k = 0; k < 2; k++) {
-       const start = result.filters.filter((_, i) => i !== candidates[k].drop)
-       const smaller = refine(data, start, 16, 0.00015, 12)
-       if (best && best.loss <= smaller.loss) continue
-       const reduced = checked(smaller)
-       if (reduced) {
-         best = smaller
-         rounded = reduced
-       }
-     }
-     if (!best) break
-     result = best
-   }
-   if (result.spill > spillThreshold) {
-     const cleaner = refine(data, result.filters, 16, 0.0002, 12, 48, spillThreshold / 2)
-     if (cleaner.spill < result.spill) {
-       rounded = checked(cleaner) ?? rounded
-       result = cleaner
-     }
-   }
-   if (maxFilters !== undefined && !rounded && result.spill > maxSpill) {
-     result = constrainSpill(data, result)
-     // Pursuit can spend every section on the same side of a broad
-     // shelf. Try the final slot as an opposing peak at the exact limit
-     // instead, then refit the entire bank under the same constraint.
-     if (beforeLast && beforeLast.spill > spillThreshold) {
-       const seed: Filter = { type: 'PK', freq: hz(end - 1), gain: clamp(beforeLast.residual[N], -maxGain, maxGain), q: 3 }
-       const alternative = constrainSpill(data, refine(data, [...beforeLast.filters, seed], 1, overlap))
-       if (alternative.spill <= maxSpill && (result.spill > maxSpill || alternative.rms < result.rms)) result = alternative
-     }
-     if (beforeLast && beforeLast.spill <= maxSpill && (result.spill > maxSpill || beforeLast.rms < result.rms)) result = beforeLast
-   }
-   return rounded ?? closest ?? result.filters.map(quantize)
+   return best
  }

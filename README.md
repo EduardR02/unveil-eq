@@ -20,9 +20,13 @@ In **Fine tune**, drag across the graph to hear a range on its own. Choose **Adj
 
 If you already know the filter you want, open **Manual filters** below the graph. Enter the frequency, gain and Q, or drag a numbered point while you listen. These filters stay separate from your listening choices and can extend above the upper EQ limit. The export lists them under `# Manual filters` and calculates one preamp for the full preset.
 
-In **Export → Difference**, **Peak** shows how far the file differs from your tuning at the frequency with the largest error. Under **EQ & file settings → Fit tolerance**, **Precision** can use more filters to follow narrow peaks and dips. The dB values are targets, not hard limits.
+In **Export → EQ & file settings → Export mode**, choose **Balanced** (up to 20 filters, the default), **Compact** (up to 15) or **Super Compact** (up to 10) to match your equalizer’s slots. For a different limit, choose **Custom**, set **Max filters** to a number from 1 to 64 and press Enter or leave the field. A simple EQ may need fewer filters.
 
-If your equalizer has only 10 slots, choose **Super Compact** under **Fit tolerance**. The full preset fits correction and preference together in the slots left after your active manual filters. Manual filters stay exact, and the preamp doesn’t count. If there’s no room, disable some manual filters in **Fine tune** or switch modes. This changes the file and its preview, not your tuning.
+**Precision** chooses the number of filters automatically, without a fixed limit. These modes fit correction and preference together in the full preset. Choose **Editable** to keep them in separate groups instead.
+
+Active manual filters keep their exact settings and count toward the limit. The preamp doesn’t count. If there’s no room, disable some manual filters in **Fine tune** or switch to **Precision**.
+
+Changing export mode affects the file and its preview, not your tuning. In **Export → Difference**, **Peak** shows the largest error in dB and where it occurs.
 
 ## Run locally
 

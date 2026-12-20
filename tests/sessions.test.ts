@@ -14,7 +14,7 @@ function tuned(): Session {
     ...fresh(), name: 'A pair', seed: 127, pass: 2, base: focusDirection('high', 5),
     marks: [{ lo: 7400, hi: 7600, db: -3, pass: 1, excluded: false }],
     sweepUndo: [{ kind: 'add', index: 0 }], settings: { low: 60, high: 18000, pace: 8, delay: 330 },
-    fit: { rate: 96000, tolerance: 0.15 }, resume: 'Compare', balanceEnd: 1,
+    fit: { rate: 96000, mode: 'precision' }, resume: 'Compare', balanceEnd: 1,
     choices: [{ direction: focusDirection('low', 1), value: -0.5 },
       { direction: focusDirection('mid', 2), value: 0.25, fineTune: true }],
   }

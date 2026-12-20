@@ -22,7 +22,7 @@ If you already know the filter you want, open **Manual filters** below the graph
 
 In **Export → EQ & file settings → Export mode**, choose **Balanced** (up to 20 filters, the default), **Compact** (up to 15) or **Super Compact** (up to 10) to match your equalizer’s slots. For a different limit, choose **Custom**, set **Max filters** to a number from 1 to 64 and press Enter or leave the field. A simple EQ may need fewer filters.
 
-**Precision** chooses the number of filters automatically, without a fixed limit. These modes fit correction and preference together in the full preset. Choose **Editable** to keep them in separate groups instead.
+**Precision** chooses the number of filters automatically, without a fixed limit. These modes fit correction and preference together in the full preset. Choose **Separate layers** to edit correction and preference independently in the same EQ file.
 
 Active manual filters keep their exact settings and count toward the limit. The preamp doesn’t count. If there’s no room, disable some manual filters in **Fine tune** or switch to **Precision**.
 

@@ -125,7 +125,7 @@ export const exportModes = {
   compact: { label: 'Compact', limit: 15 },
   superCompact: { label: 'Super Compact', limit: 10 },
   custom: { label: 'Custom', limit: undefined },
-  editable: { label: 'Editable', limit: undefined },
+  editable: { label: 'Separate layers', limit: undefined },
 }
 export type ExportFit = { rate: number; mode: keyof typeof exportModes; customLimit?: number }
 export const maxCustomFilters = 64
@@ -142,8 +142,7 @@ export type ExportPlan = {
 }
 export const combinedLabel = 'Correction + Preference'
 
-// Reserve the selected manual filters first. Only Editable needs two
-// independent fits; all other modes can spend every slot on the net curve.
+// Reserve manual filters first. Only separate layers need two independent fits.
 export function exportPlan(correction: Curve, preference: Curve, manual: Layer, scope: Scope,
   fit: ExportFit, upperHz?: number): ExportPlan | null {
   const { rate, mode } = fit

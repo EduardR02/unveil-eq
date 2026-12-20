@@ -97,7 +97,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
     : scope === 'preference' ? session.reviews?.some(review => !review.local)
       ? 'Preference includes Balance, range adjustments and rebalancing from earlier reviews.'
       : 'Preference includes Balance and range adjustments.'
-    : canSeparate ? mode === 'editable' ? 'Correction and preference stay in separate groups.'
+    : canSeparate ? mode === 'editable' ? 'Edit correction and preference independently in the same EQ file.'
       : 'Correction and preference are fitted together.'
     : ''
   const target = useMemo(() => {
@@ -264,7 +264,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
               {modes.map(key => {
                 if (key === 'editable' && !canSeparate && mode !== key) return null
                 const { label, limit } = exportModes[key]
-                return <option key={key} value={key}>{label}{key === 'custom' ? '' : key === 'editable' ? ' · separate layers'
+                return <option key={key} value={key}>{label}{limit === undefined ? ''
                   : key === 'precision' ? ' · automatic' : ` · up to ${limit}`}</option>
               })}
             </select></label>

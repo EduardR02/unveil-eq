@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { at, clamp, flat, hz, index } from '../src/grid'
-import { musicOffset, musicWindow, playbackStart, Player, profileFade, sweepEndpoint, sweepFrame, sweepHandoff } from '../src/audio'
+import { musicOffset, musicWindow, playbackStart, Player, profileFade, SweepBuffers, sweepEndpoint, sweepFrame, sweepHandoff } from '../src/audio'
 import { matchLoop, playbackTrim } from '../src/loudness'
 import { measureSpectrum, MusicFilter, musicTrimDb, outputGain, renderSweep, soloSections, spliceLoop, sweepLevel, toneGain } from '../src/playback-dsp'
 
@@ -178,6 +178,33 @@ test('successive edits keep both spliced sources sample-aligned throughout the f
   }
 })
 
+test('review reuses Before and Preview without replaying stale samples after edits', () => {
+  const buffers = new SweepBuffers((length, sampleRate) => {
+    const samples = new Float32Array(length)
+    return { length, sampleRate, getChannelData: () => samples }
+  })
+  const curve = flat()
+  const before = buffers.render(2048, rate, 100, 8000, curve, true, 12)
+  curve.fill(-4)
+  const preview = buffers.render(2048, rate, 100, 8000, curve, true, 12)
+  expect(preview.getChannelData()).not.toEqual(before.getChannelData())
+  expect(buffers.render(2048, rate, 100, 8000, flat(), true, 12)).toBe(before)
+  expect(buffers.render(2048, rate, 100, 8000, curve.slice(), true, 12)).toBe(preview)
+
+  function check(length: number, sampleRate: number, from: number, to: number, ceiling: number, linear: boolean) {
+    const expected = new Float32Array(length)
+    renderSweep(expected, sampleRate, from, to, curve, ceiling, linear)
+    const buffer = buffers.render(length, sampleRate, from, to, curve, true, ceiling, linear)
+    expect(buffer.getChannelData()).toEqual(expected)
+  }
+  check(2048, rate, 100, 8000, 15, false)
+  check(2048, rate, 100, 8000, 15, true)
+  check(2048, rate, 150, 8000, 15, true)
+  check(2048, rate, 150, 7000, 15, true)
+  check(2048, 44100, 150, 7000, 15, true)
+  check(2049, 44100, 150, 7000, 15, true)
+})
+
 test('ascending and descending sweeps apply dB correction at the audible instantaneous frequency', () => {
   const samples = new Float32Array(rate)
   const curve = flat().map((_, i) => clamp(6 * Math.log2(hz(i) / 1000), -6, 6))
@@ -283,6 +310,28 @@ test('100–300 Hz solo rejects sub bass and upper harmonics without boosting th
   const narrow = isolate(1000, 1000 * 2 ** (1 / 6), rate)
   expect(narrow(1000 * 2 ** (1 / 12))).toBeGreaterThan(-1.5)
   expect(narrow(800)).toBeLessThan(-29)
+})
+
+test('stereo EQ and rematches use exact log interpolation when FFT spacing or length changes', () => {
+  const a = flat().map((_, i) => 4 * Math.sin(i / 11))
+  const b = flat().map((_, i) => 7 * Math.cos(i / 13))
+  const peak = 7, db = Math.LN10 / 20
+  for (const [size, binHz] of [[64, 750], [64, 44100 / 64], [128, 44100 / 64]]) {
+    const leftPower = new Float64Array(size / 2 + 1), rightPower = new Float64Array(leftPower.length)
+    let reference = 0, equalized = 0
+    for (let i = 0; i < leftPower.length; i++) {
+      leftPower[i] = i + 1
+      rightPower[i] = size - i
+      reference += leftPower[i] + rightPower[i]
+      const l = db * (at(a, i * binHz) - peak), r = db * (at(b, i * binHz) - peak)
+      equalized += leftPower[i] * Math.exp(2 * l) + rightPower[i] * Math.exp(2 * r)
+    }
+    const power = { leftPower, rightPower, reference, binHz }
+    const trim = 10 * Math.log10(reference / equalized)
+    expect(musicTrimDb(power, a, b)).toBe(trim)
+    const filter = new MusicFilter(power)
+    expect(filter.impulse(a, new Float32Array(size), { curve: b, out: new Float32Array(size) })).toBe(trim)
+  }
 })
 
 test('without a passage, every window uses the full-song reference for EQ', () => {

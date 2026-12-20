@@ -13,16 +13,16 @@
   grid-area: frequency; text-align: left; color: var(--fg);
   font: 400 clamp(40px, 4vw, 56px)/1.1 var(--mono); letter-spacing: -.05em;
 }
-.sw-frequency span { margin-left: .4em; font-size: .45em; letter-spacing: -.02em; color: var(--muted) }
+.sw-frequency span:last-child { margin-left: .4em; font-size: .45em; letter-spacing: -.02em; color: var(--muted) }
 .sw-status { grid-area: status; align-self: end }
 .sw-status span { color: var(--fg) }
 .sw-clock, .sw-range { grid-area: time; align-self: start; font: 400 17px/1.3 var(--mono); color: var(--fg) }
-.sw-clock span { color: var(--muted) }
+.sw-clock span:last-child { color: var(--muted) }
 .sw-range { color: var(--spot) }
 
 .sw-display { padding-bottom: 32px }
 .sw-chart {
-  position: relative; isolation: isolate; height: clamp(168px, 26svh, 280px);
+  position: relative; isolation: isolate; container-type: inline-size; height: clamp(168px, 26svh, 280px);
   user-select: none; -webkit-user-select: none; touch-action: pan-y; cursor: crosshair;
 }
 .sw-axis, .sw-ribbon, .sw-progress, .sw-head, .sw-band, .sw-selection { position: absolute; pointer-events: none }
@@ -35,8 +35,9 @@
 .sw-axis > :first-child span { transform: none }
 .sw-axis > :last-child span { transform: translateX(-100%) }
 
-.sw-progress { bottom: 0; height: 2px; background: var(--mint) }
-.sw-head { inset-block: 0; width: 2px; background: var(--mint); transform: translateX(-50%) }
+.sw-progress { inset-inline: 0; bottom: 0; height: 2px; background: var(--mint) }
+.sw-head { inset-block: 0; left: 0; width: 2px; background: var(--mint) }
+.is-moving .sw-progress, .is-moving .sw-head { will-change: transform }
 .sw-head::before, .sw-head::after { content: ''; position: absolute; left: 50%; background: var(--mint) }
 .sw-head::before { top: 0; width: 12px; height: 4px; transform: translate(-50%, -50%); border-radius: 2px }
 .sw-head::after { top: 50%; width: 12px; height: 12px; transform: translate(-50%, -50%); border-radius: 50%; border: 2px solid var(--bg) }
@@ -58,7 +59,7 @@
 }
 .is-loop .sw-range span { font-size: .55em; letter-spacing: -.02em }
 .is-loop .sw-frequency { align-self: start; text-align: right; font-size: 17px; line-height: 1.3; letter-spacing: 0 }
-.is-loop .sw-frequency span { font-size: inherit; margin-left: .5em }
+.is-loop .sw-frequency span:last-child { font-size: inherit; margin-left: .5em }
 .is-loop .sw-head:focus-visible { outline-offset: 4px }
 .sw-grip {
   display: grid; place-items: center; position: absolute; z-index: 2; top: 83%; transform: translate(-50%, -50%);

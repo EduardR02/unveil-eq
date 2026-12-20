@@ -114,6 +114,43 @@ function sameCurve(a?: Curve, b?: Curve) {
   return true
 }
 
+// Remember both sides of Before/Preview, never the long one-shot pass.
+// Only PCM is shared: each seek or edit still gets a fresh source and gate.
+export class SweepBuffers<T extends Pick<AudioBuffer, 'sampleRate' | 'length' | 'getChannelData'>> {
+  private readonly recent: {
+    buffer: T; from: number; to: number; curve: Curve; ceilingPeak: number; linear: boolean
+  }[] = []
+
+  constructor(private readonly allocate: (length: number, rate: number) => T) {}
+
+  render(length: number, rate: number, from: number, to: number, curve: Curve,
+    repeat: boolean, ceilingPeak = 0, linear = false) {
+    const cache = repeat && length <= 8 * 192000
+    const { recent } = this
+    if (cache) {
+      for (let i = 0; i < recent.length; i++) {
+        const entry = recent[i]
+        if (entry.buffer.length !== length || entry.buffer.sampleRate !== rate ||
+            entry.from !== from || entry.to !== to || entry.linear !== linear ||
+            entry.ceilingPeak !== ceilingPeak || !sameCurve(entry.curve, curve)) continue
+        if (i) {
+          recent[i] = recent[0]
+          recent[0] = entry
+        }
+        return entry.buffer
+      }
+    }
+
+    const buffer = this.allocate(length, rate)
+    renderSweep(buffer.getChannelData(0), rate, from, to, curve, ceilingPeak, linear)
+    if (cache) {
+      if (recent.length === 2) recent.pop()
+      recent.unshift({ buffer, from, to, curve: curve.slice(), ceilingPeak, linear })
+    }
+    return buffer
+  }
+}
+
 type ProfileFade = { start: number; from: number; center?: number; end: number }
 
 // Blind draws and A/B/X switches always pass through the same brief equal
@@ -403,6 +440,7 @@ export class Player {
   private current?: Sweep | Scrub | Music | Live
   private pausedAt = 0
   private clock = 0
+  private readonly sweepBuffers = new SweepBuffers((length, rate) => this.context.createBuffer(1, length, rate))
   private excerpts = new WeakMap<Recording, Excerpt>()
   private solo: Solo | null = null
   private liveTap?: {
@@ -620,8 +658,7 @@ export class Player {
     const length = Math.max(1, Math.round(seconds * rate))
     const seek = sweepFrame(offsetSeconds ?? 0, rate, length, repeat)
     if (seek === length) return
-    const buffer = ctx.createBuffer(1, length, rate)
-    renderSweep(buffer.getChannelData(0), rate, from, to, curve, ceilingPeak, linear)
+    const buffer = this.sweepBuffers.render(length, rate, from, to, curve, repeat, ceilingPeak, linear)
     const source = ctx.createBufferSource(), gate = ctx.createGain()
     source.buffer = buffer
     source.loop = repeat

@@ -1,4 +1,4 @@
-import { useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { memo, useCallback, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { position } from './EQPlot'
 import { at, clamp, index, N, OCT, type Curve } from './grid'
 import { manualLimits, maxManualFilters, type ManualFilter } from './manual'
@@ -7,7 +7,7 @@ import { Icon } from './ui'
 
 export type ManualProps = {
   filters: ManualFilter[]; onFilters: (next: ManualFilter[], preview?: boolean) => void
-  manualOpen: boolean; setManualOpen: (open: boolean) => void; withoutManual: Curve
+  manualOpen: boolean; setManualOpen: (open: boolean) => void
 }
 
 export type Editor = Pick<ManualProps, 'filters' | 'onFilters'> & { selected: number; select: (i: number) => void }
@@ -116,14 +116,16 @@ export function ManualPoints({ curve, top, filters, onFilters, selected, select 
     onPointerCancel={lost} onLostPointerCapture={lost}><span>{i + 1}</span></button>)
 }
 
-function FilterRow({ filter, i, selected, select, update, remove }: {
-  filter: ManualFilter; i: number; selected: boolean; select: () => void
-  update: (patch: Partial<ManualFilter>) => void; remove: () => void
+const FilterRow = memo(function FilterRow({ filter, i, selected, select, edit }: {
+  filter: ManualFilter; i: number; selected: boolean; select: Editor['select']
+  edit: (i: number, patch: Partial<ManualFilter> | null) => void
 }) {
   const [draft, setDraft] = useState<{ key: keyof typeof manualLimits; text: string; valid: boolean } | null>(null)
   const hint = useId(), name = `Filter ${i + 1}`
+  function update(patch: Partial<ManualFilter>) { edit(i, patch) }
+  function focus() { select(i) }
   return <div className="mf-row" role="group" aria-label={name} data-selected={selected || undefined}
-    data-off={!filter.enabled || undefined} onFocus={select} onPointerDown={select}>
+    data-off={!filter.enabled || undefined} onFocus={focus} onPointerDown={focus}>
     <span className="mf-index" aria-hidden>{i + 1}</span>
     <label><span>Type</span>
       <select value={filter.type} aria-label={`${name} type`} onChange={e => update({ type: e.currentTarget.value as Kind })}>
@@ -152,17 +154,27 @@ function FilterRow({ filter, i, selected, select, update, remove }: {
         </label>
       })}
     </div>
-    <button className="icon ghost mf-delete" aria-label={`Delete filter ${i + 1}`} title="Delete filter" onClick={remove}>
+    <button className="icon ghost mf-delete" aria-label={`Delete filter ${i + 1}`} title="Delete filter" onClick={() => edit(i, null)}>
       <Icon name="trash" size={17} />
     </button>
     {draft && !draft.valid && <small id={hint} role="alert">Enter {manualLimits[draft.key].min} to {manualLimits[draft.key].max},
       up to {draft.key === 'q' ? 4 : 3} decimal places.</small>}
   </div>
-}
+})
 
 export function ManualFilters({ filters, onFilters, manualOpen, setManualOpen, selected, select, upperHz }:
   Editor & Pick<ManualProps, 'manualOpen' | 'setManualOpen'> & { upperHz?: number }) {
   const panel = useId()
+  // An unchanged row can skip drag previews, but its next edit must still
+  // preserve the latest values of every other row.
+  const current = useRef(filters)
+  useLayoutEffect(() => { current.current = filters }, [filters])
+  const edit = useCallback((i: number, patch: Partial<ManualFilter> | null) => {
+    const list = current.current
+    if (patch) return onFilters(replace(list, i, patch))
+    select(Math.max(0, Math.min(i, list.length - 2)))
+    onFilters(list.filter((_, n) => n !== i))
+  }, [onFilters, select])
   const enabled = filters.reduce((count, f) => count + Number(f.enabled), 0)
   const full = filters.length >= maxManualFilters
   return <>
@@ -190,11 +202,7 @@ export function ManualFilters({ filters, onFilters, manualOpen, setManualOpen, s
     </div>
     <div id={panel} className="mf-list" hidden={!manualOpen || !filters.length}>
       {manualOpen && filters.map((filter, i) => <FilterRow key={i} filter={filter} i={i} selected={i === selected}
-        select={() => select(i)} update={patch => onFilters(replace(filters, i, patch))}
-        remove={() => {
-          select(Math.max(0, Math.min(i, filters.length - 2)))
-          onFilters(filters.filter((_, n) => n !== i))
-        }} />)}
+        select={select} edit={edit} />)}
       {full && <small>All {maxManualFilters} filters are in use.</small>}
       {upperHz !== undefined && enabled > 0 && <small>Manual filters can extend above the {number(upperHz)} Hz upper EQ limit.</small>}
     </div>

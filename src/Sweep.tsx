@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { clamp, type Curve } from './grid'
 import { center, correction, markLimit, number, player, type Session, type Settings, type Stage, type Update } from './session'
 import { suspect } from './sweep-strength'
@@ -90,7 +90,7 @@ function markButtonRef(button: HTMLButtonElement | null) {
   return () => button.removeEventListener('touchstart', preventClick)
 }
 
-export function Sweep({ session, update, base, go, open, active }: Props) {
+export const Sweep = memo(function Sweep({ session, update, base, go, open, active }: Props) {
   const { settings, marks, pass, sweepUndo, upperHz } = session
   const [historyOpen, setHistoryOpen] = useState(true)
   const canUndo = !!sweepUndo?.length
@@ -643,4 +643,4 @@ export function Sweep({ session, update, base, go, open, active }: Props) {
       </ol>
     </div>}
   </section>
-}
+})

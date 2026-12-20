@@ -20,25 +20,24 @@ import { preference } from './inference'
 import { limitEQ } from './upperEQ'
 import { initialVolume } from './audio'
 import { add, clamp } from './grid'
-import { emptyLayer, exportPlan, response, type FitRequest, type Layer, type Scope } from './peq'
-import type { ManualFilter } from './manual'
+import { emptyLayer, exportPlan, rememberFit, type FitLookup, type FitRequest, type FitResult, type Scope } from './peq'
+import { createManualLayer, type ManualFilter } from './manual'
 
 const titles = { guide: 'What to listen for', headphones: 'Starting sound', settings: 'Settings', sessions: 'Sessions' }
 type Dialog = keyof typeof titles
-type FitResult = FitRequest & { layer: Layer }
 const noFilters: ManualFilter[] = []
 
 function useLayer(request: FitRequest | null, enabled: boolean) {
-  const [cache, setCache] = useState<FitResult[]>([])
+  const [cache, setCache] = useState<FitLookup[]>([])
   const [failure, setFailure] = useState<FitRequest | null>(null)
   const failed = request !== null && failure === request
   const layer = useMemo(() => {
     if (!request) return emptyLayer
-    const { target, rate, tolerance, upperHz, maxFilters } = request
-    // Undo and returning from Sweep can recreate identical immutable curves.
-    // Check every sample before exposing a previous fit, even before effects run.
-    return cache.find(entry => entry.rate === rate && entry.tolerance === tolerance && entry.upperHz === upperHz &&
-      entry.maxFilters === maxFilters && (entry.target === target || target.every((v, i) => v === entry.target[i])))?.layer
+    for (const lookup of cache) {
+      const match = lookup(request)
+      if (match) return match
+    }
+    return undefined
   }, [cache, request])
   useEffect(() => {
     if (!enabled || !request || layer || failed) return
@@ -47,10 +46,11 @@ function useLayer(request: FitRequest | null, enabled: boolean) {
     function fail() { if (!cancelled) setFailure(request) }
     try {
       worker = new Worker('./fit.worker.js', { type: 'module' })
-      worker.onmessage = ({ data }: MessageEvent<Layer>) => {
+      worker.onmessage = ({ data }: MessageEvent<FitResult>) => {
         if (cancelled) return
+        const lookup = rememberFit(request, data)
         setCache(previous => {
-          const recent = [{ ...request, layer: data }, ...previous]
+          const recent = [lookup, ...previous]
           if (recent.length > 4) recent.length = 4
           return recent
         })
@@ -93,11 +93,8 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
     setDraft(preview ? next : undefined)
     if (!preview && next !== session.manual) update({ manual: next.length ? next : undefined })
   }, [session.manual, update])
-  const manual = useMemo<Layer>(() => {
-    if (!filters.length || sweeping) return emptyLayer
-    const enabled = filters.filter(f => f.enabled && f.gain !== 0)
-    return enabled.length ? { filters: enabled, gain: response(enabled, fit.rate) } : emptyLayer
-  }, [filters, fit.rate, sweeping])
+  const manualLayer = useMemo(() => createManualLayer(fit.rate), [fit.rate])
+  const manual = useMemo(() => sweeping ? emptyLayer : manualLayer(filters), [filters, manualLayer, sweeping])
   const compare = stage === 'Compare', exporting = stage === 'Export'
   const listening = stage === 'Balance' || stage === 'Fine tune' || compare
   const needFile = compare || exporting

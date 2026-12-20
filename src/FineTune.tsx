@@ -11,7 +11,7 @@ import { center, db, number } from './session'
 import './fineTune.css'
 
 type PlotProps = {
-  layer: Scope; backdrop: React.ReactNode
+  layer: Scope; backdrop: React.ReactNode; manualReference: boolean
   curve: Curve; before?: Curve; range: ChoiceRange; onRangeChange: (range: ChoiceRange) => void
   solo: boolean; onSoloChange: (solo: boolean) => void; ready: boolean
 }
@@ -124,7 +124,7 @@ function useSweepMarks({ marks, strengths, fixed, picked, setPicked, pairSuggest
 
 function FrequencyPlot({ curve, before, layer, backdrop, range, onRangeChange, solo, onSoloChange, ready,
   editor, manualReference, minTop, sweep, layers, hasBase }: PlotProps & {
-  manualReference: boolean; minTop: number; editor?: Editor; sweep?: SweepPlot; layers?: React.ReactNode; hasBase: boolean
+  minTop: number; editor?: Editor; sweep?: SweepPlot; layers?: React.ReactNode; hasBase: boolean
 }) {
   const { lowHz, highHz } = range
   const low = index(lowHz), high = index(highHz)
@@ -262,7 +262,7 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, onRangeChange, s
 }
 
 export function FineTune({ onRangeChange, onTry, upperHz, setLayer, hasBase, hasCorrection, presets, review,
-  filters, onFilters, manualOpen, setManualOpen, withoutManual, ...plot }: PlotProps & ManualProps & {
+  filters, onFilters, manualOpen, setManualOpen, ...plot }: PlotProps & ManualProps & {
   onTry: () => void; upperHz?: number; setLayer?: (layer: Scope) => void; hasBase: boolean; hasCorrection: boolean
   presets: React.ReactNode; review: Review
 }) {
@@ -278,7 +278,6 @@ export function FineTune({ onRangeChange, onTry, upperHz, setLayer, hasBase, has
   const canCheck = available.length > 0
   const sweep = useSweepMarks(review, layer === 'correction' && canCheck, ready, available)
   const editable = layer === 'both' || layer === 'manual'
-  const manualReference = (manualOpen || !plot.before) && layer === 'both' && filters.some(f => f.enabled && f.gain !== 0)
   const editor = { filters, onFilters, selected, select }
   const hint = useId()
   const [draft, setDraft] = useState<{ lowHz: string; highHz: string } | null>(null)
@@ -364,7 +363,6 @@ export function FineTune({ onRangeChange, onTry, upperHz, setLayer, hasBase, has
       </button>
     </div>}
     <FrequencyPlot key={sweep ? 'review' : 'range'} {...plot} onRangeChange={change} sweep={sweep} layers={layers} hasBase={hasBase}
-      before={manualReference ? withoutManual : plot.before} manualReference={manualReference}
       minTop={filters.length && editable ? 10 : 0} editor={manualOpen && editable ? editor : undefined} />
     {sweep ? sweep.list : <>
       {presets}

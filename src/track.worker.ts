@@ -1,11 +1,16 @@
 import { analyze, type Analysis } from './excerpts'
+import { joinChannel } from './liveRing'
 import { buildPassages, type PassageIndex } from './passage'
 import { measureSpectrum, type Spectrum } from './playback-dsp'
 
-export type Samples = { sampleRate: number; channels: Float32Array<ArrayBuffer>[] }
-export type Prepared = Samples & { analysis: Analysis; power: Spectrum; passages: PassageIndex }
+type Channels = Float32Array<ArrayBuffer>[]
+export type Samples = { sampleRate: number; channels: Channels; tail?: Channels }
+export type Prepared = { sampleRate: number; channels: Channels; analysis: Analysis; power: Spectrum; passages: PassageIndex }
 
-self.onmessage = ({ data: { sampleRate, channels } }: MessageEvent<Samples>) => {
+self.onmessage = ({ data: { sampleRate, channels, tail } }: MessageEvent<Samples>) => {
+  if (tail) {
+    for (let i = 0; i < channels.length; i++) channels[i] = joinChannel(channels[i], tail[i])
+  }
   const power = measureSpectrum(sampleRate, sampleRate, channels[0], channels[1])
   const passages = buildPassages(sampleRate, channels[0], channels[1])
   const analysis = analyze(sampleRate, channels)

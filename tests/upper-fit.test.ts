@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { Band, warp } from '../src/biquad'
 import { at, flat, hz, N, type Filter } from '../src/grid'
-import { compile, fitLayer, preamp, response } from '../src/peq'
+import { compile, emptyLayer, exportPlan, fitLayer, preamp, rememberFit, response } from '../src/peq'
 import { fitBands } from '../src/peq-fit'
 import { limitEQ } from '../src/upperEQ'
 
@@ -151,6 +151,57 @@ test('custom and adaptive budgets stop at one filter for an isolated bass shelf'
     const filters = fitBands(target, rate, 0.15, undefined, budget)
     expect(filters).toHaveLength(1)
     expect(Math.abs(at(response(filters, rate), 40) - at(target, 40))).toBeLessThan(0.01)
+  }
+})
+
+test('smaller exports reuse the exact cold fit after reserving manual slots, not a truncated bank', () => {
+  const rate = 48000, upperHz = 17500
+  const correction = limitEQ(response([shelf, { type: 'PK', freq: 1300, gain: -4, q: 4 }], rate), upperHz)
+  const preference = response([{ type: 'LSC', freq: 120, gain: 3, q: 0.7 }], rate)
+  const filters: Filter[] = [{ type: 'PK', freq: 800, gain: 1, q: 2 }]
+  const manual = { filters, gain: response(filters, rate) }
+  const plan = (customLimit: number) => exportPlan(correction, preference, manual, 'both',
+    { rate, mode: 'custom', customLimit }, upperHz)!
+  const request = plan(9).first!
+  const prefixes: Filter[][] = []
+  const layer = fitLayer(request, prefixes)
+  const lookup = rememberFit(request, structuredClone({ ...layer, prefixes }))
+  expect(lookup(request)).toEqual(layer)
+  for (const limit of [5, 3, 2, 4, 8]) {
+    const next = plan(limit)
+    const cached = lookup(next.first!)!
+    const cold = fitLayer(next.first!)
+    expect(cached).toEqual(cold)
+    expect(next.finish(cached, emptyLayer)!.both.text).toBe(next.finish(cold, emptyLayer)!.both.text)
+  }
+  expect(lookup({ ...request, maxFilters: 0 })).toEqual(emptyLayer)
+  expect(lookup({ ...request, maxFilters: 9 })).toBeUndefined()
+  expect(lookup({ ...request, rate: 44100 })).toBeUndefined()
+  expect(lookup({ ...request, upperHz: 17000 })).toBeUndefined()
+  expect(lookup({ ...request, tolerance: 0.25 })).toBeUndefined()
+  const only = exportPlan(correction, preference, manual, 'correction', { rate, mode: 'custom', customLimit: 3 }, upperHz)!
+  expect(lookup(only.first!)).toBeUndefined()
+})
+
+test('a worker result without prefixes covers only the requested budget', () => {
+  const rate = 48000
+  const request = { target: response([shelf], rate), rate, tolerance: 0.15, maxFilters: 2 }
+  const layer = fitLayer(request)
+  const lookup = rememberFit(request, layer)
+  expect(lookup(request)).toEqual(layer)
+  expect(lookup({ ...request, maxFilters: 1 })).toBeUndefined()
+  expect(lookup({ ...request, maxFilters: 3 })).toBeUndefined()
+})
+
+test('adaptive fits reuse a converged bank for larger finite caps but not for zero slots', () => {
+  const rate = 48000
+  const target = response([{ type: 'LSC', freq: 115, gain: 4, q: 0.7 }], rate)
+  const request = { target, rate, tolerance: 0.15 }
+  const prefixes: Filter[][] = []
+  const layer = fitLayer(request, prefixes)
+  const lookup = rememberFit(request, { ...layer, prefixes })
+  for (const maxFilters of [0, 1, 64, Infinity]) {
+    expect(lookup({ ...request, maxFilters })).toEqual(fitLayer({ ...request, maxFilters }))
   }
 })
 

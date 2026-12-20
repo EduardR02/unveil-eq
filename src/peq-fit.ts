@@ -253,7 +253,8 @@ function solve(lower: Float64Array, rhs: Float64Array, step: Float64Array) {
    return result
  }
 
- export function fitBands(curve: Curve, rate: number, tolerance: number, upperHz?: number, maxFilters?: number): Filter[] {
+ export function fitBands(curve: Curve, rate: number, tolerance: number, upperHz?: number, maxFilters?: number,
+   save?: (budget: number, best: Filter[]) => void): Filter[] {
    if (maxFilters === 0) return []
    const end = upperHz === undefined ? N : Math.ceil(index(upperHz))
    const extra = upperHz === undefined ? 0 : OCT / 2
@@ -348,6 +349,8 @@ function solve(lower: Float64Array, rhs: Float64Array, step: Float64Array) {
    let checkpoint = Infinity, stale = 0
    const budget = Math.min(maxFilters ?? Infinity, Math.floor(end / 3))
    while (result.filters.length < budget && result.loss > 1e-10) {
+     // A cold fit capped here would return before attempting another insertion.
+     save?.(result.filters.length, best)
      if (result.loss < checkpoint * 0.85) {
        checkpoint = result.loss
        stale = 0

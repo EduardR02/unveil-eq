@@ -40,6 +40,60 @@ function suggestClip({ track, focus, frozen, reviewA, reviewB, secondFocus }: Cl
 }
 
 const idleLive: LiveState = { active: false, level: 0, silentMs: 0 }
+const liveStatus = ({ active, silentMs }: LiveState) => active ? 'active' : silentMs >= 2500 ? 'silent' : 'waiting'
+
+function useLiveMeter() {
+  const [status, setStatus] = useState(liveStatus(idleLive))
+  const latest = useRef(idleLive), repaint = useRef<(() => void) | null>(null)
+  const bind = useCallback((bar: HTMLElement | null) => {
+    if (!bar) return
+    const draw = () => {
+      if (!document.hidden) bar.style.transform = `scaleX(${clamp(latest.current.level, 0, 1)})`
+    }
+    repaint.current = draw
+    draw()
+    document.addEventListener('visibilitychange', draw)
+    return () => {
+      document.removeEventListener('visibilitychange', draw)
+      repaint.current = null
+    }
+  }, [])
+  const meter = useCallback((state: LiveState) => {
+    const previous = latest.current
+    latest.current = state
+    if (previous.level !== state.level) repaint.current?.()
+    // Audibility and the delayed silence cue must follow the stream even
+    // while the listener is in the shared tab or the music guide is open.
+    const next = liveStatus(state)
+    if (next !== liveStatus(previous)) setStatus(next)
+  }, [])
+  return { status, bind, meter }
+}
+
+type ClipProgress = { seconds: number; display?: (seconds: number) => void }
+
+function FreezeButton({ progress, freezing, canFreeze, capture }: {
+  progress: RefObject<ClipProgress>; freezing: boolean; canFreeze: boolean; capture: () => void
+}) {
+  const [bufferedSec, setBufferedSec] = useState(0)
+  useLayoutEffect(() => {
+    const current = progress.current
+    current.display = setBufferedSec
+    setBufferedSec(current.seconds)
+    return () => { current.display = undefined }
+  }, [progress])
+  const seconds = Math.min(LIVE_CLIP_SECONDS, Math.floor(bufferedSec))
+  const label = freezing ? 'Capturing…'
+    : bufferedSec >= LIVE_CLIP_SECONDS - 0.5 ? `Loop last ${LIVE_CLIP_SECONDS}s`
+    : bufferedSec >= MIN_LIVE_CLIP_SECONDS ? `Loop last ${seconds}s` : 'Loop clip'
+  return <button className="ghost dk-live-btn dk-freeze" disabled={!canFreeze} onClick={capture}
+    title={canFreeze
+      ? `Repeat the last ${seconds}s and trim the loop to compare the same passage`
+      : 'Let the track play for a couple seconds to capture a loop'}>
+    <Icon name="loop" size={15} /><span>{label}</span>
+  </button>
+}
+
 const outputError = 'Couldn’t start audio. Check your output device and press Play again.'
 async function unlockOutput() {
   try { await player.unlock(); return true }
@@ -52,20 +106,22 @@ function releaseStream(stream: MediaStream) {
 const contain = (loop: Loop, position: number) => position >= loop.start && position < loop.end ? position : loop.start
 const time = (seconds: string) => `${clock(Number(seconds))}${seconds.slice(seconds.indexOf('.'))}`
 
-async function preparePcm(sampleRate: number, channels: Float32Array<ArrayBuffer>[], signal: AbortSignal): Promise<Track> {
+async function preparePcm(sampleRate: number, channels: Samples['channels'], signal: AbortSignal, tail?: Samples['tail']): Promise<Track> {
   signal.throwIfAborted()
-  const numberOfChannels = channels.length
-  const length = channels[0].length
-  const duration = length / sampleRate
-  const worker = new Worker('./track.worker.js', { type: 'module' })
+  const length = channels[0].length + (tail?.[0].length ?? 0)
+  const worker = new Worker('./track.worker.js?v=2', { type: 'module' })
   try {
     const { channels: out, analysis, power, passages } = await new Promise<Prepared>((resolve, reject) => {
       signal.addEventListener('abort', () => reject(signal.reason), { once: true })
       worker.onerror = worker.onmessageerror = reject
       worker.onmessage = ({ data }: MessageEvent<Prepared>) => resolve(data)
-      worker.postMessage({ sampleRate, channels } satisfies Samples, channels.map(c => c.buffer))
+      // A wrapped live clip's tail aliases the same two transferred buffers.
+      worker.postMessage({ sampleRate, channels, tail } satisfies Samples, channels.map(c => c.buffer))
     })
-    const buffer = { sampleRate, numberOfChannels, length, duration, power, passages, getChannelData: (i: number) => out[i] }
+    // A worker served after a rollback may have ignored the wrapped tail.
+    if (out[0].length !== length) throw new Error('Incomplete audio returned by track worker')
+    const numberOfChannels = out.length
+    const buffer = { sampleRate, numberOfChannels, length, duration: length / sampleRate, power, passages, getChannelData: (i: number) => out[i] }
     return { buffer, wave: analysis.wave, best: clipSelector(analysis), review: reviewSelector(passages) }
   } finally { worker.terminate() }
 }
@@ -81,12 +137,15 @@ async function prepare(source: File, signal: AbortSignal): Promise<Track> {
   return preparePcm(decoded.sampleRate, channels, signal)
 }
 
-const Waveform = memo(function Waveform({ track, loop, head, elapsed, select, seek }: {
-  track: Track; loop: Loop; head: RefObject<HTMLDivElement | null>; elapsed: RefObject<HTMLSpanElement | null>
+type Playhead = RefObject<((pausedAt: number | null) => void) | null>
+
+const Waveform = memo(function Waveform({ track, loop, playhead, select, seek }: {
+  track: Track; loop: Loop; playhead: Playhead
   select: (range: Loop) => void; seek: (at: number) => void
 }) {
   const { duration } = track.buffer
   const wave = useRef<HTMLDivElement>(null), drag = useRef<ClipDrag | null>(null)
+  const editor = useRef<HTMLDivElement>(null), head = useRef<HTMLDivElement>(null), elapsed = useRef<HTMLSpanElement>(null)
   const [preview, setPreview] = useState<Loop | null>(null)
   const { start, end } = preview ?? loop
   // Subsecond recordings always loop in full. Keep even a single frame
@@ -116,6 +175,53 @@ const Waveform = memo(function Waveform({ track, loop, head, elapsed, select, se
       <use href={`#${id}-half`} transform="scale(1 -1)" />
     </g>
   }, [id, peaks, rms, width])
+
+  useLayoutEffect(() => {
+    const marker = head.current!, label = elapsed.current!
+    let pixelsPerSecond = 0, previousX = -1, second = -1, visible = true
+    let pausedAt: number | null = null, frame: number | null = null
+    function paint() {
+      const at = pausedAt ?? player.position
+      const x = pixelsPerSecond * at
+      if (x !== previousX) {
+        previousX = x
+        marker.style.transform = `translateX(${x}px)`
+      }
+      const whole = Math.floor(at)
+      if (second !== whole) {
+        second = whole
+        label.textContent = clock(at)
+      }
+      if (pausedAt === null) frame = requestAnimationFrame(paint)
+    }
+    function sync() {
+      if (frame !== null) cancelAnimationFrame(frame)
+      frame = null
+      if (pixelsPerSecond && (pausedAt !== null || visible && !document.hidden)) paint()
+    }
+    playhead.current = at => { pausedAt = at; sync() }
+    // Local CSS pixels stay aligned under zoom. Observe the whole editor
+    // for visibility so the clock keeps ticking while only the times show.
+    const resize = new ResizeObserver(([entry]) => {
+      pixelsPerSecond = entry.contentRect.width / duration
+      sync()
+    })
+    resize.observe(wave.current!)
+    const observer = new IntersectionObserver(entries => {
+      const next = entries[entries.length - 1].isIntersecting
+      if (next !== visible) { visible = next; sync() }
+    })
+    observer.observe(editor.current!)
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      playhead.current = null
+      resize.disconnect()
+      observer.disconnect()
+      observer.takeRecords()
+      document.removeEventListener('visibilitychange', sync)
+      if (frame !== null) cancelAnimationFrame(frame)
+    }
+  }, [duration, playhead])
 
   const cancel = useCallback(() => {
     const current = drag.current
@@ -159,7 +265,7 @@ const Waveform = memo(function Waveform({ track, loop, head, elapsed, select, se
         }
       }} />
   }
-  return <>
+  return <div className="dk-editor" ref={editor}>
     <div className="mu-wave" ref={wave} tabIndex={-1} onPointerDown={e => {
       if (e.button !== 0 || !e.isPrimary || drag.current) return
       e.preventDefault()
@@ -194,7 +300,7 @@ const Waveform = memo(function Waveform({ track, loop, head, elapsed, select, se
       <span><span ref={elapsed} /> / {duration < 1 ? time(to) : clock(duration)}</span>
       <span className="dk-range"><Icon name="loop" size={16} />{time(from)} – {time(to)}</span>
     </div>
-  </>
+  </div>
 })
 
 export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume'], curve: Curve, focus: ArrayLike<number>, comparison: Comparison, right?: Curve,
@@ -204,9 +310,19 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   const [musicView, setMusicView] = useState<'initial' | 'player' | 'guide'>('initial')
   const [live, setLive] = useState<LiveSource | null>(null)
   const [frozen, setFrozen] = useState<FrozenClip | null>(null)
-  const [bufferedSec, setBufferedSec] = useState(0)
+  const progress = useRef<ClipProgress>({ seconds: 0 })
+  const [bufferReady, setBufferReady] = useState(false)
+  const setBufferedSec = useCallback((seconds: number) => {
+    // Only eligibility affects the deck. Keep the countdown local to its
+    // button, retaining the latest duration while the guide replaces it.
+    const current = progress.current
+    const ready = seconds >= MIN_LIVE_CLIP_SECONDS
+    if (ready !== (current.seconds >= MIN_LIVE_CLIP_SECONDS)) setBufferReady(ready)
+    current.seconds = seconds
+    current.display?.(seconds)
+  }, [])
   const [freezing, setFreezing] = useState(false)
-  const [liveState, setLiveState] = useState<LiveState>(idleLive)
+  const { status, bind, meter } = useLiveMeter()
   const [liveError, setLiveError] = useState('')
   const [tabEnded, setTabEnded] = useState(false)
   const liveRef = useRef<LiveSource | null>(null)
@@ -271,7 +387,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   const requested = active && run !== null
   const ready = active && (liveMode ? true : !!activeTrack)
   const playing = requested && ready
-  const audible = playing && !muted && (!liveMode || liveState.active)
+  const audible = playing && !muted && (!liveMode || status === 'active')
   const heardTrack = audible ? source ?? 'tab' as const : null
   useEffect(() => {
     if (heardTrack !== null) countMusic(heardTrack instanceof File ? 'play:file' : `play:${heardTrack}`)
@@ -340,9 +456,9 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     else if (player.playingMusic) { setCursor({ at: player.position }); player.stop() }
     last.current = null
     lastLive.current = null
-    setLiveState(idleLive)
+    meter(idleLive)
     setRun(null)
-  }, [])
+  }, [meter])
   useLayoutEffect(() => {
     if (!active) return
     // Keep live capture alive when the listener switches to their music tab.
@@ -381,7 +497,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
         disconnectTab()
         setBufferedSec(0)
         setLive(null)
-        setLiveState(idleLive)
+        meter(idleLive)
         if (!frozenRef.current) {
           stop()
           setLiveError('')
@@ -402,7 +518,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       setCursor({ at: 0 })
       setBufferedSec(0)
       setError('')
-      setLiveState(idleLive)
+      meter(idleLive)
       setTabEnded(false)
       try {
         recorderRef.current = player.attachLiveBuffer(captured.stream, setBufferedSec)
@@ -429,7 +545,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     }
   }
 
-  const canFreeze = liveMode && !freezing && bufferedSec >= MIN_LIVE_CLIP_SECONDS
+  const canFreeze = liveMode && !freezing && bufferReady
   async function freezeClip() {
     const currentLive = liveRef.current, recorder = recorderRef.current
     if (!currentLive || !recorder || !canFreeze) return
@@ -446,13 +562,13 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       recorder.setRecording(false)
       const snap = await recorder.snapshot()
       if (!mounted.current || ac.signal.aborted || liveRef.current?.stream !== currentLive.stream) return
-      const trimmed = snap ? trimLiveClip(snap.left, snap.right, snap.sampleRate) : null
+      const trimmed = snap ? trimLiveClip(snap.left, snap.right, snap.sampleRate, snap.start) : null
       if (!trimmed) {
         setLiveError('Not enough audio yet — let the track play for a couple seconds.')
         if (intent.current) recorder.setRecording(true)
         return
       }
-      const prepared = await preparePcm(trimmed.sampleRate, [trimmed.left, trimmed.right], ac.signal)
+      const prepared = await preparePcm(trimmed.sampleRate, [trimmed.left, trimmed.right], ac.signal, trimmed.tail)
       if (!mounted.current || ac.signal.aborted) return
       // Inherit the current request rather than overriding a pause or turning
       // a temporary solo into playback while the snapshot was being prepared.
@@ -494,7 +610,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     wasFrozen.current = true
     pauseStamp.current = null
     setLiveError('')
-    setLiveState(idleLive)
+    meter(idleLive)
     setBufferedSec(0)
     setFrozen(null)
     setManual(null)
@@ -513,7 +629,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     setBufferedSec(0)
     setManual(null)
     setCursor({ at: 0 })
-    setLiveState(idleLive)
+    meter(idleLive)
     setLiveError('')
     setTabEnded(false)
   }
@@ -591,11 +707,6 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     if (!selection || !ready) setSolo(false)
   }, [active, stage, monitoring, selection, ready, stop])
 
-  const meter = useCallback((state: LiveState) => {
-    // Keep audibility accurate in the background without repainting a hidden meter.
-    if (document.hidden) setLiveState(previous => previous.active === state.active ? previous : state)
-    else setLiveState(state)
-  }, [])
   const startPreview = useEffectEvent(() => { void start(true) })
   useLayoutEffect(() => {
     if (monitoring) startPreview()
@@ -636,26 +747,14 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
 
   // Paint after the playback effect has installed the new track, loop or
   // seek. A child layout effect would still read the previous audio clock.
-  const head = useRef<HTMLDivElement>(null), elapsed = useRef<HTMLSpanElement>(null)
+  const playhead: Playhead = useRef(null)
   useLayoutEffect(() => {
     if (liveMode || !active || !activeTrack || !activeLoop) return
-    const { duration } = activeTrack.buffer
     const position = contain(activeLoop, cursor.at)
     // A paused loop edit can displace the cursor. Keep that visible position
     // when the next edit widens the loop again.
     if (!requested && position !== cursor.at) setCursor({ at: position })
-    let frame: number, second = -1
-    function paint() {
-      const at = playing ? player.position : position
-      head.current!.style.left = `${100 * at / duration}%`
-      if (second !== Math.floor(at)) {
-        second = Math.floor(at)
-        elapsed.current!.textContent = clock(at)
-      }
-      if (playing) frame = requestAnimationFrame(paint)
-    }
-    paint()
-    if (playing) return () => cancelAnimationFrame(frame)
+    playhead.current!(playing ? null : position)
   }, [liveMode, active, stage, activeTrack, activeLoop, cursor, playing, requested])
   const toggle = () => intent.current ? stop() : void start()
   const name = source?.name ?? ''
@@ -670,10 +769,6 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       : 'We estimate loudness from the music in your loop and update it as you trim. For very short or sparse loops, we also use nearby music.'}</p>
     <p>Choose a mode in <strong>Listening options</strong>. All modes ignore fixed volume offsets in EQs and can lower both sounds together to avoid clipping. This only affects playback.</p>
   </div>
-  const freezeSeconds = Math.min(LIVE_CLIP_SECONDS, Math.floor(bufferedSec))
-  const freezeLabel = freezing ? 'Capturing…'
-    : bufferedSec >= LIVE_CLIP_SECONDS - 0.5 ? `Loop last ${LIVE_CLIP_SECONDS}s`
-    : bufferedSec >= MIN_LIVE_CLIP_SECONDS ? `Loop last ${freezeSeconds}s` : 'Loop clip'
   const frozenTrimmed = !!frozen && !!activeLoop && (activeLoop.start > 0.05 || activeLoop.end < frozen.track.buffer.duration - 0.05)
   const back = guide ? () => setMusicView('player') : undefined
   const filesButton = songs.length ? <button className="ghost dk-live-btn" onClick={useFiles}>
@@ -723,9 +818,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       </button>
     </div>
     {liveError && <div className="row dk-error" role="alert"><span>{liveError}</span></div>}
-    {active && activeLoop && <div className="dk-editor">
-      <Waveform key={`${stage}-frozen`} track={frozen.track} loop={activeLoop} head={head} elapsed={elapsed} select={setManual} seek={seek} />
-    </div>}
+    {active && activeLoop && <Waveform key={`${stage}-frozen`} track={frozen.track} loop={activeLoop} playhead={playhead} select={setManual} seek={seek} />}
     <div id="track-info" className="dk-details" hidden={!expanded}>
       <div><h3>Captured loop</h3>
         <p>This clip lives only in memory while you compare EQs and disappears when you return to live audio or leave the page. Drag either edge to isolate a shorter phrase, or tap inside to seek.</p>
@@ -744,7 +837,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
         </button>
         <div className="dk-live-meta">
           <div className="dk-live-title">
-            <span className="dk-live-badge" data-state={!requested ? 'paused' : liveState.silentMs >= 2500 ? 'silent' : 'active'}>
+            <span className="dk-live-badge" data-state={!requested ? 'paused' : status === 'silent' ? 'silent' : 'active'}>
               <i aria-hidden />{requested ? 'Live' : 'Muted'}
             </span>
             <span className="dk-live-sep" aria-hidden>·</span>
@@ -752,21 +845,16 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
           </div>
           <div className="dk-live-sub">
             <span className="dk-live-meter" aria-hidden>
-              <i style={{ transform: `scaleX(${playing ? clamp(liveState.level, 0, 1) : 0})` }} />
+              <i ref={bind} />
             </span>
             <span className="dk-live-status">
-              {!requested ? 'Output muted · tab keeps playing' : liveState.active ? 'Streaming through EQ' : 'Waiting for tab audio…'}
+              {!requested ? 'Output muted · tab keeps playing' : status === 'active' ? 'Streaming through EQ' : 'Waiting for tab audio…'}
             </span>
           </div>
         </div>
       </div>
       <div className="dk-tools dk-live-tools" role="group" aria-label="Live tab controls">
-        <button className="ghost dk-live-btn dk-freeze" disabled={!canFreeze} onClick={() => void freezeClip()}
-          title={canFreeze
-            ? `Repeat the last ${freezeSeconds}s and trim the loop to compare the same passage`
-            : 'Let the track play for a couple seconds to capture a loop'}>
-          <Icon name="loop" size={15} /><span>{freezeLabel}</span>
-        </button>
+        <FreezeButton progress={progress} freezing={freezing} canFreeze={canFreeze} capture={() => void freezeClip()} />
         <button className="ghost dk-live-btn" onClick={() => void startTabCapture()}>
           <Icon name="tab" size={16} /><span>Switch tab</span>
         </button>
@@ -777,7 +865,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
         <Icon name="info" size={20} />
       </button>
     </div>
-    {playing && liveState.silentMs >= 2500 && <p className="dk-live-cue" role="status">
+    {playing && status === 'silent' && <p className="dk-live-cue" role="status">
       Waiting for audio from the shared tab — press Play in your music tab (if using Spotify Web and it stays silent, try YouTube or local files).
     </p>}
     {liveError && <div className="row dk-error" role="alert"><span>{liveError}</span></div>}
@@ -829,9 +917,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       <span>{error}</span>{!track && <button onClick={() => setError('')}>Retry</button>}
     </div>}
     {active && !track && !error && <div className="dk-loading" role="status">Preparing track…</div>}
-    {active && track && loop && <div className="dk-editor">
-      <Waveform key={stage} track={track} loop={loop} head={head} elapsed={elapsed} select={setManual} seek={seek} />
-    </div>}
+    {active && track && activeLoop && <Waveform key={stage} track={track} loop={activeLoop} playhead={playhead} select={setManual} seek={seek} />}
     <div id="track-info" className="dk-details" hidden={!expanded}>
       <div><h3>Loop controls</h3>
         <p><strong>Auto clip</strong> suggests a starting loop. Your selection always repeats. Drag either edge to resize it, up to the full track. Tap inside to jump to that point. Tap outside or drag to move the loop.</p>

@@ -45,8 +45,15 @@ export function preamp(filters: Filter[], rate: number): number {
   return ceiling > 0 ? -Math.ceil(100 * ceiling) / 100 : 0
 }
 
-export function fit(curve: Curve, rate: number, tolerance: number, upperHz?: number, maxFilters?: number): Filter[] {
-  return fitBands(curve, rate, tolerance, upperHz, maxFilters).sort((a, b) => a.freq - b.freq)
+function byFrequency(a: Filter, b: Filter) { return a.freq - b.freq }
+
+export function fit(curve: Curve, rate: number, tolerance: number, upperHz?: number, maxFilters?: number,
+  prefixes?: Filter[][]): Filter[] {
+  return fitBands(curve, rate, tolerance, upperHz, maxFilters, prefixes && ((budget, best) => {
+    // A failed insertion can retry this length without overlap. Only
+    // the first visit matches a cold fit that never tried the next slot.
+    if (budget <= maxCustomFilters) prefixes[budget] ??= best
+  })).sort(byFrequency)
 }
 
 // Both the response and headroom use the coefficients that APO reads.
@@ -82,9 +89,39 @@ export type Compiled = {
   both: { gain: Curve | null; text: string; headroom: number }
 }
 
-export function fitLayer({ target, rate, tolerance, upperHz, maxFilters }: FitRequest): Layer {
-  const filters = fit(target, rate, tolerance, upperHz, maxFilters)
+function layerFor(filters: Filter[], rate: number): Layer {
   return { filters, gain: filters.length ? response(filters, rate) : null }
+}
+
+export function fitLayer({ target, rate, tolerance, upperHz, maxFilters }: FitRequest, prefixes?: Filter[][]): Layer {
+  return layerFor(fit(target, rate, tolerance, upperHz, maxFilters, prefixes), rate)
+}
+
+export type FitResult = Layer & { prefixes?: Filter[][] }
+export type FitLookup = (request: FitRequest) => Layer | undefined
+
+export function rememberFit(source: FitRequest, { prefixes, ...layer }: FitResult): FitLookup {
+  const limit = source.maxFilters ?? Infinity
+  const layers = new Map<Filter[], Layer>()
+  return ({ target, rate, tolerance, upperHz, maxFilters = Infinity }) => {
+    // Older cached workers return just the requested layer.
+    if (maxFilters !== limit && (!prefixes || maxFilters > limit || maxFilters > maxCustomFilters)) return
+    if (rate !== source.rate || tolerance !== source.tolerance || upperHz !== source.upperHz) return
+    // Undo and merged exports can recreate identical immutable curves.
+    if (target !== source.target && (target.length !== source.target.length ||
+      !target.every((v, i) => v === source.target[i]))) return
+
+    // A fit stopping early already covers every remaining budget. Only
+    // evaluate a smaller bank's sorted APO response when it's requested.
+    const filters = prefixes?.[maxFilters]
+    if (!filters || filters === layer.filters) return layer
+    let cached = layers.get(filters)
+    if (!cached) {
+      cached = layerFor(filters.sort(byFrequency), rate)
+      layers.set(filters, cached)
+    }
+    return cached
+  }
 }
 
 export function combinedGain(a: Curve | null, b: Curve | null, c: Curve | null) {

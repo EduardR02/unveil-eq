@@ -243,23 +243,31 @@ export function Music({ session, update, correction, rawPreference, compensation
     (graphLayer === 'correction' && !hasCorrection) ? 'both' : graphLayer
   const graphCurve = layer === 'preference' ? preferred : layer === 'correction' ? correction :
     layer === 'manual' ? manual ?? idCurve : total
-  const beforeFineTune = useMemo(() => {
-    if (!active || !exploring || layer === 'manual') return
+  // The open editor compares against the mix without manual filters. If
+  // they're all bypassed, fall back to the last listening change as usual.
+  const overlay = layer === 'both' ? manual : null
+  const showHistory = active && exploring && layer !== 'manual' && !(manualOpen && overlay)
+  const history = useMemo(() => {
+    if (!showHistory) return
     let beforeCorrection = correction, beforePreference: Curve
     if (lastReview) {
       if (lastReview.strength === null) return
       const previous = reviewedLayers({ ...session, reviews: reviews!.slice(0, -1) })
-      beforeCorrection = limitEQ(previous.correction, upperHz)
+      if (layer === 'correction') return limitEQ(previous.correction, upperHz)
+      if (layer === 'both') beforeCorrection = limitEQ(previous.correction, upperHz)
       beforePreference = limitEQ(add(rawPreference, previous.compensation), upperHz)
     } else {
       if (!last?.fineTune || !last.value || layer === 'correction') return
       beforePreference = limitEQ(add(preference(choices.slice(0, -1)), compensation), upperHz)
     }
-    const before = layer === 'correction' ? beforeCorrection : layer === 'preference' ? beforePreference :
-      add(beforeCorrection, beforePreference)
-    if (layer === 'both' && manual) for (let i = 0; i < before.length; i++) before[i] += manual[i]
+    return layer === 'preference' ? beforePreference : add(beforeCorrection, beforePreference)
+  }, [showHistory, layer, session.base, marks, sweepMode, reviews, lastReview, last, choices, rawPreference, compensation, correction, upperHz])
+  const beforeFineTune = useMemo(() => {
+    if (!history) return
+    const before = overlay ? add(history, overlay) : history
     return before.some((gain, i) => Math.abs(gain - graphCurve[i]) >= 1e-6) ? before : undefined
-  }, [active, exploring, layer, session, reviews, lastReview, last, choices, rawPreference, compensation, correction, manual, upperHz, graphCurve])
+  }, [history, overlay, graphCurve])
+  const manualReference = !!overlay && !beforeFineTune
   const adjustment = fine && (probe ?? (last?.fineTune && last))
   const repeatBlocked = upperHz !== undefined && !!last?.range && last.range.lowHz >= upperHz
   const adjustmentLabel = useMemo(() => adjustment && adjustmentName(adjustment), [adjustment])
@@ -711,9 +719,10 @@ export function Music({ session, update, correction, rawPreference, compensation
         </div>
       </RefinePad>
     </section> : exploring ? active && <>
-      <FineTune curve={graphCurve} before={beforeFineTune} backdrop={spectrum} range={selection} upperHz={upperHz} onRangeChange={setSelection}
+      <FineTune curve={graphCurve} before={manualReference ? withoutManual : beforeFineTune} manualReference={manualReference}
+        backdrop={spectrum} range={selection} upperHz={upperHz} onRangeChange={setSelection}
         layer={layer} setLayer={hasCorrection || filters.length ? setGraphLayer : undefined} hasBase={!!session.base.length}
-        {...{ filters, onFilters, manualOpen, setManualOpen, withoutManual, hasCorrection }}
+        {...{ filters, onFilters, manualOpen, setManualOpen, hasCorrection }}
         solo={deck.solo} onSoloChange={deck.setSolo} ready={deck.ready} onTry={() => tryRange(selection)}
         review={{ marks, strengths, audibleMarks, fixed, picked, setPicked, pairSuggestion, openPad, onTry: indices => checkMarks(indices, false),
           options: <SweepStrength session={session} update={update} compact

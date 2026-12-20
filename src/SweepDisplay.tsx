@@ -98,17 +98,23 @@ type Drag = { id: number; node: HTMLDivElement } & (
 
 export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, marks, selection, holding, ended,
   seek, place, scrubbing, scrub, endScrub }: Props) {
-  const [live, setLive] = useState(cursor)
+  const live = useRef(cursor)
+  const chartNode = useRef<HTMLDivElement>(null)
   const head = useRef<HTMLDivElement>(null)
+  const progress = useRef<HTMLDivElement>(null)
+  const heldBand = useRef<HTMLDivElement>(null)
+  const readout = useRef<HTMLSpanElement>(null)
+  const detail = useRef<HTMLSpanElement>(null)
   const drag = useRef<Drag | null>(null)
   const [preview, setPreview] = useState<Mark | null>(null)
   const [chart, setChart] = useState<DOMRectReadOnly>()
-  const measure = useCallback((element: HTMLDivElement | null) => {
-    if (!element) return
+  const pack = marks.length > 1
+  useLayoutEffect(() => {
+    if (!pack) return
     const observer = new ResizeObserver(([entry]) => setChart(entry.contentRect))
-    observer.observe(element)
+    observer.observe(chartNode.current!)
     return () => observer.disconnect()
-  }, [])
+  }, [pack])
   const release = useCallback(() => {
     const current = drag.current
     if (!current) return
@@ -137,37 +143,78 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, m
     }
   }, [adjusting, selection, release])
 
-  const finish = useEffectEvent(ended)
+  const { low, high } = view
+  const span = Math.log2(high / low)
+  const axis = useMemo(() => ticks(low, high, span), [low, high, span])
+  const bands = useMemo(() => markBands(marks, low, high, span, chart), [marks, low, high, span, chart])
+  const position = useCallback((f: number) => clamp(Math.log2(f / low) / span, 0, 1), [low, span])
+  const seconds = useMemo(() => Math.round(duration(low, high, settings)), [low, high, settings])
+  const loop = !!selection
+
+  // Keep audio frames and pointer samples out of React. Repaint on a change of
+  // ruler or mode even if the next sample is still at the same frequency.
+  const paint = useMemo(() => {
+    let last = 0, second = -1, lastLo = 0, lastHi = 0
+    return (value: number) => {
+      live.current = value
+      const freq = clamp(value, low, high)
+      if (freq === last) return
+      const x = position(freq), extent = reverse ? 1 - x : x
+      head.current!.style.transform = `translateX(${100 * x}cqw) translateX(-50%)`
+      progress.current!.style.transform = `scaleX(${extent})`
+      const rounded = Math.round(freq)
+      if (rounded !== Math.round(last)) {
+        const text = number(rounded)
+        readout.current!.textContent = text
+        const slider = loop ? head.current! : chartNode.current!
+        slider.setAttribute('aria-valuenow', String(rounded))
+        slider.setAttribute('aria-valuetext', `${text} hertz`)
+      }
+      last = freq
+      if (loop) return
+      if (holding) {
+        // A press can arrive between audio frames. Never extend the tap
+        // backwards to the preceding frame.
+        const end = reverse ? Math.min(holding, freq) : Math.max(holding, freq)
+        const { lo, hi } = capture(holding, end, settings, reverse)
+        if (lo !== lastLo) heldBand.current!.style.left = `${100 * position(lo)}%`
+        if (hi !== lastHi) heldBand.current!.style.right = `${100 - 100 * position(hi)}%`
+        if (Math.round(lo) !== Math.round(lastLo) || Math.round(hi) !== Math.round(lastHi)) {
+          detail.current!.textContent = `${number(lo)}–${number(hi)}`
+        }
+        lastLo = lo
+        lastHi = hi
+      } else {
+        // Only time changes with sweep mode; the ruler always shows octaves.
+        const elapsed = settings.linearSeconds === undefined ? extent : fraction(reverse ? high : low, reverse ? low : high, freq, true)
+        const next = Math.floor(seconds * elapsed)
+        if (next !== second) detail.current!.textContent = clock(next)
+        second = next
+      }
+    }
+  }, [low, high, position, reverse, loop, holding, settings, seconds])
+
+  useLayoutEffect(() => {
+    paint(playing || scrubbing ? live.current : cursor)
+  }, [paint, playing, scrubbing, cursor])
+  const sample = useEffectEvent(() => {
+    const frequency = player.frequency
+    if (!frequency) { ended(); return false }
+    paint(frequency)
+    return true
+  })
   // Cancel the frame in the same commit that stops the sweep, before a
   // stopped player can be mistaken for natural completion.
   useLayoutEffect(() => {
     if (!playing || scrubbing) return
     let frame = requestAnimationFrame(track)
     function track() {
-      const frequency = player.frequency
-      if (!frequency) return finish()
-      setLive(frequency)
-      frame = requestAnimationFrame(track)
+      if (sample()) frame = requestAnimationFrame(track)
     }
     return () => cancelAnimationFrame(frame)
   }, [playing, scrubbing])
 
-  const { low, high } = view
-  const span = Math.log2(high / low)
-  const axis = useMemo(() => ticks(low, high, span), [low, high, span])
-  const bands = useMemo(() => markBands(marks, low, high, span, chart), [marks, low, high, span, chart])
-  const position = useCallback((f: number) => clamp(Math.log2(f / low) / span, 0, 1), [low, span])
-  const freq = clamp(playing || scrubbing ? live : cursor, low, high)
-  const rounded = Math.round(freq)
-  const readout = useMemo(() => number(rounded), [rounded])
-  const x = position(freq), progress = reverse ? 1 - x : x
-  // Only time changes with sweep mode; the ruler always shows octaves.
-  const seconds = useMemo(() => Math.round(duration(low, high, settings)), [low, high, settings])
-  const elapsed = settings.linearSeconds === undefined ? progress : fraction(reverse ? high : low, reverse ? low : high, freq, true)
-  // A press can arrive between audio frames. Show the tap box immediately
-  // without extending it backwards to the preceding frame.
-  const mark = preview ?? selection ?? (holding ? capture(holding, reverse ? Math.min(holding, freq) : Math.max(holding, freq), settings, reverse) : null)
-  // Keep the full-rate cursor independent of the stationary selection and its labels.
+  const mark = preview ?? selection
   const overlay = useMemo(() => {
     if (!mark) return
     const percent = (f: number) => `${100 * position(f)}%`
@@ -185,7 +232,14 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, m
     })
     return { range, band, handles }
   }, [mark, selection, adjusting, position, scrubbing, settings.low, settings.high])
-  const status = holding ? 'Marking' : scrubbing ? 'Scrubbing' : playing ? (selection ? 'Looping' : 'Playing') : selection ? 'Paused' : progress >= 1 ? 'Complete' : progress > 0 ? 'Paused' : 'Ready'
+  function status() {
+    if (holding) return 'Marking'
+    if (scrubbing) return 'Scrubbing'
+    if (playing) return selection ? 'Looping' : 'Playing'
+    if (selection) return 'Paused'
+    const extent = reverse ? 1 - position(cursor) : position(cursor)
+    return extent >= 1 ? 'Complete' : extent > 0 ? 'Paused' : 'Ready'
+  }
 
   function key(e: KeyboardEvent) {
     if (e.altKey || e.ctrlKey || e.metaKey) return
@@ -196,7 +250,10 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, m
     if (holding || scrubbing || drag.current) return
     const grip = (e.target as HTMLElement).dataset.grip as Grip | undefined
     if (selection && grip) place(move(selection, grip, delta, settings))
-    else seek(clamp(freq * 2 ** delta, low, high))
+    else {
+      const freq = playing ? clamp(live.current, low, high) : cursor
+      seek(clamp(freq * 2 ** delta, low, high))
+    }
   }
   function down(e: PointerEvent<HTMLDivElement>) {
     if (holding || scrubbing || drag.current || e.button !== 0 || !e.isPrimary) return
@@ -215,7 +272,7 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, m
       const at = (x: number) => x <= left ? low : x >= right ? high : low * 2 ** ((x - left) * scale)
       drag.current = { node, id, at }
       const target = at(e.clientX)
-      setLive(target)
+      live.current = target
       scrub(target)
     }
   }
@@ -226,7 +283,7 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, m
     if ('at' in current) {
       if (!scrubbing) return
       const target = current.at(e.clientX)
-      setLive(target)
+      paint(target)
       if (done) endScrub(target)
       else scrub(target)
     } else {
@@ -246,16 +303,17 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, m
 
   const slider = {
     role: 'slider', tabIndex: 0, 'aria-label': selection ? 'Seek loop' : 'Seek sweep',
-    'aria-valuemin': Math.round(low), 'aria-valuemax': Math.round(high), 'aria-valuenow': rounded,
-    'aria-valuetext': `${readout} hertz`, 'aria-disabled': !!holding || adjusting || scrubbing,
+    'aria-valuemin': Math.round(low), 'aria-valuemax': Math.round(high), 'aria-disabled': !!holding || adjusting || scrubbing,
   }
-  return <div className={'sw-display' + (selection ? ' is-loop' : '')}>
+  return <div className={'sw-display' + (selection ? ' is-loop' : '') + (playing || scrubbing ? ' is-moving' : '')}>
     <div className="sw-readouts">
-      <div className="sw-frequency">{readout}<span>Hz</span></div>
-      <div className="sw-status" role="status">Pass {pass} · <span>{status}</span></div>
-      {overlay?.range ?? <div className="sw-clock">{clock(seconds * elapsed)} <span>/ {clock(seconds)}</span></div>}
+      <div className="sw-frequency"><span ref={readout} /><span>Hz</span></div>
+      <div className="sw-status" role="status">Pass {pass} · <span>{status()}</span></div>
+      {overlay?.range ?? <div className={holding ? 'sw-range' : 'sw-clock'} aria-live={holding ? 'off' : undefined}>
+        <span ref={detail} /> <span>{holding ? 'Hz' : `/ ${clock(seconds)}`}</span>
+      </div>}
     </div>
-    <div className="sw-chart" ref={marks.length > 1 ? measure : undefined}
+    <div className="sw-chart" ref={chartNode}
       {...selection ? { role: 'group', 'aria-label': 'Adjust marked frequencies' } : slider}
       title="Click or drag to hear a tone" onKeyDown={key} onPointerDown={down}
       onPointerMove={e => pointer(e, false)} onPointerUp={e => pointer(e, true)} onPointerCancel={cancel}
@@ -263,9 +321,9 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, m
       <div className="sw-axis" aria-hidden>{axis}</div>
       {ribbon}
       {bands}
-      <div className="sw-progress" style={{ left: reverse ? `${100 * x}%` : 0, width: `${100 * progress}%` }} />
-      <div className="sw-head" ref={head} {...selection && slider} style={{ left: `${100 * x}%` }} />
-      {overlay?.band}
+      <div className="sw-progress" ref={progress} style={{ transformOrigin: reverse ? 'right' : 'left' }} />
+      <div className="sw-head" ref={head} {...selection && slider} />
+      {overlay?.band ?? (!!holding && <div className="sw-selection" ref={heldBand} />)}
       {overlay?.handles}
     </div>
   </div>

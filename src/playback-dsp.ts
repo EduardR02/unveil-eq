@@ -168,25 +168,40 @@ export const maxMusicTrimDb = 24
 // differences between channels, including on mono material heard in both ears.
 export function commonPeak(curve: Curve, right?: Curve) {
   let peak = -Infinity
-  for (const db of curve) peak = Math.max(peak, db)
-  if (right) for (const db of right) peak = Math.max(peak, db)
+  for (let i = 0; i < curve.length; i++) peak = Math.max(peak, curve[i])
+  if (right) for (let i = 0; i < right.length; i++) peak = Math.max(peak, right[i])
   return peak
 }
 
-function logGain(curve: Curve, i: number, binHz: number, peak: number) {
-  return DB * ((binHz ? at(curve, i * binHz) : curve[i]) - peak)
+// Only the FFT spacing and length determine these fractional EQ indices.
+// Share one output grid across songs, both channels and standalone rematches.
+let lastGrid: { binHz: number; positions: Float64Array } | undefined
+
+function spectrumGrid({ binHz, leftPower }: Spectrum) {
+  if (lastGrid?.binHz === binHz && lastGrid.positions.length === leftPower.length) return lastGrid.positions
+  const positions = new Float64Array(leftPower.length)
+  for (let i = 0; i < positions.length; i++) positions[i] = clamp(index(i * binHz), 0, N - 1)
+  lastGrid = { binHz, positions }
+  return positions
+}
+
+function logGain(curve: Curve, i: number, grid: Float64Array | undefined, peak: number) {
+  if (!grid) return DB * (curve[i] - peak)
+  const p = grid[i], j = Math.floor(p)
+  const db = curve[j] + (p - j) * (curve[Math.min(j + 1, N - 1)] - curve[j])
+  return DB * (db - peak)
 }
 
 // With matching FFT bins the log gains are already in the transform buffers.
 function trimForPeak(power: Spectrum | LoopPower, curve: Curve, right: Curve | undefined, peak: number, rendered?: FFT) {
   const { leftPower, rightPower, reference } = power
   if (!reference) return 0
-  const binHz = 'binHz' in power ? power.binHz : 0
+  const grid = !rendered && 'binHz' in power ? spectrumGrid(power) : undefined
   let equalized = 0
   for (let i = 0; i < leftPower.length; i++) {
-    const l = rendered ? rendered.real[i] : logGain(curve, i, binHz, peak)
+    const l = rendered ? rendered.real[i] : logGain(curve, i, grid, peak)
     if (right) {
-      const r = rendered ? rendered.imag[i] : logGain(right, i, binHz, peak)
+      const r = rendered ? rendered.imag[i] : logGain(right, i, grid, peak)
       equalized += leftPower[i] * Math.exp(2 * l) + rightPower[i] * Math.exp(2 * r)
     } else {
       equalized += (leftPower[i] + rightPower[i]) * Math.exp(2 * l)
@@ -220,10 +235,11 @@ export class MusicFilter {
     const { binHz } = this.power
     const { real, imag } = fft
     const peak = commonPeak(curve, right?.curve)
+    const grid = spectrumGrid(this.power)
     for (let i = 0; i <= size / 2; i++) {
       const mirror = i ? size - i : 0
-      real[i] = real[mirror] = logGain(curve, i, binHz, peak)
-      if (right) imag[i] = imag[mirror] = logGain(right.curve, i, binHz, peak)
+      real[i] = real[mirror] = logGain(curve, i, grid, peak)
+      if (right) imag[i] = imag[mirror] = logGain(right.curve, i, grid, peak)
     }
     const rendered = passage && 'binHz' in passage && passage.binHz === binHz ? fft : undefined
     const trim = passage ? trimForPeak(passage, curve, right?.curve, peak, rendered) : 0

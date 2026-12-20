@@ -114,6 +114,29 @@ test('jointly fits a smooth preference plus overlapping non-biquad corrections',
   checkFit(target, 48000, 0.25)
 })
 
+test('Precision needs no extra sections for two overlapping cuts and boosts on a broad rise', () => {
+  const rate = 48000, tolerance = 0.15
+  const source: Filter[] = [
+    { type: 'PK', freq: 7500, gain: 2, q: 1.5 },
+    { type: 'PK', freq: 9000, gain: -2, q: 6 },
+    { type: 'PK', freq: 9700, gain: -1.4, q: 8 },
+    { type: 'PK', freq: 10500, gain: 2, q: 9 },
+    { type: 'PK', freq: 11300, gain: 1.6, q: 6 },
+  ]
+  const filters = fit(response(source, rate), rate, tolerance)
+  expect(filters.length).toBeLessThanOrEqual(source.length)
+  // The source gives an exact reference even halfway between fitted samples.
+  let peak = 0
+  for (let i = 0; i <= N - 1; i += 0.5) {
+    const f = hz(i)
+    let error = 0
+    for (const band of source) error += reference(band, rate, f)
+    for (const band of filters) error -= reference(band, rate, f)
+    peak = Math.max(peak, Math.abs(error))
+  }
+  expect(peak).toBeLessThanOrEqual(tolerance)
+})
+
 // A loose timeout guards against runaway model growth on a real-sized fit.
 test('fits twelve interacting treble resonances without a fixed band budget', () => {
   const source = Array.from({ length: 12 }, (_, i): Filter => ({
@@ -163,7 +186,25 @@ function trebleExport(features: [gain: number, center: number, sigma: number][],
   expect(correction.filters.length).toBeGreaterThan(0)
   const { curve } = reopen(compile(correction, { filters: [], gain: null }, rate), 'both')
   expect(Math.abs(at(curve, upperHz))).toBeLessThanOrEqual(0.1)
-  return { filters: correction.filters, peakError: maxError(curve, target) }
+  return { filters: correction.filters, peakError: maxError(curve, target), curve, target }
+}
+
+for (const [mode, tolerance] of [['Compact', 0.5], ['Balanced', 0.25], ['Precision', 0.15]] as const) {
+  test(`${mode} keeps both shoulders of a small treble peak on a falling slope`, () => {
+    const { curve, target } = trebleExport([
+      [1.6, 9400, 0.28], [-1.1, 10700, 0.08], [0.75, 11200, 0.03],
+      [-0.45, 11600, 0.05], [0.45, 12100, 0.04],
+    ], tolerance)
+    // A flat segment can meet the pointwise budget but lose the peak.
+    // Keep at least half the requested rise from each neighboring trough.
+    const tip = at(curve, 11200), expected = at(target, 11200)
+    expect(Math.abs(tip - expected)).toBeLessThanOrEqual(tolerance)
+    for (const f of [10700, 11600]) {
+      const shoulder = at(curve, f), wanted = at(target, f)
+      expect(Math.abs(shoulder - wanted)).toBeLessThanOrEqual(tolerance)
+      expect(tip - shoulder).toBeGreaterThanOrEqual((expected - wanted) / 2)
+    }
+  })
 }
 
 test('Balanced exports a small isolated treble cut even when its overall RMS is low', () => {

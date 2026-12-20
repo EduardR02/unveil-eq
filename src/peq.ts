@@ -1,7 +1,7 @@
 import { N, add, flat, hz } from './grid'
 import type { Curve, Filter } from './grid'
 import { fitBands } from './peq-fit'
-import { Band, warp } from './biquad'
+ import { Band, quantize, warp } from './biquad'
 
 export function response(filters: Filter[], rate: number): Curve {
   const out = flat()
@@ -45,13 +45,9 @@ export function preamp(filters: Filter[], rate: number): number {
   return ceiling > 0 ? -Math.ceil(100 * ceiling) / 100 : 0
 }
 
-function quantize(f: Filter): Filter {
-  return { type: f.type, freq: +f.freq.toFixed(3), gain: +f.gain.toFixed(3), q: +f.q.toFixed(4) }
-}
-
-export function fit(curve: Curve, rate: number, tolerance: number, upperHz?: number): Filter[] {
-  return fitBands(curve, rate, tolerance, upperHz).map(quantize).sort((a, b) => a.freq - b.freq)
-}
+ export function fit(curve: Curve, rate: number, tolerance: number, upperHz?: number): Filter[] {
+   return fitBands(curve, rate, tolerance, upperHz).sort((a, b) => a.freq - b.freq)
+ }
 
 // Both the response and headroom use the coefficients that APO reads.
 function file(correction: Filter[], preference: Filter[], manual: Filter[], rate: number, title?: string) {

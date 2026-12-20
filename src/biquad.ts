@@ -2,6 +2,11 @@ import type { Filter } from './grid'
 
 const DB = 10 / Math.LN10
 
+// The coefficients that survive serialization to the APO file.
+export function quantize(f: Filter): Filter {
+  return { type: f.type, freq: +f.freq.toFixed(3), gain: +f.gain.toFixed(3), q: +f.q.toFixed(4) }
+}
+
 // Squared bilinear frequency. Working here instead of evaluating z^-1
 // polynomials avoids catastrophic cancellation in low bass at high rates.
 export const warp = (f: number, rate: number) => f >= rate / 2 ? Infinity : Math.tan(Math.PI * f / rate) ** 2

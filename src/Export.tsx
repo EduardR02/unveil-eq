@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { N, type Curve, type Filter } from './grid'
+import { hz, N, type Curve, type Filter } from './grid'
 import { ResponsePlot } from './EQPlot'
 import { combinedGain, presetFor, scopes, type Compiled, type Layer, type Scope } from './peq'
 import { db, number, saveFile, type Session, type Stage } from './session'
@@ -85,14 +85,19 @@ export function Export({ session, saved, title, correction, preference, manual, 
   const preset = useMemo(() => compiled && presetFor(compiled, scope), [compiled, scope])
   const errors = useMemo(() => {
     if (!errorView || manualOnly || !preset || !target) return null
-    let sum = 0, peak = 0
+    let sum = 0, peak = 0, peakIndex = 0
     const curve = preset.gain.map((gain, i) => {
       const delta = gain - target[i]
       sum += delta * delta
-      peak = Math.max(peak, Math.abs(delta))
+      const magnitude = Math.abs(delta)
+      if (magnitude > peak) {
+        peak = magnitude
+        peakIndex = i
+      }
       return delta
     })
-    return { curve, peak, rms: Math.sqrt(sum / N) }
+    const peakDb = peak.toFixed(2)
+    return { curve, peakDb, peakHz: peakDb === '0.00' ? null : hz(peakIndex), rms: Math.sqrt(sum / N) }
   }, [errorView, manualOnly, preset, target])
   const traces = useMemo<Trace[]>(() => {
     if (!target) return []
@@ -193,7 +198,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
           <div className="ex-legend">{traces.map(t => <span className={`eq-${t.tone}`} key={t.tone}>{t.label}</span>)}</div>
           {errors && <dl className="ex-metrics">
             <div><dt>RMS</dt><dd>{errors.rms.toFixed(2)} dB</dd></div>
-            <div><dt>Peak</dt><dd>{errors.peak.toFixed(2)} dB</dd></div>
+            <div><dt>Peak</dt><dd>{errors.peakDb} dB{errors.peakHz !== null && ` at ${number(errors.peakHz)} Hz`}</dd></div>
           </dl>}
         </div>
         {!manualOnly && (preset || canShowLayers) && <div className="ex-tools row wrap">
@@ -233,7 +238,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
         </select><small>Match the sample rate in Windows Sound settings.</small></label>
         <label>Fit tolerance<select disabled={manualOnly} value={tolerance} onChange={e => configure(rate, +e.target.value)}>
           {tolerances.map(t => <option key={t.value} value={t.value}>{t.label} · {t.value.toFixed(2)} dB</option>)}
-        </select><small>{manualOnly ? 'Manual filters use your exact values.' : 'Precision follows your tuning more closely. Compact can use fewer filters.'}</small></label>
+        </select><small>{manualOnly ? 'Manual filters use your exact values.' : 'Precision can use more filters to follow narrow peaks and dips. Compact favors fewer filters.'}</small></label>
       </div>}
       <LimitForm key={upperHz} upperHz={upperHz} setUpperHz={setUpperHz} hasManual={hasManual} />
     </details>

@@ -3,11 +3,11 @@ import type { Curve, Filter } from './grid'
 import { Band, warp } from './biquad'
 
 type Problem = {
-  curve: Curve; x: Curve; end: number; rate: number; tolerance: number
+  curve: Curve; x: Curve; end: number; rate: number; tolerance: number; peakLimit: Curve
   jacobian: Float64Array; signs: Int8Array
 }
-type Result = { filters: Filter[]; residual: Curve; rms: number; peak: number; spill: number; loss: number }
-const maxGain = 15, penalty = 16
+type Result = { filters: Filter[]; residual: Curve; rms: number; peakExcess: number; spill: number; loss: number }
+const maxGain = 15, penalty = 16, peakKnee = 2.65 / 3
 // Hold the neutral band to 0.1 dB per layer even at loose fit tolerances.
 // Start penalizing earlier and leave room for APO rounding and off-grid peaks.
 const spillThreshold = 0.05, maxSpill = 0.09
@@ -15,11 +15,14 @@ const spillThreshold = 0.05, maxSpill = 0.09
 // Match a first-order (zero-gain) digital section to the current residual.
 // A sparse search covers broad shapes. Narrow seeds come from the actual
 // extrema and half-height widths, not a prescribed set of center frequencies.
-function pursuit({ x, end, tolerance }: Problem, residual: Curve): Filter | undefined {
+function pursuit({ x, end, tolerance, peakLimit }: Problem, residual: Curve): Filter | undefined {
   const weight = new Float64Array(x.length)
   for (let i = 0; i < x.length; i++) {
-    const threshold = i < end ? 2 * tolerance : spillThreshold
-    weight[i] = 1 + (i < end ? 4 : penalty) * Math.max(0, 1 - threshold / Math.abs(residual[i]))
+    const threshold = i < end ? peakLimit[i] * 2 / 3 : spillThreshold
+    // Give a short miss enough weight to compete with a broad residual
+    // or the many neutral samples just beyond the upper limit.
+    const pressure = i >= end ? penalty : peakLimit[i] < tolerance ? 8 : 4
+    weight[i] = 1 + pressure * Math.max(0, 1 - threshold / Math.abs(residual[i]))
   }
   let best = 0, seed: Filter | undefined
   function tryBand(type: Filter['type'], center: number, q: number) {
@@ -99,8 +102,8 @@ function solve(lower: Float64Array, rhs: Float64Array, step: Float64Array) {
 // insertion/removal. Penalize the tail of the error distribution separately:
 // a clearly audible narrow miss can have almost no effect on ten-octave RMS.
 function refine(data: Problem, start: Filter[], penalty: number, overlap: number): Result {
-  const { curve, x, end, rate, tolerance } = data
-  const p = 3 * start.length, threshold = 2.65 * tolerance, ceiling = hz(end - 1)
+  const { curve, x, end, rate, peakLimit } = data
+  const p = 3 * start.length, ceiling = hz(end - 1)
   if (data.jacobian.length < x.length * p) {
     data.jacobian = new Float64Array(x.length * p * 2)
     data.signs = new Int8Array(x.length * start.length * 2)
@@ -124,18 +127,18 @@ function refine(data: Problem, start: Filter[], penalty: number, overlap: number
         signs[i * filters.length + k] = Math.sign(db)
       }
     }
-    let sse = 0, tail = 0, peak = 0, spill = 0, cancellation = 0
+    let sse = 0, tail = 0, peakExcess = 0, spill = 0, cancellation = 0
     for (let i = 0; i < x.length; i++) {
       const e = Math.abs(residual[i])
       if (i >= end) spill = Math.max(spill, e)
-      peak = Math.max(peak, e)
+      else peakExcess = Math.max(peakExcess, e - peakLimit[i])
       sse += e * e
-      const limit = i < end ? threshold : spillThreshold
+      const limit = i < end ? peakKnee * peakLimit[i] : spillThreshold
       if (e > limit) tail += (e - limit) ** 2
       excess[i] = Math.max(0, excess[i] - Math.abs(curve[i]) - 2)
       cancellation += excess[i] ** 2
     }
-    return { filters, residual, peak, spill, rms: Math.sqrt(sse / N), loss: sse + penalty * tail + overlap * cancellation }
+    return { filters, residual, peakExcess, spill, rms: Math.sqrt(sse / N), loss: sse + penalty * tail + overlap * cancellation }
   }
 
   let current = evaluate(start, new Float64Array(x.length))
@@ -146,7 +149,7 @@ function refine(data: Problem, start: Filter[], penalty: number, overlap: number
     rhs.fill(0)
     for (let i = 0; i < x.length; i++) {
       const e = current.residual[i], offset = p * i
-      const limit = i < end ? threshold : spillThreshold
+      const limit = i < end ? peakKnee * peakLimit[i] : spillThreshold
       const weight = 1 + penalty * Math.max(0, 1 - limit / Math.abs(e))
       for (let a = 0; a < p; a++) {
         const v = weight * j[offset + a]
@@ -247,11 +250,26 @@ export function fitBands(curve: Curve, rate: number, tolerance: number, upperHz?
     curve = target
   }
   // Leave a little room for rounding on export.
+  const rmsLimit = tolerance * 0.995
+  const peakLimit = new Float64Array(end).fill(3 * rmsLimit)
+  if (tolerance < 0.5) {
+    // A peak or dip stands out from its local mean even on a sloping EQ.
+    // Protect both shoulders too: fitting just the tip can flatten the
+    // contrast. Smooth regions and Compact keep the looser peak budget.
+    // Allow some headroom for the other independently fitted layer.
+    const radius = OCT / 8, detailLimit = 0.8 * rmsLimit
+    let sum = 0, lo = 0, hi = 0
+    for (let i = 0; i < end; i++) {
+      while (hi < end && hi <= i + radius) sum += curve[hi++]
+      if (lo < i - radius) sum -= curve[lo++]
+      if (Math.abs(curve[i] - sum / (hi - lo)) > tolerance / 2) peakLimit.fill(detailLimit, lo, hi)
+    }
+  }
   const data: Problem = {
-    curve, x, end, rate, tolerance: tolerance * 0.995,
+    curve, x, end, rate, tolerance: rmsLimit, peakLimit,
     jacobian: new Float64Array(0), signs: new Int8Array(0),
   }
-  const meets = (r: Result) => r.rms <= data.tolerance && r.peak <= 3 * data.tolerance && r.spill <= maxSpill
+  const meets = (r: Result) => r.rms <= rmsLimit && !r.peakExcess && r.spill <= maxSpill
   let overlap = 0.02
   let result = refine(data, [], penalty, overlap)
   while (!meets(result)) {
@@ -266,8 +284,8 @@ export function fitBands(curve: Curve, rate: number, tolerance: number, upperHz?
       continue
     }
     result = next
-    if (!meets(result) && result.rms < 1.1 * tolerance && result.peak < 4 * tolerance) {
-      const pressure = result.peak > 3 * data.tolerance || result.spill > maxSpill ? 160 : 0
+    if (!meets(result) && result.rms < 1.1 * tolerance && result.peakExcess < tolerance) {
+      const pressure = result.peakExcess > 0 || result.spill > maxSpill ? 160 : 0
       const balanced = refine(data, result.filters, pressure, overlap / 10)
       if (meets(balanced)) result = balanced
     }

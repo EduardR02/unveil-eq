@@ -20,6 +20,8 @@ In **Fine tune**, drag across the graph to hear a range on its own. Choose **Adj
 
 If you already know the filter you want, open **Manual filters** below the graph. Enter the frequency, gain and Q, or drag a numbered point while you listen. These filters stay separate from your listening choices and can extend above the upper EQ limit. The export lists them under `# Manual filters` and calculates one preamp for the full preset.
 
+In **Export → Difference**, **Peak** shows how far the file differs from your tuning at the frequency with the largest error. Under **EQ & file settings → Fit tolerance**, **Precision** can use more filters to follow narrow peaks and dips. The dB values are targets, not hard limits.
+
 ## Run locally
 
 With [Bun](https://bun.sh/) installed:

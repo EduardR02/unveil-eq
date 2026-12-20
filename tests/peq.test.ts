@@ -148,6 +148,41 @@ function reopen(compiled: Compiled, scope: Scope) {
   return { text, curve }
 }
 
+function trebleExport(features: [gain: number, center: number, sigma: number][], tolerance: number) {
+  const rate = 48000, upperHz = 17000
+  const target = limitEQ(flat().map((_, i) => {
+    const f = hz(i)
+    let db = 0
+    for (const [gain, center, sigma] of features) {
+      const x = Math.log2(f / center) / sigma
+      db += gain * Math.exp(-0.5 * x * x)
+    }
+    return db
+  }), upperHz)
+  const correction = fitLayer({ target, rate, tolerance, upperHz })
+  expect(correction.filters.length).toBeGreaterThan(0)
+  const { curve } = reopen(compile(correction, { filters: [], gain: null }, rate), 'both')
+  expect(Math.abs(at(curve, upperHz))).toBeLessThanOrEqual(0.1)
+  return { filters: correction.filters, peakError: maxError(curve, target) }
+}
+
+test('Balanced exports a small isolated treble cut even when its overall RMS is low', () => {
+  const { filters, peakError } = trebleExport([[-0.65, 12400, 0.027]], 0.25)
+  expect(filters).toHaveLength(1)
+  expect(peakError).toBeLessThan(0.15)
+})
+
+for (const [mode, tolerance, maxMiss] of [['Balanced', 0.25, 0.45], ['Precision', 0.15, 0.3]] as const) {
+  test(`${mode} preserves closely spaced treble peaks and dips in the downloaded APO preset`, () => {
+    const { filters, peakError } = trebleExport([
+      [2, 11500, 0.13], [-1.5, 12100, 0.04], [1.2, 12600, 0.022],
+      [-2, 13150, 0.026], [3.6, 14100, 0.05], [-1.1, 15400, 0.1],
+    ], tolerance)
+    expect(peakError).toBeLessThan(maxMiss)
+    expect(filters.length).toBeLessThanOrEqual(12)
+  })
+}
+
 test('manual-only APO keeps the exact shelf and covers resonant overshoot for boosts and cuts', () => {
   const rate = 48000, empty = { filters: [], gain: null }
   for (const gain of [9, -9]) {

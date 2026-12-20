@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
 import { Band, warp } from '../src/biquad'
-import { N, type Filter } from '../src/grid'
+import { at, N, type Filter } from '../src/grid'
 import { compile, fitLayer, preamp, response } from '../src/peq'
+import { fitBands } from '../src/peq-fit'
 import { limitEQ } from '../src/upperEQ'
 
 const shelf: Filter = { type: 'HSC', freq: 7000, gain: 2.7, q: 0.707 }
@@ -66,4 +67,46 @@ test('the neutral band extends to Nyquist at both ends of the limit range', () =
   limited([shelf], 192000, 8000, 0.15)
   limited([shelf], 44100, 20000, 0.5)
   limited([shelf], 192000, 20000, 0.15)
+})
+
+test('a ten-section budget keeps the bass and alternating treble peaks of a more complex curve', () => {
+  const rate = 48000, upperHz = 17500
+  const target = limitEQ(response([
+    { type: 'LSC', freq: 90, gain: 5, q: 0.707 },
+    { type: 'PK', freq: 165, gain: -3, q: 2 },
+    { type: 'PK', freq: 400, gain: 1.3, q: 1 },
+    { type: 'PK', freq: 720, gain: -1.7, q: 2 },
+    { type: 'PK', freq: 1650, gain: 2.4, q: 1.8 },
+    { type: 'PK', freq: 2300, gain: -3.3, q: 4 },
+    { type: 'PK', freq: 3500, gain: 2.1, q: 3 },
+    { type: 'PK', freq: 5200, gain: -1.2, q: 5 },
+    { type: 'PK', freq: 7000, gain: 3.8, q: 7 },
+    { type: 'PK', freq: 8100, gain: -6, q: 9 },
+    { type: 'PK', freq: 10000, gain: 4, q: 10 },
+    { type: 'PK', freq: 14800, gain: -3, q: 7 },
+  ], rate), upperHz)
+  const filters = fitBands(target, rate, 0.15, upperHz, 10)
+  expect(filters.length).toBeLessThanOrEqual(10)
+  const gain = response(filters, rate)
+  const energy = gain.reduce((sum, db, i) => sum + (db - target[i]) ** 2, 0)
+  expect(Math.sqrt(energy / N)).toBeLessThan(0.25)
+  for (const f of [40, 7000, 8100, 10000, 14800]) {
+    expect(Math.abs(at(gain, f) - at(target, f))).toBeLessThan(0.5)
+  }
+  expect(tailPeak(filters, rate, upperHz)).toBeLessThanOrEqual(0.1)
+})
+
+test('tiny budgets approximate a shelf without spending extra slots to settle the cutoff', () => {
+  const rate = 48000, upperHz = 17500
+  const target = limitEQ(response([shelf], rate), upperHz)
+  expect(fitBands(target, rate, 0.15, upperHz, 0)).toEqual([])
+  const one = fitBands(target, rate, 0.15, upperHz, 1)
+  expect(one).toHaveLength(1)
+  expect(at(response(one, rate), 10000)).toBeGreaterThan(1.5)
+  expect(tailPeak(one, rate, upperHz)).toBeLessThanOrEqual(0.1)
+
+  const three = fitBands(target, rate, 0.15, upperHz, 3)
+  expect(three.length).toBeLessThanOrEqual(3)
+  expect(at(response(three, rate), 15000)).toBeGreaterThan(2)
+  expect(tailPeak(three, rate, upperHz)).toBeLessThanOrEqual(0.1)
 })

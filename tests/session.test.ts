@@ -66,6 +66,15 @@ test('undo after returning to Balance keeps earlier manual choices separate', ()
   expect(guidedCount(restored.choices.slice(0, -1))).toBe(0)
 })
 
+test('Super Compact survives reload without turning existing Precision sessions into capped exports', () => {
+  const fit = { rate: 96000, tolerance: 0.15, superCompact: true }
+  const saved = JSON.stringify({ ...fresh(), fit, resume: 'Export' })
+  expect(load({ getItem: () => saved }).fit).toStrictEqual(fit)
+  const precision = { rate: 96000, tolerance: 0.15 }
+  expect(decodeSession({ ...fresh(), fit: precision }).fit).toStrictEqual(precision)
+  expect(decodeSession({ ...fresh(), fit: { ...precision, superCompact: 'false' } }).fit).toStrictEqual(precision)
+})
+
 test('manual filters resume Fine tune in order, at export precision, without limiting explicit frequencies', () => {
   const manual = [
     { type: 'LSC', freq: 20, gain: 18, q: 0.1, enabled: true },

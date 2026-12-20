@@ -20,17 +20,16 @@ import { preference } from './inference'
 import { limitEQ } from './upperEQ'
 import { initialVolume } from './audio'
 import { add, clamp } from './grid'
-import { compile, response, type FitRequest, type Layer, type Scope } from './peq'
+import { compactPlan, compile, emptyLayer, response, type FitRequest, type Layer, type Scope } from './peq'
 import type { ManualFilter } from './manual'
 
 const titles = { guide: 'What to listen for', headphones: 'Starting sound', settings: 'Settings', sessions: 'Sessions' }
 type Dialog = keyof typeof titles
 type FitResult = FitRequest & { layer: Layer }
-const emptyLayer: Layer = { filters: [], gain: null }
 const noFilters: ManualFilter[] = []
 
-function useLayer(target: FitRequest['target'], { fit: { rate, tolerance }, upperHz }: Session, enabled: boolean) {
-  const request = useMemo(() => ({ target, rate, tolerance, upperHz }), [target, rate, tolerance, upperHz])
+function useLayer(target: FitRequest['target'], { fit: { rate, tolerance }, upperHz }: Session, enabled: boolean, maxFilters?: number) {
+  const request = useMemo(() => ({ target, rate, tolerance, upperHz, maxFilters }), [target, rate, tolerance, upperHz, maxFilters])
   const [cache, setCache] = useState<FitResult[]>([])
   const [failure, setFailure] = useState<FitRequest | null>(null)
   const failed = failure === request
@@ -39,8 +38,8 @@ function useLayer(target: FitRequest['target'], { fit: { rate, tolerance }, uppe
     // Undo and returning from Sweep can recreate identical immutable curves.
     // Check every sample before exposing a previous fit, even before effects run.
     return cache.find(entry => entry.rate === rate && entry.tolerance === tolerance && entry.upperHz === upperHz &&
-      (entry.target === target || target.every((v, i) => v === entry.target[i])))?.layer
-  }, [cache, target, rate, tolerance, upperHz])
+      entry.maxFilters === maxFilters && (entry.target === target || target.every((v, i) => v === entry.target[i])))?.layer
+  }, [cache, target, rate, tolerance, upperHz, maxFilters])
   useEffect(() => {
     if (!enabled || layer || failed) return
     let worker: Worker | undefined
@@ -102,19 +101,24 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   const compare = stage === 'Compare', exporting = stage === 'Export'
   const listening = stage === 'Balance' || stage === 'Fine tune' || compare
   const needFile = compare || exporting
-  // Listening uses the curves directly. Only fit filters for an open file
-  // preview or export; each layer keeps its completed fits between visits.
-  const correctionFit = useLayer(corrected, session, shown && needFile)
-  const preferenceFit = useLayer(preferred, session, shown && needFile)
+  const [scope, setScope] = useState<Scope>('both')
+  // Only the file and its preview use the budget. Listening always uses the
+  // original curves, and uncapped modes keep fitting each layer separately.
+  const plan = useMemo(() => needFile && fit.superCompact ? compactPlan(corrected, preferred, manual, scope) : null,
+    [needFile, fit.superCompact, corrected, preferred, manual, scope])
+  const first = useLayer(fit.superCompact ? plan?.target ?? idCurve : corrected, session, shown && needFile, plan?.maxFilters)
+  const second = useLayer(fit.superCompact ? idCurve : preferred, session, shown && needFile)
   // A rename changes the exported header, not the pair being auditioned.
   const exportTitle = exporting ? title : undefined
-  const compiled = useMemo(() => needFile && correctionFit.layer && preferenceFit.layer
-    ? compile(correctionFit.layer, preferenceFit.layer, fit.rate, exportTitle, manual) : null,
-    [needFile, correctionFit.layer, preferenceFit.layer, fit.rate, exportTitle, manual])
-  const failed = correctionFit.failed || preferenceFit.failed
-  function retry() { correctionFit.retry(); preferenceFit.retry() }
+  const compiled = useMemo(() => {
+    if (!needFile || !first.layer || !second.layer) return null
+    if (fit.superCompact) return plan?.finish(first.layer, fit.rate, exportTitle) ?? null
+    return compile(first.layer, second.layer, fit.rate, exportTitle, manual)
+  }, [needFile, first.layer, second.layer, fit.superCompact, plan, fit.rate, exportTitle, manual])
+  const blocked = !!fit.superCompact && !!first.layer && !compiled
+  const failed = first.failed || second.failed
+  function retry() { first.retry(); second.retry() }
   const curves = { correction: corrected, preference: preferred, manual, compiled }
-  const [scope, setScope] = useState<Scope>('both')
   const comparison = useComparison(corrected, preferred, manual.gain, compiled, baseline, shown ? go : null, scope, !!session.reviews?.length)
   useEffect(() => {
     if (!compare && !exporting) setScope('both')
@@ -131,8 +135,8 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
       <Music active={active && listening} {...{ session, update, compare, comparison, go, rawPreference, compensation, preferred, muted }}
         correction={corrected} filters={filters} onFilters={onFilters} manual={manual.gain} />
     </div>
-    {exporting && <Export {...curves} {...fit} {...{ session, title, upperHz, scope, setScope, go, failed, saved }} onImport={comparison.onImport}
-      setUpperHz={upperHz => update({ upperHz })} configure={(rate, tolerance) => update({ fit: { rate, tolerance } })} />}
+    {exporting && <Export {...curves} {...{ session, title, upperHz, scope, setScope, go, failed, blocked, saved }} onImport={comparison.onImport}
+      setUpperHz={upperHz => update({ upperHz })} configure={fit => update({ fit })} />}
   </>
 })
 

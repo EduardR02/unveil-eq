@@ -33,7 +33,7 @@ export type Session = StartingEQ & {
   reviews?: SweepReview[]
   sweepMode?: 'partial' | 'full'
   originalEQ?: StartingEQ
-  fit: { rate: number; tolerance: number }
+  fit: { rate: number; tolerance: number; superCompact?: true }
   upperHz?: number
   manual?: ManualFilter[]
   sweepUndo?: SweepUndo[]
@@ -41,6 +41,7 @@ export type Session = StartingEQ & {
 }
 export const defaults: Settings = { low: 1000, high: 20000, pace: 6, delay: 190 }
 const defaultFit = { rate: 48000, tolerance: 0.25 }
+export const superCompactFit = { tolerance: 0.15, superCompact: true } as const
 export function fresh(): Session {
   return { version: 2, sweepMode: 'partial', name: '', base: [], marks: [], choices: [], pass: 1, seed: Math.floor(Math.random() * 1e8),
     settings: { ...defaults }, fit: { ...defaultFit }, sweepUndo: [], balanceEnd: undefined,
@@ -137,6 +138,15 @@ function decodeUndo(marks: Mark[], history: SweepUndo[] | undefined, choices: nu
   }
   return clean
 }
+function decodeFit(fit: Session['fit']): Session['fit'] {
+  if ([44100, 48000, 88200, 96000, 192000].includes(fit?.rate)) {
+    const { rate, tolerance, superCompact } = fit
+    if (superCompact === true) return { rate, ...superCompactFit }
+    if ([0.15, 0.25, 0.5].includes(tolerance)) return { rate, tolerance }
+  }
+  return { ...defaultFit }
+}
+
 // Decode a private copy (JSON or an IndexedDB read). An invalid record must
 // never look like an empty session that can safely be saved over the original.
 export function decodeSession(value: unknown): Session {
@@ -145,9 +155,6 @@ export function decodeSession(value: unknown): Session {
   if (!session || typeof session !== 'object' || (version !== undefined && version !== 1 && version !== 2) || !validSession(session)) {
     throw new Error('Invalid or unsupported session')
   }
-  const fit = [44100, 48000, 88200, 96000, 192000].includes(session.fit?.rate)
-    && [0.15, 0.25, 0.5].includes(session.fit?.tolerance)
-    ? { rate: session.fit.rate, tolerance: session.fit.tolerance } : { ...defaultFit }
   const upperHz = Number.isInteger(session.upperHz) && session.upperHz! >= minUpperHz && session.upperHz! <= maxUpperHz
     ? session.upperHz : undefined
   const marks: Mark[] = session.marks.map(({ lo, hi, db, pass, excluded }) => ({ lo, hi, db, pass, excluded }))
@@ -191,7 +198,7 @@ export function decodeSession(value: unknown): Session {
     seed: session.seed,
     settings: { low, high, pace, delay, ...(linearSeconds !== undefined ? { linearSeconds } : {}) },
     balanceEnd,
-    fit,
+    fit: decodeFit(session.fit),
     sweepUndo,
     ...(upperHz !== undefined ? { upperHz } : {}),
   }

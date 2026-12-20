@@ -86,7 +86,7 @@
 .ex-settings-summary span + span { padding-left: 20px; border-left: 1px solid var(--line) }
 .ex-options[open] .ex-settings-summary { display: none }
 .ex-settings {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 28px;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(292px, 1fr); gap: 20px 28px;
   margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid var(--line);
 }
 .ex-settings label { display: grid; align-content: start; gap: 8px; min-width: 0; font-size: 14px; font-weight: 680 }
@@ -152,7 +152,7 @@
 }
 @media (max-width: 780px) {
   .ex-settings-summary { grid-column: 1 / -1 }
-  .ex-settings { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .ex-settings { grid-template-columns: minmax(0, 1fr) minmax(292px, 1fr) }
   .ex-settings label:first-child { grid-column: 1 / -1 }
   .ex-options .upperLimit { grid-template-columns: minmax(0, 1fr) }
   .ex-options .upperLimit .row > .row { grid-area: 3 / 1; justify-self: start; margin-top: 8px }
@@ -161,6 +161,9 @@
   .ex-tools { justify-content: flex-end; flex-wrap: nowrap; gap: 10px; margin-left: 0 }
   .ex-tools .seg { flex: none }
   .ex-layers { margin-right: auto; font-size: 13px }
+}
+@media (max-width: 620px) {
+  .ex-settings { grid-template-columns: minmax(0, 1fr) }
 }
 @media (max-width: 520px) {
   .ex-feedback .seg { grid-template-columns: 1fr 1fr 1.2fr 1fr 1.1fr }
@@ -174,7 +177,6 @@
   .ex > .ex-options { padding: 0 14px }
   .ex-settings-summary { flex-direction: column; gap: 2px }
   .ex-settings-summary span + span { border: 0; padding: 0 }
-  .ex-settings { grid-template-columns: minmax(0, 1fr) }
   .ex > details > summary small { grid-column: 1 / -1 }
   .ex-table :is(td, th) { padding: 12px 4px }
   .ex-table :is(td, thead th) { font-size: clamp(11px, 3.2vw, 14px) }
@@ -182,6 +184,7 @@
   .ex-table td span { display: none }
 }
 @media (max-width: 420px) {
+  .ex-settings select { font-size: 14px; padding-inline: 8px }
   .ex-legend { display: grid; grid-template-columns: 1fr 1fr }
   .ex-legend span:only-child { grid-column: 1 / -1 }
   .ex-actions button:not(.ghost) svg { display: none }

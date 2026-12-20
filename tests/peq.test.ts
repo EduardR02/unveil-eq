@@ -3,7 +3,7 @@ import { add, at, flat, hz, N, OCT } from '../src/grid'
 import type { Curve, Filter } from '../src/grid'
 import { audition, focusDirection, preference, propose, rangeDirection, type Choice } from '../src/inference'
 import { musicProfile } from '../src/musicProfile'
-import { compile, fit, fitLayer, format, preamp, presetFor, response, sameShape, withoutSweepGain, type Compiled, type Scope } from '../src/peq'
+import { compactPlan, compile, emptyLayer, fit, fitLayer, format, preamp, presetFor, response, sameShape, withoutSweepGain, type Compiled, type Scope } from '../src/peq'
 import { limitEQ } from '../src/upperEQ'
 import { correction, fresh, load } from '../src/session'
 import { reviewedLayers } from '../src/sweepReview'
@@ -223,6 +223,57 @@ for (const [mode, tolerance, maxMiss] of [['Balanced', 0.25, 0.45], ['Precision'
     expect(filters.length).toBeLessThanOrEqual(12)
   })
 }
+
+test('Super Compact shares the file budget, preserving manual values and the actual preview', () => {
+  const rate = 48000
+  const peak = (freq: number, gain: number): Filter => ({ type: 'PK', freq, gain, q: 4 })
+  const correction = response([peak(220, 4), peak(4000, -6)], rate)
+  const preference = response([peak(220, -4), peak(750, 3)], rate)
+  const filters = Array.from({ length: 8 }, (_, i) => peak(15000.125 + 500 * i, -0.123))
+  const manual = { filters, gain: response(filters, rate) }
+  const plan = compactPlan(correction, preference, manual, 'both')!
+  const fitted = fitLayer({ target: plan.target!, maxFilters: plan.maxFilters, rate, tolerance: 0.15 })
+  const output = plan.finish(fitted, rate)!
+  const { text, curve } = reopen(output, 'both')
+  expect(text.match(/^Filter \d+:/gm)).toHaveLength(10)
+  expect(text).toContain('# Correction + Preference\r\nFilter 1:')
+  expect(text).toContain('# Manual filters\r\nFilter 3: ON PK Fc 15000.125 Hz Gain -0.123 dB Q 4')
+  expect(presetFor(output, 'both')!.manual).toEqual(filters)
+  expect(maxError(curve, add(add(correction, preference), manual.gain))).toBeLessThan(0.3)
+  expect(Math.max(...curve) + output.both.headroom).toBeLessThanOrEqual(0)
+  expect(presetFor(output, 'correction')).toBeNull()
+  expect(presetFor(output, 'preference')).toBeNull()
+
+  // With only one slot left, a previous two-band result must not escape.
+  const nine = [...filters, peak(19000, 0.5)]
+  const tighter = compactPlan(correction, preference, { filters: nine, gain: response(nine, rate) }, 'both')!
+  expect(tighter.finish(fitted, rate)).toBeNull()
+  const refit = fitLayer({ target: tighter.target!, maxFilters: tighter.maxFilters, rate, tolerance: 0.15 })
+  const limited = reopen(tighter.finish(refit, rate)!, 'both')
+  expect(limited.text.match(/^Filter \d+:/gm)).toHaveLength(10)
+  expect(limited.text).toContain('# Manual filters\r\nFilter 2: ON PK Fc 15000.125 Hz Gain -0.123 dB Q 4')
+})
+
+test('Super Compact never discards manual filters or spends their slots on a nonzero fit', () => {
+  const rate = 48000
+  const filters = Array.from({ length: 11 }, (_, i): Filter => ({ type: 'PK', freq: 500 + i * 500, gain: 1, q: 3 }))
+  const correction = response(filters.slice(0, 1), rate), preference = response(filters.slice(1, 2), rate)
+  const manual = { filters, gain: response(filters, rate) }
+  for (const scope of ['both', 'manual'] as const) expect(compactPlan(correction, preference, manual, scope)).toBeNull()
+  for (const scope of ['correction', 'preference'] as const) {
+    const plan = compactPlan(correction, preference, manual, scope)!
+    const layer = fitLayer({ target: plan.target!, rate, maxFilters: plan.maxFilters, tolerance: 0.15 })
+    const { text, curve } = reopen(plan.finish(layer, rate)!, scope)
+    expect(text).not.toContain('# Manual filters')
+    expect(maxError(curve, scope === 'correction' ? correction : preference)).toBeLessThan(0.15)
+  }
+  const ten = filters.slice(0, 10), full = { filters: ten, gain: response(ten, rate) }
+  expect(compactPlan(correction, preference, full, 'both')).toBeNull()
+  const exact = compactPlan(correction, preference, full, 'manual')!.finish(emptyLayer, rate)!
+  const cancelled = compactPlan(correction, correction.map(v => -v), full, 'both')!.finish(emptyLayer, rate)!
+  expect(reopen(exact, 'manual').text).toBe(reopen(cancelled, 'both').text)
+  expect(presetFor(exact, 'manual')!.manual).toEqual(ten)
+})
 
 test('manual-only APO keeps the exact shelf and covers resonant overshoot for boosts and cuts', () => {
   const rate = 48000, empty = { filters: [], gain: null }

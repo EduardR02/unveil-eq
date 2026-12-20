@@ -45,22 +45,22 @@ export function preamp(filters: Filter[], rate: number): number {
   return ceiling > 0 ? -Math.ceil(100 * ceiling) / 100 : 0
 }
 
- export function fit(curve: Curve, rate: number, tolerance: number, upperHz?: number): Filter[] {
-   return fitBands(curve, rate, tolerance, upperHz).sort((a, b) => a.freq - b.freq)
- }
+export function fit(curve: Curve, rate: number, tolerance: number, upperHz?: number, maxFilters?: number): Filter[] {
+  return fitBands(curve, rate, tolerance, upperHz, maxFilters).sort((a, b) => a.freq - b.freq)
+}
 
 // Both the response and headroom use the coefficients that APO reads.
-function file(correction: Filter[], preference: Filter[], manual: Filter[], rate: number, title?: string) {
-  const manualStart = correction.length + preference.length
+function file(first: Filter[], preference: Filter[], manual: Filter[], rate: number, title?: string, firstLabel = 'Correction') {
+  const manualStart = first.length + preference.length
   const count = manualStart + manual.length
-  const filters = count === correction.length ? correction : count === preference.length ? preference
-    : count === manual.length ? manual : correction.concat(preference, manual)
+  const filters = count === first.length ? first : count === preference.length ? preference
+    : count === manual.length ? manual : first.concat(preference, manual)
   const headroom = preamp(filters, rate)
   const cleanTitle = title?.replace(/[\r\n]+/g, ' ').trim()
   const lines = [`# Unveil EQ - ${rate} Hz`, ...(cleanTitle ? [`# ${cleanTitle}`] : []), `Preamp: ${headroom.toFixed(2)} dB`]
   for (let i = 0; i < filters.length; i++) {
-    if (i === 0 && correction.length) lines.push('', '# Correction')
-    if (i === correction.length && preference.length) lines.push('', '# Preference')
+    if (i === 0 && first.length) lines.push('', `# ${firstLabel}`)
+    if (i === first.length && preference.length) lines.push('', '# Preference')
     if (i === manualStart) lines.push('', '# Manual filters')
     const f = filters[i]
     lines.push(`Filter ${i + 1}: ON ${f.type} Fc ${f.freq} Hz Gain ${f.gain} dB Q ${f.q}`)
@@ -74,16 +74,16 @@ export function format(correction: Filter[], preference: Filter[], rate: number,
 
 export const scopes = { both: 'Full preset', correction: 'Correction only', preference: 'Preference only', manual: 'Manual only' }
 export type Scope = keyof typeof scopes
-export type FitRequest = { target: Curve; tolerance: number; rate: number; upperHz?: number }
+export type FitRequest = { target: Curve; tolerance: number; rate: number; upperHz?: number; maxFilters?: number }
 export type Layer = { filters: Filter[]; gain: Curve | null }
+export const emptyLayer: Layer = { filters: [], gain: null }
 export type Compiled = {
-  rate: number; title?: string; correction: Layer; preference: Layer; manual: Layer
+  rate: number; title?: string; correction: Layer; preference: Layer; manual: Layer; combined?: Filter[]
   both: { gain: Curve | null; text: string; headroom: number }
 }
 
-// Fit each target in isolation. Never fit a preference to a correction's residual.
-export function fitLayer({ target, rate, tolerance, upperHz }: FitRequest): Layer {
-  const filters = fit(target, rate, tolerance, upperHz)
+export function fitLayer({ target, rate, tolerance, upperHz, maxFilters }: FitRequest): Layer {
+  const filters = fit(target, rate, tolerance, upperHz, maxFilters)
   return { filters, gain: filters.length ? response(filters, rate) : null }
 }
 
@@ -112,21 +112,46 @@ export function withoutSweepGain(correction: Curve, preference: Curve, baseline:
   return sameShape(correction, baseline) ? null : combinedGain(baseline, preference, manual)
 }
 
-export function compile(correction: Layer, preference: Layer, rate: number, title?: string, manual: Layer = { filters: [], gain: null }): Compiled {
+export function compile(correction: Layer, preference: Layer, rate: number, title?: string, manual: Layer = emptyLayer): Compiled {
   const gain = combinedGain(correction.gain, preference.gain, manual.gain)
   // The combined peak need not be at any layer's own peak.
   const both = { gain, ...file(correction.filters, preference.filters, manual.filters, rate, title) }
   return { rate, title, correction, preference, manual, both }
 }
 
+export const compactLimit = 10
+export const combinedLabel = 'Correction + Preference'
+
+// A compact fit belongs to one scope. Reserve exact manual sections before
+// asking the worker for a single approximation of the selected tuning.
+export function compactPlan(correction: Curve, preference: Curve, manual: Layer, scope: Scope) {
+  const correct = (scope === 'both' || scope === 'correction') && correction.some(Boolean)
+  const prefer = (scope === 'both' || scope === 'preference') && preference.some(Boolean)
+  const exact = scope === 'both' || scope === 'manual' ? manual : emptyLayer
+  const maxFilters = compactLimit - exact.filters.length
+  if (maxFilters < 0) return null
+  const target = correct && prefer ? add(correction, preference) : correct ? correction : prefer ? preference : null
+  if (!maxFilters && target?.some(Boolean)) return null
+
+  function finish(layer: Layer, rate: number, title?: string): Compiled | null {
+    if (layer.filters.length > maxFilters) return null
+    if (!correct || !prefer) return compile(correct ? layer : emptyLayer, prefer ? layer : emptyLayer, rate, title, exact)
+    const gain = combinedGain(layer.gain, null, exact.gain)
+    const both = { gain, ...file(layer.filters, [], exact.filters, rate, title, combinedLabel) }
+    return { rate, title, correction: emptyLayer, preference: emptyLayer, combined: layer.filters, manual: exact, both }
+  }
+  return { target, maxFilters, finish }
+}
+
 export function presetFor(compiled: Compiled, scope: Scope) {
   const gain = compiled[scope].gain
   if (!gain) return null
+  const combined = scope === 'both' && compiled.combined ? compiled.combined : []
   const correction = scope === 'both' || scope === 'correction' ? compiled.correction.filters : []
   const preference = scope === 'both' || scope === 'preference' ? compiled.preference.filters : []
   const manual = scope === 'both' || scope === 'manual' ? compiled.manual.filters : []
   // A single active layer shares its gain curve and file with the full preset.
   const { text, headroom } = gain === compiled.both.gain
     ? compiled.both : file(correction, preference, manual, compiled.rate, compiled.title)
-  return { correction, preference, manual, gain, text, headroom }
+  return { combined, correction, preference, manual, gain, text, headroom }
 }

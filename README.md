@@ -22,6 +22,8 @@ If you already know the filter you want, open **Manual filters** below the graph
 
 In **Export → Difference**, **Peak** shows how far the file differs from your tuning at the frequency with the largest error. Under **EQ & file settings → Fit tolerance**, **Precision** can use more filters to follow narrow peaks and dips. The dB values are targets, not hard limits.
 
+If your equalizer has only 10 slots, choose **Super Compact** under **Fit tolerance**. The full preset fits correction and preference together in the slots left after your active manual filters. Manual filters stay exact, and the preamp doesn’t count. If there’s no room, disable some manual filters in **Fine tune** or switch modes. This changes the file and its preview, not your tuning.
+
 ## Run locally
 
 With [Bun](https://bun.sh/) installed:

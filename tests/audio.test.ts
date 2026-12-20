@@ -1,11 +1,21 @@
 import { expect, test } from 'bun:test'
 import { at, clamp, flat, hz, index } from '../src/grid'
-import { musicOffset, musicWindow, playbackStart, profileFade, sweepEndpoint, sweepFrame, sweepHandoff } from '../src/audio'
+import { musicOffset, musicWindow, playbackStart, Player, profileFade, sweepEndpoint, sweepFrame, sweepHandoff } from '../src/audio'
 import { matchLoop, playbackTrim } from '../src/loudness'
 import { measureSpectrum, MusicFilter, musicTrimDb, outputGain, renderSweep, soloSections, spliceLoop, sweepLevel, toneGain } from '../src/playback-dsp'
 
 const rate = 48000
 const tau = 2 * Math.PI
+
+test('opening a music graph before playback needs no audio device and reports no signal', () => {
+  const watch = new Player().watchSpectrum()
+  expect(watch.sampleRate).toBe(0)
+  expect(watch.fftSize).toBe(0)
+  const left = new Float32Array(0), right = new Float32Array(0)
+  expect(watch.read(left, right)).toBe(false)
+  watch.close()
+  expect(watch.read(left, right)).toBe(false)
+})
 
 test('master gain preserves quiet settings and smoothly extends usable output by 6 dB', () => {
   for (let i = 0; i <= 18; i++) expect(outputGain(i / 100)).toBe(i / 100)

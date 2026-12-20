@@ -18,6 +18,7 @@ import { CompareEQ, type Comparison } from './CompareEQ'
 import { CompareResponse } from './CompareResponse'
 import { Icon } from './ui'
 import { useDeck } from './MusicDeck'
+import { MusicSpectrum } from './MusicSpectrum'
 import { fileNumbers, type TrackKey } from './listening'
 import { useResearchEnabled } from './Research'
 import { countAction } from './traffic'
@@ -621,6 +622,7 @@ export function Music({ session, update, correction, rawPreference, compensation
 
   if (deck.choosing) return deck.panel
 
+  const spectrum = fine && deck.audible && <MusicSpectrum />
   const addEQ = compare && onImport && !trial && <CompareEQ key={`${pair[0]}:${pair[1]}`}
     onImport={profile => { changeTest(null); onImport(profile) }} />
   const playback = <span className="mu-playing" data-side={currentSide}>
@@ -697,7 +699,7 @@ export function Music({ session, update, correction, rawPreference, compensation
         </div>
       </div>
       <RefinePad {...(point ?? pad.start)} labels={pad.labels} members={pad.members} original={total} current={padCurve}
-        ceiling={pad.ceiling} onChange={movePad}>
+        ceiling={pad.ceiling} backdrop={spectrum} onChange={movePad}>
         <div className="row mu-decide">
           <small role="status">{hearSaved ? 'Switch to Preview to hear and save your changes.'
             : padWeak ? 'Try another passage if you can’t hear both changes.' : null}</small>
@@ -709,7 +711,7 @@ export function Music({ session, update, correction, rawPreference, compensation
         </div>
       </RefinePad>
     </section> : exploring ? active && <>
-      <FineTune curve={graphCurve} before={beforeFineTune} range={selection} upperHz={upperHz} onRangeChange={setSelection}
+      <FineTune curve={graphCurve} before={beforeFineTune} backdrop={spectrum} range={selection} upperHz={upperHz} onRangeChange={setSelection}
         layer={layer} setLayer={hasCorrection || filters.length ? setGraphLayer : undefined} hasBase={!!session.base.length}
         {...{ filters, onFilters, manualOpen, setManualOpen, withoutManual, hasCorrection }}
         solo={deck.solo} onSoloChange={deck.setSolo} ready={deck.ready} onTry={() => tryRange(selection)}
@@ -784,7 +786,7 @@ export function Music({ session, update, correction, rawPreference, compensation
         </div>
       </div>
       {!review.guided && <div className="mu-review-graph">
-        <RefineGraph original={total} current={balance} ceiling={reviewCeiling} />
+        <RefineGraph original={total} current={balance} ceiling={reviewCeiling} backdrop={spectrum} />
       </div>}
     </section> : !compare ? <section className="mu-balance">
       <div className="row mu-question">

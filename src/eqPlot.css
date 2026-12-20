@@ -4,6 +4,10 @@
   user-select: none; -webkit-user-select: none;
 }
 .eq-plot { position: relative; height: var(--eq-height, clamp(220px, 31vh, 320px)); cursor: crosshair }
+.eq-spectrum { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
+@media (prefers-reduced-motion: reduce) {
+  .eq-spectrum { display: none }
+}
 .eq-grid { pointer-events: none; color: var(--muted); font: 400 12px/1 var(--mono) }
 .eq-grid svg, .eq-frequency, .eq-minor, .eq-gain, .eq-grid span { position: absolute }
 .eq-grid svg { inset: 0; width: 100%; height: 100%; overflow: visible }

@@ -11,7 +11,7 @@ import { center, db, number } from './session'
 import './fineTune.css'
 
 type PlotProps = {
-  layer: Scope
+  layer: Scope; backdrop: React.ReactNode
   curve: Curve; before?: Curve; range: ChoiceRange; onRangeChange: (range: ChoiceRange) => void
   solo: boolean; onSoloChange: (solo: boolean) => void; ready: boolean
 }
@@ -122,7 +122,7 @@ function useSweepMarks({ marks, strengths, fixed, picked, setPicked, pairSuggest
   return { points, actions, list, guidance, frequency: count ? center(marks[selected[0]]) : spots[0]?.hz ?? 1000 }
 }
 
-function FrequencyPlot({ curve, before, layer, range, onRangeChange, solo, onSoloChange, ready,
+function FrequencyPlot({ curve, before, layer, backdrop, range, onRangeChange, solo, onSoloChange, ready,
   editor, manualReference, minTop, sweep, layers, hasBase }: PlotProps & {
   manualReference: boolean; minTop: number; editor?: Editor; sweep?: SweepPlot; layers?: React.ReactNode; hasBase: boolean
 }) {
@@ -214,7 +214,7 @@ function FrequencyPlot({ curve, before, layer, range, onRangeChange, solo, onSol
   }
 
   return <>
-    <EQPlot traces={traces} minTop={minTop} className="ft-track" role="group"
+    <EQPlot traces={traces} minTop={minTop} backdrop={backdrop} className="ft-track" role="group"
       aria-label={sweep ? 'Correction: select Sweep marks' : `${layerNames[layer]}: select a frequency range`}
       tabIndex={-1} aria-describedby={sweep ? undefined : hint} onPointerDown={sweep ? inspect : start} onPointerMove={pointer}
       onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}

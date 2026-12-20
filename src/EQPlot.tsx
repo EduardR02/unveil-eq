@@ -9,6 +9,7 @@ type Props = Omit<ComponentPropsWithRef<'div'>, 'children'> & {
   traces: readonly Trace[]
   precise?: boolean
   minTop?: number
+  backdrop?: ReactNode
   children?: (top: number) => ReactNode
 }
 
@@ -24,7 +25,7 @@ const subdivisions = [10, 100, 1000].flatMap(decade => [3, 4, 6, 7, 8, 9].map(n 
 
 // The inner div, SVG and overlay share one coordinate system. Padding for
 // labels stays outside the hit area, so both axes reach their exact limits.
-export function EQPlot({ traces, precise, minTop = 0, children, className = '', ...props }: Props) {
+export function EQPlot({ traces, precise, minTop = 0, backdrop, children, className = '', ...props }: Props) {
   const { top, graph } = useMemo(() => {
     let peak = minTop
     const paths = traces.map(({ curve, tone }, n) => {
@@ -51,7 +52,7 @@ export function EQPlot({ traces, precise, minTop = 0, children, className = '', 
   }, [traces, precise, minTop])
 
   return <div className="eq-graph">
-    <div className={`eq-plot ${className}`} {...props}>{graph}{children?.(top)}</div>
+    <div className={`eq-plot ${className}`} {...props}>{backdrop}{graph}{children?.(top)}</div>
   </div>
 }
 

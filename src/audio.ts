@@ -367,6 +367,33 @@ function ceiling(ctx: AudioContext) {
   return node
 }
 
+type SpectrumTap = { input: GainNode; left: AnalyserNode; right?: AnalyserNode; close(): void }
+
+// Tap the gated signal before EQ and solo. The live matching analysers
+// use a much longer window and sit upstream of the playback gate.
+function spectrumTap(voice: Music | Live, fftSize: number): SpectrumTap {
+  const { input } = voice.signal
+  const channel = () => {
+    const node = input.context.createAnalyser()
+    node.fftSize = fftSize
+    node.smoothingTimeConstant = 0
+    return node
+  }
+  // AnalyserNode downmixes to mono, which can cancel opposite-phase music.
+  const left = channel()
+  const right = voice.kind === 'music' && voice.source.buffer?.numberOfChannels === 1 ? undefined : channel()
+  const tap = right ? input.context.createChannelSplitter(2) : left
+  if (right) {
+    tap.connect(left, 0)
+    tap.connect(right, 1)
+  }
+  input.connect(tap)
+  return {
+    input, left, right,
+    close() { input.disconnect(tap); tap.disconnect() },
+  }
+}
+
 export class Player {
   private audio?: AudioContext
   private idleTimer?: number
@@ -485,6 +512,39 @@ export class Player {
   get playingLive(): boolean { return this.current?.kind === 'live' }
 
   get playingMusic(): boolean { return this.current?.kind === 'music' || this.current?.kind === 'live' }
+
+  watchSpectrum() {
+    const ctx = this.audio
+    const sampleRate = ctx?.sampleRate ?? 0
+    // Up to 6 Hz per bin at common rates, ~85 ms to the window center.
+    const fftSize = sampleRate && Math.min(32768, 2 ** Math.ceil(Math.log2(sampleRate / 6)))
+    let tap: SpectrumTap | undefined
+    let closed = false
+    const follow = () => {
+      const current = this.current
+      const voice = !closed && ctx?.state === 'running' && this.volume > 0 &&
+        (current?.kind === 'music' || current?.kind === 'live') ? current : undefined
+      // An aligned loop edit keeps the input; a seek or swap needs fresh bins.
+      if (tap?.input !== voice?.signal.input) {
+        tap?.close()
+        tap = voice && spectrumTap(voice, fftSize)
+      }
+      return tap
+    }
+    follow()
+    return {
+      sampleRate, fftSize,
+      read(left: Float32Array<ArrayBuffer>, right: Float32Array<ArrayBuffer>) {
+        const source = follow()
+        if (!source) return false
+        source.left.getFloatFrequencyData(left)
+        if (source.right) source.right.getFloatFrequencyData(right)
+        else right.set(left)
+        return true
+      },
+      close() { closed = true; follow() },
+    }
+  }
 
   get position(): number {
     const voice = this.current

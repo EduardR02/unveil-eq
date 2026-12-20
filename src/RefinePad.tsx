@@ -43,9 +43,9 @@ function Amount({ axis, label, members, value, onChange }: {
   </label>
 }
 
-type Curves = { original: Curve; current: Curve; ceiling: number }
+type Curves = { original: Curve; current: Curve; ceiling: number; backdrop: React.ReactNode }
 
-export function RefineGraph({ original, current, ceiling }: Curves) {
+export function RefineGraph({ original, current, ceiling, backdrop }: Curves) {
   const [show, setShow] = useState(() => !window.matchMedia('(max-width: 620px)').matches)
   const traces = useMemo(() => show && [{ curve: original, tone: 'rp-original' }, { curve: current, tone: 'rp-current' }],
     [show, original, current])
@@ -55,12 +55,12 @@ export function RefineGraph({ original, current, ceiling }: Curves) {
       <label><input type="checkbox" checked={show} onChange={e => setShow(e.currentTarget.checked)} />Show EQ graph</label>
       {show && <div className="rp-key"><span>Saved</span><span>Preview</span></div>}
     </div>
-    {traces && <EQPlot traces={traces} minTop={ceiling} className="rp-response" role="img"
+    {traces && <EQPlot traces={traces} minTop={ceiling} backdrop={backdrop} className="rp-response" role="img"
       aria-label="Full EQ: saved curve dashed, preview solid" />}
   </div>
 }
 
-export function RefinePad({ x, y, labels, members, original, current, ceiling, onChange, children }: Curves & {
+export function RefinePad({ x, y, labels, members, original, current, ceiling, backdrop, onChange, children }: Curves & {
   children: React.ReactNode
   x: number; y: number; labels: readonly [string, string]; members?: readonly [string, string]
   onChange: (x: number, y: number) => void
@@ -150,7 +150,7 @@ export function RefinePad({ x, y, labels, members, original, current, ceiling, o
         <Amount axis="x" label={labels[0]} members={members?.[0]} value={x} onChange={next => change(next, y)} />
       </div>
       {children}
-      <RefineGraph original={original} current={current} ceiling={ceiling} />
+      <RefineGraph original={original} current={current} ceiling={ceiling} backdrop={backdrop} />
     </div>
   </div>
 }

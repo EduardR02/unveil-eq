@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { add, type Curve } from './grid'
-import { scopes, type Compiled, type Scope } from './peq'
+import { sameShape, scopes, withoutSweepGain, type Compiled, type Scope } from './peq'
 import { musicProfile, readEQFile, type MusicProfile } from './musicProfile'
 import { idCurve, type Stage } from './session'
 import { Icon } from './ui'
@@ -19,15 +19,9 @@ export type Comparison = Selection & {
 const original: Selection = { pair: [0, 1], uploaded: false }
 const starting: Selection = { pair: [4, 1], uploaded: false }
 
-// A fixed gain over the whole frequency range disappears during loudness matching.
-function sameShape(a: Curve, b: Curve, rightA?: Curve, rightB?: Curve) {
-  if (a === b && rightA === rightB) return true
-  const offset = a[0] - b[0]
-  for (let i = 0; i < a.length; i++) {
-    if (Math.abs(a[i] - b[i] - offset) >= 1e-6) return false
-    if ((rightA || rightB) && Math.abs((rightA ?? a)[i] - (rightB ?? b)[i] - offset) >= 1e-6) return false
-  }
-  return true
+function distinct(curve: Curve | null, ...others: (Curve | null)[]) {
+  if (!curve || sameShape(curve, idCurve)) return null
+  return others.some(other => other && sameShape(curve, other)) ? null : curve
 }
 
 // Keep comparison files and the selected pair in the studio, not in the saved tuning.
@@ -37,24 +31,23 @@ export function useComparison(correction: Curve, preference: Curve, manual: Curv
   const [requested, select] = useState<Selection | null>(null)
   const withoutManual = useMemo(() => add(correction, preference), [correction, preference])
   const total = useMemo(() => manual ? add(withoutManual, manual) : withoutManual, [withoutManual, manual])
-  const tuning = useMemo(() => sameShape(total, idCurve) ? null : total, [total])
-  const headphones = useMemo(() => baseline && !sameShape(baseline, idCurve) && !sameShape(baseline, total)
-    ? baseline : null, [baseline, total])
-  const before = useMemo(() => sameShape(correction, idCurve) || sameShape(correction, total) || (headphones && sameShape(correction, headphones))
-    ? null : correction, [correction, total, headphones])
-  const automatic = useMemo(() => manual && !sameShape(withoutManual, total) &&
-    !sameShape(withoutManual, idCurve) && !(before && sameShape(withoutManual, before)) &&
-    !(headphones && sameShape(withoutManual, headphones)) ? withoutManual : null,
+  const tuning = useMemo(() => distinct(total), [total])
+  const headphones = useMemo(() => distinct(baseline, total), [baseline, total])
+  const before = useMemo(() => distinct(correction, total, headphones), [correction, total, headphones])
+  const automatic = useMemo(() => manual && distinct(withoutManual, total, before, headphones),
     [manual, withoutManual, total, before, headphones])
+  const withoutSweep = useMemo(() => distinct(withoutSweepGain(correction, preference, baseline, manual),
+    total, headphones, before, automatic), [correction, preference, baseline, manual, total, headphones, before, automatic])
   const fitted = compiled?.[scope].gain ?? null
   const profiles: Profile[] = [
     { name: 'Original', description: 'No EQ', curve: idCurve },
     { name: 'Your tuning', description: 'All saved adjustments', curve: tuning },
+    { name: 'Without sweep', description: baseline || manual ? 'Keeps all other adjustments' : 'Listening choices only', curve: withoutSweep },
     { name: 'Correction', description: baseline ? `Starting EQ and ${reviewed ? 'reviewed ' : ''}Sweep`
       : reviewed ? 'Reviewed Sweep only' : 'Sweep only', curve: before },
-    { name: `Export · ${scopes[scope]}`, description: 'Exported filters', curve: fitted },
     { name: 'Starting EQ', description: 'Before Sweep and Balance', curve: headphones },
     { name: 'Without manual filters', description: 'Correction and listening choices', curve: automatic },
+    { name: `Export · ${scopes[scope]}`, description: 'Exported filters', curve: fitted },
   ]
   const firstImport = profiles.length
   profiles.push(...imports)

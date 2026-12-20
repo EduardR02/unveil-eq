@@ -3,7 +3,8 @@ import { add, at, flat, hz, N, OCT } from '../src/grid'
 import type { Curve, Filter } from '../src/grid'
 import { audition, focusDirection, preference, propose, rangeDirection, type Choice } from '../src/inference'
 import { musicProfile } from '../src/musicProfile'
-import { compile, fit, fitLayer, format, preamp, presetFor, response, type Compiled, type Scope } from '../src/peq'
+import { compile, fit, fitLayer, format, preamp, presetFor, response, sameShape, withoutSweepGain, type Compiled, type Scope } from '../src/peq'
+import { limitEQ } from '../src/upperEQ'
 import { correction, fresh, load } from '../src/session'
 import { reviewedLayers } from '../src/sweepReview'
 import { reviewCurve, reviewPair, strengthAt, withReview } from '../src/reviewRound'
@@ -282,6 +283,59 @@ for (const sweepMode of ['full', 'partial'] as const) test(`a blended ${sweepMod
   const full = reopen(output, 'both')
   expect(maxError(full.curve, add(cFile.curve, pFile.curve))).toBeLessThan(1e-10)
   expect(maxError(full.curve, heard)).toBeLessThan(6 * fit.tolerance)
+})
+
+test('Without Sweep leaves just the listening choices when starting from flat with estimated marks', () => {
+  const session = fresh()
+  session.choices = [{ direction: focusDirection('low', 1), value: 0.6 }]
+  const preferred = preference(session.choices)
+  expect(withoutSweepGain(reviewedLayers(session).correction, preferred, null, null)).toBeNull()
+  session.marks = [{ lo: 1200, hi: 1500, db: 3, pass: 1, excluded: false }]
+  expect(withoutSweepGain(reviewedLayers(session).correction, preferred, null, null)).toEqual(preferred)
+})
+
+test('Without Sweep retains starting EQ, review compensation, fine tuning and manual gain beyond the limit', () => {
+  const session = fresh()
+  session.upperHz = 9000
+  session.base = focusDirection('high', 0)
+  session.marks = [{ lo: 4300, hi: 5250, db: 5, pass: 1, excluded: false }]
+  session.choices = [{ direction: focusDirection('high', 0), value: 0.3 },
+    { direction: rangeDirection(100, 300, 0), value: -0.5, fineTune: true }]
+  session.reviews = [{ indices: [0], strength: 0.35, after: 1, guided: false }]
+  session.manual = [{ type: 'HSC', freq: 11000, gain: -4, q: 0.7, enabled: true }]
+  const manual = response(session.manual, session.fit.rate)
+  const baseline = limitEQ(new Float64Array(session.base), session.upperHz)
+  const raw = preference(session.choices)
+  const { correction, compensation } = reviewedLayers(session)
+  expect(compensation).not.toEqual(flat())
+  const preferred = limitEQ(add(raw, compensation), session.upperHz)
+  const expected = add(add(baseline, preferred), manual)
+  const result = withoutSweepGain(limitEQ(correction, session.upperHz), preferred, baseline, manual)
+  expect(result).toEqual(expected)
+  expect(at(result!, 16000)).toBeCloseTo(at(manual, 16000), 10)
+
+  session.reviews[0].strength = 0
+  const off = reviewedLayers(session)
+  expect(withoutSweepGain(limitEQ(off.correction, session.upperHz), limitEQ(add(raw, off.compensation), session.upperHz),
+    baseline, manual)).toBeNull()
+})
+
+test('Without Sweep restores a bridged starting EQ only when the exclusion survives the upper limit', () => {
+  const session = fresh()
+  const base = response([{ type: 'PK', freq: 12000, gain: 5, q: 4 }], session.fit.rate)
+  session.base = [...base]
+  session.marks = [{ lo: 11000, hi: 13000, db: 0, pass: 1, excluded: true }]
+  const { correction } = reviewedLayers(session)
+  const preferred = preference([{ direction: focusDirection('low', 0), value: 0.5 }])
+  expect(withoutSweepGain(correction, preferred, base, null)).toEqual(add(base, preferred))
+  expect(withoutSweepGain(limitEQ(correction, 9000), limitEQ(preferred, 9000), limitEQ(base, 9000), null)).toBeNull()
+})
+
+test('comparison ignores a shared volume offset but not a change in ear balance', () => {
+  const left = flat().fill(3), right = flat().fill(2)
+  expect(sameShape(left, null)).toBe(true)
+  expect(sameShape(left, flat(), right, flat().fill(-1))).toBe(true)
+  expect(sameShape(left, flat(), right)).toBe(false)
 })
 
 test('reusing a correction recalculates headroom for the current preference', () => {

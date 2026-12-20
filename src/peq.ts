@@ -99,6 +99,23 @@ export function combinedGain(a: Curve | null, b: Curve | null, c: Curve | null) 
   return a ?? b ?? c
 }
 
+// Loudness matching removes a constant offset shared by both ears.
+export function sameShape(a: Curve, b: Curve | null, rightA?: Curve, rightB?: Curve) {
+  if (a === b && rightA === rightB) return true
+  const offset = a[0] - (b?.[0] ?? 0)
+  for (let i = 0; i < a.length; i++) {
+    const db = b?.[i] ?? 0
+    if (Math.abs(a[i] - db - offset) >= 1e-6) return false
+    if ((rightA || rightB) && Math.abs((rightA?.[i] ?? a[i]) - (rightB?.[i] ?? db) - offset) >= 1e-6) return false
+  }
+  return true
+}
+
+// Replace only the heard correction. Saved review compensation stays in preference.
+export function withoutSweepGain(correction: Curve, preference: Curve, baseline: Curve | null, manual: Curve | null): Curve | null {
+  return sameShape(correction, baseline) ? null : combinedGain(baseline, preference, manual)
+}
+
 export function compile(correction: Layer, preference: Layer, rate: number, title?: string, manual: Layer = { filters: [], gain: null }): Compiled {
   const gain = combinedGain(correction.gain, preference.gain, manual.gain)
   // The combined peak need not be at any layer's own peak.

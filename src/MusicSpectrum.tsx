@@ -15,30 +15,32 @@ function animate(canvas: HTMLCanvasElement) {
   fill.addColorStop(1, 'rgba(141, 168, 189, .05)')
   ctx.fillStyle = fill
 
-  const draw = () => {
+  const interval = 1000 / 60
+  let next = 0, previous = 0
+  const draw = (now: number) => {
+    frame = requestAnimationFrame(draw)
+    if (now + .5 < next) return
+    // Keep the deadline on its original cadence across fractional refresh
+    // intervals, but don't try to replay missed frames after a stall.
+    next = (now - next >= interval ? now : next) + interval
+    const elapsed = previous ? now - previous : interval
+    previous = now
     ctx.clearRect(0, 0, width, height)
     if (!source.read(left, right)) {
       levels.fill(0)
       return
     }
-    update(left, right)
-    let y = (1 - levels[0]) * height
+    update(left, right, elapsed)
     ctx.beginPath()
     ctx.moveTo(0, height)
-    ctx.lineTo(0, y)
-    for (let i = 1; i < levels.length; i++) {
-      const next = (1 - levels[i]) * height
-      ctx.quadraticCurveTo((i - 1) * step, y, (i - .5) * step, (y + next) / 2)
-      y = next
-    }
-    ctx.lineTo(width, y)
+    for (let i = 0; i < levels.length; i++) ctx.lineTo(i * step, (1 - levels[i]) * height)
     ctx.lineTo(width, height)
     ctx.fill()
   }
 
-  const timer = window.setInterval(draw, 1000 / 16)
+  let frame = requestAnimationFrame(draw)
   return () => {
-    window.clearInterval(timer)
+    cancelAnimationFrame(frame)
     source.close()
     ctx.clearRect(0, 0, width, height)
   }

@@ -894,11 +894,11 @@ export function Music({ session, update, correction, rawPreference, compensation
           <div>
             {abx && <strong>{trial.vote === trial.x ? 'Correct' : 'Not quite'} · {trial.hits}/{trial.rounds} correct</strong>}
             <p><span data-side="A">A: {ordered[0].name}</span> · <span data-side="B">B: {ordered[1].name}</span></p>
-            <small>{abx ? 'By chance alone, you’d get about half right over many trials.' : `${left.name}: ${trial.wins[0]} · ${right.name}: ${trial.wins[1]} · Ties: ${trial.ties}`}</small>
+            <small>{abx ? 'Random guessing averages 50%.' : `${left.name}: ${trial.wins[0]} · ${right.name}: ${trial.wins[1]} · Ties: ${trial.ties}`}</small>
           </div>
           <button className="primary" onClick={() => changeTest(shuffle(trial.mode, pairKey, trial))}>Next trial <Icon name="next" /></button>
         </div> : <div className="row wrap mu-vote">
-          <small>Trials don’t change your tuning.</small>
+          <small>Doesn’t affect your saved EQ.</small>
           <div className="row mu-actions">
             {sides.map(side => <button key={side} disabled={!heardAll} onClick={() => vote(side)}>{abx ? 'X is' : 'Prefer'} {letters[side]}</button>)}
             {!abx && <button className="ghost" disabled={!heardAll} onClick={() => vote('tie')}>Tie</button>}

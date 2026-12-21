@@ -20,7 +20,7 @@ export function SweepStrength({ session, update, compact, onReset }: {
     {!compact && <>
       <p>{edited ? 'This setting only affects marks you haven’t adjusted on music.'
         : partial ? <>Some peaks and dips are natural, so we apply <strong>less than 100%</strong> of each correction.</>
-        : 'You’re hearing the full amounts you set in Sweep. Estimated uses smaller corrections.'}</p>
+        : 'Using full 100% sweep corrections.'}</p>
       {modes}
     </>}
     {open && <Modal title="Sweep corrections on music" close={() => setOpen(false)}>

@@ -233,10 +233,10 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, onRangeChange, s
       {!sweep && <>
         {layers}
         <small id={hint}>{solo ? 'Release to hear the full mix again.'
-          : layer === 'preference' ? 'Balance and Fine tune only. You still hear the full mix.'
-          : layer === 'manual' ? 'Range adjustments change your preference curve, not these filters.'
-          : layer === 'correction' ? `Range adjustments leave your ${hasBase ? 'starting EQ' : 'sweep corrections'} intact.`
-          : 'Drag the top handle to move the range without resizing it.'}</small>
+          : layer === 'preference' ? 'Showing Balance and Fine tune only (playback is still the full EQ).'
+          : layer === 'manual' ? 'Range adjustments edit Preference, leaving manual filters untouched.'
+          : layer === 'correction' ? `Range adjustments don’t alter your ${hasBase ? 'starting EQ' : 'sweep corrections'}.`
+          : 'Drag the top handle to shift the range.'}</small>
       </>}
       <div className="ft-info">
         {before && <div className="ft-legend">
@@ -348,7 +348,6 @@ export function FineTune({ onRangeChange, onTry, upperHz, setLayer, hasBase, has
       <div className="ft-bounds">{field('lowHz', 'From')}{field('highHz', 'To')}</div>
       <p id={hint} role="status">{warning ? <span className="ft-warning">{warning}</span>
         : outside ? <>Start below {number(upperHz)} Hz or raise the upper EQ limit in Settings.</>
-        : solo ? 'Solo is quieter—don’t turn up the volume.'
         : <>Listen for {sound.cue}</>}</p>
       <button className="primary ft-adjust" disabled={!ready || !!warning || outside} onClick={onTry}>
         Adjust {number(range.lowHz)}–{number(range.highHz)} Hz <Icon name="next" size={16} />

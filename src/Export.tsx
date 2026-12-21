@@ -198,7 +198,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
       </div>
       {!flat && saved && <p className="ex-return">
         <Icon name="check" size={16} />
-        <span><strong>Session saved in this browser.</strong> Listen for a few days and come back anytime to fine-tune your EQ.</span>
+        <span><strong>Saved in this browser.</strong> New EQs take time to get used to, so come back anytime if something still sounds off.</span>
       </p>}
       <aside className="ex-support" aria-label="Support Unveil EQ">
         <p><strong>We spend hundreds or even thousands chasing better sound.</strong>
@@ -309,7 +309,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
             <button aria-pressed={!raw} onClick={() => setRaw(false)}>Table</button>
             <button aria-pressed={raw} onClick={() => setRaw(true)}>APO text</button>
           </div>
-          <p>{scope !== 'both' ? 'Use the full preset instead of combining files.' : 'The preamp leaves room for boosts.'}</p>
+          {scope !== 'both' && <p>Use the full preset instead of combining files.</p>}
         </div>
         {raw ? <>
           {clipboard?.text === text && !copied && <p role="alert">Clipboard unavailable. Copy the selected text manually.</p>}

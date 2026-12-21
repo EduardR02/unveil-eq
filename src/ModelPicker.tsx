@@ -40,7 +40,7 @@ export function ModelPicker({ selected, choose }: { selected: string; choose: (n
   return <div className="preset-search">
     {!failed && <>
       <p id="preset-search-help">{selected ? 'A different model opens a new session without EQ. Your current tuning stays in Sessions.'
-        : 'Choosing your model doesn’t change the sound on its own. If measurements are available, you can enable an optional starting EQ (PEQdB Diamond) to get close before tuning by ear, or view your headphone’s measurement in Compare.'}</p>
+        : 'Lets you view your headphone’s measurement in Compare, or optionally start from a PEQdB Diamond EQ. Doesn’t change your sound unless you enable a starting EQ.'}</p>
       <input type="search" value={query} onChange={event => setQuery(event.target.value)} autoFocus={!!selected}
         placeholder="Search by brand or model" aria-label="Search headphones" aria-describedby="preset-search-help" />
     </>}

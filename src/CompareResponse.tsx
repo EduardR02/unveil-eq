@@ -61,7 +61,7 @@ export const CompareResponse = memo(function CompareResponse({ session, a, b, ri
           <button aria-pressed={enabled} onClick={() => {
             if (!enabled) setShowTarget(false)
             setEnabled(true)
-          }} title="Estimate A and B using your headphone measurement">Headphone response</button>
+          }} title="Estimate A and B using your headphone measurement">With headphone response</button>
         </div>
         {target && <button className="cr-target" aria-pressed={targetSelected}
           aria-label="PEQdB Diamond target" title="Show the PEQdB Diamond target with the headphone response"
@@ -73,7 +73,7 @@ export const CompareResponse = memo(function CompareResponse({ session, a, b, ri
     </div>
     <ResponsePlot traces={traces} label={measured ? 'Inspect estimated headphone response by frequency' : 'Inspect A/B EQ gain by frequency'} />
     {enabled && <p className="cr-note" id={note} role="status">{measurement
-      ? <>A and B use the <a href={measurement.url} target="_blank" rel="noreferrer">{measurement.source}</a> measurement. Each curve averages 0 dB from 300 Hz to 3 kHz. Treble may sound different to you.</>
+      ? <>{name && `${name} · `}<a href={measurement.url} target="_blank" rel="noreferrer">{measurement.source}</a> measurement</>
       : error ?? 'Loading headphone measurement…'}</p>}
   </section>
 })

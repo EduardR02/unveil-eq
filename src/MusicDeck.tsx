@@ -564,7 +564,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       if (!mounted.current || ac.signal.aborted || liveRef.current?.stream !== currentLive.stream) return
       const trimmed = snap ? trimLiveClip(snap.left, snap.right, snap.sampleRate, snap.start) : null
       if (!trimmed) {
-        setLiveError('Not enough audio yet — let the track play for a couple seconds.')
+        setLiveError('Let the track play for a couple seconds first.')
         if (intent.current) recorder.setRecording(true)
         return
       }
@@ -866,7 +866,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       </button>
     </div>
     {playing && status === 'silent' && <p className="dk-live-cue" role="status">
-      Waiting for audio from the shared tab — press Play in your music tab (if using Spotify Web and it stays silent, try YouTube or local files).
+      Waiting for tab audio. Press Play in your music tab (if using Spotify Web and it stays silent, try YouTube or local files).
     </p>}
     {liveError && <div className="row dk-error" role="alert"><span>{liveError}</span></div>}
     <div id="track-info" className="dk-details" hidden={!expanded}>

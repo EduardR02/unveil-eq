@@ -183,7 +183,7 @@ export function ManualFilters({ filters, onFilters, manualOpen, setManualOpen, s
         Manual filters <Icon name="chevron" size={16} />
       </button>
       {filters.length > 0 && <small>{enabled} of {filters.length} on</small>}
-      {!filters.length && <small className="mf-advice">Not recommended unless you know which filter settings you want.</small>}
+      {!filters.length && <small className="mf-advice">Not recommended; use Fine tune to adjust ranges instead.</small>}
     </div>
     <div className="mf-tools" hidden={!manualOpen} id={`${panel}-add`}>
       <div className="mf-add" role="group" aria-label="Add filter">

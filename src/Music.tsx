@@ -30,6 +30,13 @@ type MusicProps = {
   active: boolean; muted: boolean; compare: boolean; go: (stage: Stage) => void
 }
 type Probe = { direction: number[]; fineTune: boolean; range?: ChoiceRange }
+type FineStep = {
+  edit: { choice: Session['choices'][number] } | { review: NonNullable<Session['reviews']>[number] }
+  balanceEnd: Session['balanceEnd']
+  sweepUndo: Session['sweepUndo']
+  next?: FineStep
+}
+type FineHistory = Pick<Session, 'choices' | 'reviews' | 'balanceEnd'>
 type Side = 0 | 1
 type Channel = Side | 2
 type Trial = {
@@ -185,6 +192,12 @@ export function Music({ session, update, correction, rawPreference, compensation
   const onBalance = resume === 'Balance', fine = resume === 'Fine tune'
   const last = choices.at(-1)
   const lastReview = reviews?.at(-1)?.after === choices.length ? reviews.at(-1) : undefined
+  // Only keep the undone entries, not a copy of every intermediate history.
+  const [future, setFuture] = useState<{ at: FineHistory; step: FineStep }>()
+  const redoStep = future && future.at.choices === choices && future.at.reviews === reviews &&
+    future.at.balanceEnd === balanceEnd ? future.step : undefined
+  if (future && !redoStep) setFuture(undefined)
+  useLayoutEffect(() => { setFuture(undefined) }, [session.base, marks, session.sweepMode, session.manual])
   const rounds = onBalance ? guidedCount(choices) : 0
   const atCapacity = choices.length >= choiceLimit
   const reviewedSpot = lastReview && (lastReview.indices.length === 1
@@ -507,10 +520,29 @@ export function Music({ session, update, correction, rawPreference, compensation
       : { indices, guided: false, after: choices.length, local: 'set' as const, strength, direct: true as const }
     update({ reviews: [...(reviews ?? []), review], balanceEnd: balanceEnd ?? choices.length })
   }
-  function undoReview() {
-    if (!lastReview) return
-    update({ reviews: reviews!.length === 1 ? undefined : reviews!.slice(0, -1) })
-    preview(null)
+  function undoFine() {
+    let at: FineHistory, edit: FineStep['edit']
+    if (lastReview) {
+      at = { choices, reviews: reviews!.length === 1 ? undefined : reviews!.slice(0, -1), balanceEnd }
+      edit = { review: lastReview }
+    } else if (last?.fineTune) {
+      const previous = choices.slice(0, -1)
+      at = { choices: previous, reviews, balanceEnd: balanceEnd === undefined ? undefined : Math.min(balanceEnd, previous.length) }
+      edit = { choice: last }
+    } else return
+    setFuture({ at, step: { edit, balanceEnd, sweepUndo: session.sweepUndo, next: redoStep } })
+    setValue(0)
+    update(at)
+  }
+  function redoFine() {
+    if (!redoStep) return
+    const { edit, next, balanceEnd, sweepUndo } = redoStep
+    const at = { choices, reviews, balanceEnd }
+    if ('choice' in edit) at.choices = [...choices, edit.choice]
+    else at.reviews = [...(reviews ?? []), edit.review]
+    setFuture(next && { at, step: next })
+    setValue(0)
+    update({ ...at, sweepUndo })
   }
   function tryPair(kind: Focus, variant: number) {
     const nextSeed = 3 * Math.floor(Math.random() * 1e8) + variant % 3
@@ -556,14 +588,15 @@ export function Music({ session, update, correction, rawPreference, compensation
     update({ balanceEnd: choices.length, finishedEarly: rounds ? true : undefined })
     if (rounds) countAction('balance_finish')
   }
-  function undo() {
-    if (!last) return
-    const previous = choices.slice(0, -1)
-    const wasFineTune = !!last.fineTune
-    update({ choices: previous, balanceEnd: wasFineTune && balanceEnd !== undefined ? Math.min(balanceEnd, previous.length) : undefined })
-    // Reopen the actual pair (including any extra contrast) at the restored center.
-    if (last.range) setSelection(normalizeRange(last.range))
-    preview({ direction: last.direction, fineTune: wasFineTune, range: last.range })
+  function undoBalance() {
+    if (lastReview) {
+      update({ reviews: reviews!.length === 1 ? undefined : reviews!.slice(0, -1) })
+      preview(null)
+    } else if (last) {
+      update({ choices: choices.slice(0, -1), balanceEnd: undefined })
+      if (last.range) setSelection(normalizeRange(last.range))
+      preview({ direction: last.direction, fineTune: false, range: last.range })
+    }
   }
   function repeat() {
     if (!last?.fineTune) return
@@ -638,29 +671,31 @@ export function Music({ session, update, correction, rawPreference, compensation
       onClick={() => { if (mode !== (trial?.mode ?? 'Listen')) changeTest(mode === 'Listen' ? null : shuffle(mode, pairKey)) }}>{mode}</button>)}
   </div>
 
-  // Only the latest decision is reversible without reinterpreting later choices.
-  // Show the action on the stage that recorded it, including a guided sweep check.
-  const undoButton = lastReview ? lastReview.guided === onBalance && <button className="ghost" onClick={undoReview}>
-    <Icon name="undo" size={15}/> {lastReview.guided || lastReview.strength === null ? 'Undo check' : 'Undo'}
-  </button> : last && !!last.fineTune === fine && <button className="ghost" onClick={undo}>
-    <Icon name="undo" size={15}/> {fine ? 'Undo last' : 'Undo round'}
-  </button>
-  const result = exploring && (lastReview && !lastReview.guided ? <div className="row wrap mu-result">
-    <span role="status"><Icon name="check" size={16}/> {lastReview.second
-      ? `${lastReview.indices.length + lastReview.second.indices.length} marks saved`
-      : <>{reviewedSpot} · {lastReview.strength === null ? 'No change'
-        : lastReview.strength === 0 ? 'Off' : lastReview.local === 'scale'
-        ? lastReview.strength === 1 ? 'Restored' : `Reduced by ${Math.round(100 * (1 - lastReview.strength))}%`
-        : `${Math.round(1000 * lastReview.strength) / 10}% kept`}</>}</span>
-    <button className="ghost" disabled={!deck.ready} onClick={() => lastReview.second
-      ? openPad([lastReview.indices, lastReview.second.indices]) : checkMarks(lastReview.indices, false)}><Icon name="loop" size={15}/> Edit</button>
-    {undoButton}
-  </div> : !lastReview && last?.fineTune ? <div className="row wrap mu-result">
-    <span role="status"><Icon name="check" size={16} />{last.value ? 'Saved' : 'No change'} · {adjustmentLabel}</span>
-    <button className="ghost" onClick={repeat} disabled={atCapacity || repeatBlocked}
-      title={repeatBlocked ? 'This range is above the upper EQ limit in Settings.' : undefined}><Icon name="loop" size={15} /> Repeat</button>
-    {undoButton}
-  </div> : null)
+  // Only undo the latest decision on the stage that recorded it.
+  const canUndoFine = lastReview ? !lastReview.guided : !!last?.fineTune
+  const fineControls = (canUndoFine || redoStep) && <>
+    <button className="ghost" disabled={!canUndoFine} onClick={undoFine}><Icon name="undo" size={15}/> Undo</button>
+    {redoStep && <button className="ghost" onClick={redoFine}><Icon name="redo" size={15}/> Redo</button>}
+  </>
+  const result = exploring && fineControls && <div className="row wrap mu-result">
+    {fineControls}
+    {canUndoFine && (lastReview ? <>
+      <span role="status"><Icon name="check" size={16}/> {lastReview.second
+        ? `${lastReview.indices.length + lastReview.second.indices.length} marks saved`
+        : <>{reviewedSpot} · {lastReview.strength === null ? 'No change'
+          : lastReview.strength === 0 ? 'Off' : lastReview.local === 'scale'
+          ? lastReview.strength === 1 ? 'Restored' : `Reduced by ${Math.round(100 * (1 - lastReview.strength))}%`
+          : `${Math.round(1000 * lastReview.strength) / 10}% kept`}</>}</span>
+      <button className="ghost" disabled={!deck.ready} onClick={() => lastReview.second
+        ? openPad([lastReview.indices, lastReview.second.indices]) : checkMarks(lastReview.indices, false)}><Icon name="loop" size={15}/> Edit</button>
+    </> : <>
+      <span role="status"><Icon name="check" size={16} />{last?.value ? 'Saved' : 'No change'} · {adjustmentLabel}</span>
+      <button className="ghost" onClick={repeat} disabled={atCapacity || repeatBlocked}
+        title={repeatBlocked ? 'This range is above the upper EQ limit in Settings.' : 'Compare the same range again, starting from your current EQ.'}>
+        <Icon name="loop" size={15} /> Adjust again
+      </button>
+    </>)}
+  </div>
   const keys = deck.hasSource && <span className="mu-keys"><kbd>Space</kbd> {deck.live ? 'Mute' : 'Play'} <kbd data-side="A">A</kbd><kbd data-side="B">B</kbd>{abx && <kbd>X</kbd>} Switch</span>
   const heardAll = heard === (abx ? 7 : 3)
   // Space controls playback after a pointer click, but activates a button reached by Tab.
@@ -675,7 +710,9 @@ export function Music({ session, update, correction, rawPreference, compensation
             {review ? 'Sweep check' : complete ? <><Icon name="check" size={17} />{rounds ? `${rounds} ${rounds === 1 ? 'round' : 'rounds'} saved` : 'Guided rounds paused'}</>
               : <>Round {rounds + 1} <small>· {roundLimit} max</small></>}
           </span>
-          {!review && undoButton}
+          {!review && (lastReview ? lastReview.guided : last && !last.fineTune) && <button className="ghost" onClick={undoBalance}>
+            <Icon name="undo" size={15}/> {lastReview ? 'Undo check' : 'Undo round'}
+          </button>}
           {direction && <button className="ghost" title="Keep saved choices and skip this round. You can resume later."
             onClick={finishEarly}>Finish early</button>}
         </div>}
@@ -910,7 +947,7 @@ export function Music({ session, update, correction, rawPreference, compensation
           </div>
         </div>}
       </details>
-      {direction && fine && undoButton}
+      {direction && fine && fineControls && <div className="row">{fineControls}</div>}
     </div>}
     {compare && !empty && !trial && diff && <CompareResponse session={session} a={diff.a.curve} b={diff.b.curve}
       rightA={diff.a.right} rightB={diff.b.right} />}

@@ -13,6 +13,7 @@ const paths = {
   headphones: 'M3 15v-3a9 9 0 0 1 18 0v3M3 13h3q2 0 2 2v4q0 2-2 2H5q-2 0-2-2ZM21 13h-3q-2 0-2 2v4q0 2 2 2h1q2 0 2-2Z',
   audio: 'M3 9h4l5-4v14l-5-4H3ZM16 8q4 4 0 8m3-11q7 7 0 14', muted:'M3 9h4l5-4v14l-5-4H3ZM16 10l5 5m0-5-5 5',
   rewind:'M3 10a9 9 0 1 1 2 8M3 4v6h6M12 8v5l3 1', undo:'M3 10l6-6m-6 6 6 6m-6-6h11a6 6 0 0 1 6 6v3',
+  redo:'M21 10l-6-6m6 6-6 6m6-6H10a6 6 0 0 0-6 6v3',
   guide: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M9 9a3 3 0 1 1 4 3q-1 .4-1 2m0 3v.1',
   settings: 'M3 6h9m4 0h5M3 18h5m4 0h9M3 12h3m4 0h11M12 4v4M8 16v4M6 10v4',
   upload: 'M12 16V3m-6 6 6-6 6 6M4 16v4h16v-4', download: 'M12 3v13m-6-6 6 6 6-6M4 17v4h16v-4',

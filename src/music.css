@@ -54,7 +54,7 @@
 .ft .mu-preset-bar { margin-top: 4px }
 .mu-exit { padding-inline: 8px; margin-right: -8px }
 .mu-result { justify-content: flex-start; gap: 0 4px }
-.mu-result > span { margin-right: 10px }
+.mu-result > span { margin-inline: 10px 4px }
 .mu-result .ghost, .mu-history .ghost, .mu-extras .ghost { padding-inline: 8px }
 .mu-question, .mu-decide { gap: 16px 24px }
 .mu-question p, .mu-decide p { margin-top: 4px }
@@ -164,7 +164,7 @@
   .mu-keys { display: none }
   .mu-title:has(.mu-result) { display: contents }
   .mu-result { order: 1; width: 100% }
-  .mu-result > span { margin-right: auto }
+  .mu-result > span { margin-inline: auto 0 }
   .mu-result > button { font-size: 13px; padding-inline: 5px }
   .mu-match, .mu-settings, .mu-decide { flex-direction: column; align-items: stretch }
   .mu-match, .mu-match:has(.mu-trim) { gap: 8px; align-items: stretch }
@@ -182,6 +182,8 @@
   .mu-preset-toggle { flex-basis: 148px; padding-inline: 10px; font-size: 13px }
   .mu-preset-bar small { font-size: 12px; line-height: 1.4 }
   .mu-title { display: contents }
+  .mu-result > span { order: 1; width: 100%; margin: 0 }
+  .mu-result > span + button { margin-left: auto }
   .mu-round { order: 1; width: 100%; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px }
   .mu-round button { margin: -8px -6px -8px 0 }
   .mu-title .mu-progress { font-size: 13px; gap: 5px }

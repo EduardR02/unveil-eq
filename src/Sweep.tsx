@@ -23,8 +23,8 @@ const introKey = 'overtone.sweepIntro'
 let introDismissed = false
 
 const protection = 'Protect saves the mark but keeps Sweep from boosting or cutting this range.'
-const trebleDip = 'A narrow dip can shift with headphone fit. A bigger boost may not help.'
-const treblePeak = 'If the peak moves when you adjust your headphones, skip it. If it stays put, try a small cut.'
+const trebleDip = 'High-treble dips often depend on exact fit, so boosting them may not stay consistent.'
+const treblePeak = 'High-treble peaks can shift slightly with fit. Skip or protect if it doesn’t feel consistent.'
 
 function ProtectionHelp() {
   return <details className="sw-protection-help">
@@ -168,7 +168,6 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   const span = duration(from, to, settings)
   const seconds = loop ? clamp(span, 2.2, 8) : span
   const playhead = selected ? clamp(loopPosition ?? (playing ? from : center(selected)), view.low, view.high) : cursor
-  const reaction = settings.delay > 0 ? ' Sweep accounts for your reaction time.' : ''
 
   function dismissIntro() {
     setIntro(false)
@@ -441,17 +440,13 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
       if (selected && upperHz !== undefined && selected.lo >= upperHz) return `You can save this spot, but your EQ stops at ${limit(upperHz)}.`
       if (!sign) return 'Was this spot louder or quieter than the tones around it? If neither, skip it.'
       if (protectedSpot) return protection
-      const preview = `Preview ${sign < 0 ? 'cuts' : 'boosts'} this spot by ${amount} dB.`
-      if (selected && selected.hi >= 6500 && !suspect(selected)) return `${preview} ${sign > 0 ? trebleDip : treblePeak}`
-      return sign < 0 ? `${preview} Use the smallest cut that softens the jump.`
-        : `${preview} Use the smallest boost that eases the dip.`
+      return 'Adjust until this spot blends evenly with the tones around it.'
     }
-    if (complete) return marks.some(m => !m.excluded && m.db) ? 'Sweep plays your full corrections. In Balance you can choose how much to use on music.' :
-      'If nothing stood out, you can go straight to Balance.'
-    if (pass > 1 && marks.length) return 'Some variation is natural. Only revisit spots that still bother you.'
+    if (complete) return marks.some(m => !m.excluded && m.db) ? 'Sweep again to keep refining, or continue to Balance.' :
+      'Nothing marked yet. Sweep again, or go straight to Balance.'
     return low < 3000 && high >= 2000
-      ? 'Mark sudden jumps or dips in volume. A gradual rise around 2–3 kHz is normal.'
-      : 'Mark sudden jumps or dips in volume. Don’t try to make every tone equally loud.'
+      ? 'Mark local jumps or dips in volume. Broad trends (like a gradual rise around 2–3 kHz) are normal.'
+      : 'Mark local jumps or dips in volume. Ignore broad level changes across the sweep.'
   }
   const playback = <button ref={playbackButton} className={'sw-play' + (review || playing || complete ? '' : ' primary')} disabled={!!holding} onClick={playing || pending ? pause : !review && complete ? verify : play}>
     <Icon name={playing || pending ? 'pause' : 'play'} />{pending ? 'Starting…' : playing ? 'Pause' : review ? 'Play loop' : complete ? 'Sweep again' : cursor === start ? 'Start sweep' : 'Resume'}
@@ -464,7 +459,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   return <section className="sw-stage" data-spot={protectedSpot ? 'protected' : sign < 0 ? 'peak' : sign > 0 ? 'dip' : undefined}>
     {active && intro && <Modal title="New to tone sweeps?" close={dismissIntro}>
       <p>Listen for a sudden jump or dip in volume. <strong>Don’t try to make every tone equally loud.</strong> If nothing stands out, you can go straight to Balance.</p>
-      <p>Tap <strong>Mark spot</strong><span className="sw-shortcut"> or <kbd>Space</kbd></span> when you hear it. Hold for a longer stretch.{reaction}</p>
+      <p>Hold <strong>Mark spot</strong><span className="sw-shortcut"> or <kbd>Space</kbd></span> through any jump or dip.</p>
       <p>You’ll hear the spot again with the tones around it. Choose <strong>Louder</strong> or <strong>Quieter</strong>, then compare with and without the change.</p>
       <p>Set a low, comfortable volume and leave it there as the highest notes fade.</p>
       <div className="row wrap">
@@ -474,7 +469,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
     </Modal>}
     <div className="stage-head" ref={heading}>
       <div>
-        <h1>{review ? 'Review spot' : complete ? 'Pass complete' : 'Tone sweep'}</h1>
+        <h1>{review ? 'Review spot' : 'Tone sweep'}</h1>
         <p>{guidance()}</p>
       </div>
       {!review && <button className="ghost sw-examples" disabled={!!holding} aria-haspopup="dialog" aria-label="Hear examples" onClick={() => open('guide')}>
@@ -593,8 +588,8 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
             {atCapacity ? `This session has ${markLimit} marks. Delete one below to mark a new spot.`
               : holding ? 'Release when the change ends to replay it with the tones around it.' : !playing && cursor !== start
               ? 'Drag across the graph to listen, then mark the exact spot.'
-              : playing ? <>Tap for one spot. Hold for a longer stretch.{reaction}</>
-              : <>Tap <strong>Mark spot</strong><span className="sw-shortcut"> or <strong>Space</strong></span> when you hear a change. Hold for a longer stretch.</>}
+              : playing ? 'Hold through any jump or dip.'
+              : <>Hold <strong>Mark spot</strong><span className="sw-shortcut"> or <strong>Space</strong></span> through any jump or dip.</>}
           </div>}
           <div className="sw-direction-controls">
             {(playing || cursor !== start) && <button className="ghost icon" title="Back to start" aria-label="Back to start" disabled={!!holding || pending} onClick={() => seek(start)}><Icon name="rewind" size={21} /></button>}

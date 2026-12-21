@@ -1,10 +1,12 @@
 import { cp, mkdir, rm, watch } from 'node:fs/promises'
 import { basename, extname, join, resolve } from 'node:path'
+import { publishCloud } from './scripts/cloudAssets'
 
 process.chdir(import.meta.dir)
 const production = Bun.argv.includes('--build')
 const cloud = production && Bun.argv.includes('--cloud')
-const outdir = cloud ? '.cloud' : 'dist'
+// Leave the last release intact until the new bundle and retained assets are ready.
+const outdir = cloud ? '.wrangler/unveil-stage' : 'dist'
 // Only explicitly listed assets belong in either build.
 await rm(outdir, { recursive: true, force: true })
 await mkdir(outdir, { recursive: true })
@@ -100,6 +102,11 @@ async function bundle() {
   mainJs = outputName(app, 'main', '.js')
   mainCss = outputName(app, 'main', '.css')
   await writePage()
+  if (cloud) {
+    await publishCloud(outdir, '.cloud', '.wrangler/unveil-assets.json', [
+      fitWorker, trackWorker, liveRingWorklet, ...Object.values(autoeqFiles),
+    ])
+  }
 }
 
 await Promise.all([

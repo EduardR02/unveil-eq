@@ -48,8 +48,6 @@ const sides = [0, 1] as const
 const matchKey = 'eq.musicMatchMode'
 const matchNames: Record<MatchMode, string> = { adaptive: 'Adaptive', full: 'Full', off: 'Off', manual: 'Manual' }
 const matchModes = Object.keys(matchNames) as MatchMode[]
-const flatSetting = { curve: idCurve }
-const neutralEndpoints = { center: flatSetting, a: flatSetting, b: flatSetting }
 
 function preferredMatchMode(): MatchMode {
   try {
@@ -239,7 +237,8 @@ export function Music({ session, update, correction, rawPreference, compensation
   // Only Fine tune auditions it; Compare and Export use the saved curve.
   const pad = useMemo(() => fine && axes && !probe && !review ? refinement(session, axes, strengths, total) : null,
     [fine, axes, probe, review, session, strengths, total])
-  const padCurve = useMemo(() => pad && point ? pad.curve(point) : total, [pad, point, total])
+  const draft = useMemo(() => pad && point && pad.draft(point), [pad, point])
+  const padCurve = draft?.curve ?? total
   const guided = balanceEnd === undefined && rounds < roundLimit && !proposal?.done ? proposal?.direction : undefined
   const initial = review ? undefined : probe?.direction ?? guided
   const range = probe?.range
@@ -301,20 +300,21 @@ export function Music({ session, update, correction, rawPreference, compensation
     return { a, b, ...musicContrast(a.curve, b.curve, a.right, b.right) }
   }, [compare, left.curve, right.curve, left.right, right.right])
   // The gain reference belongs to the pair, never to the blind order or the playing side.
-  // In Fine tune with adaptive/full matching, a === b so limitDb and anchorDb are 0 and center
-  // is unused; keep endpoints/match stable so manual-filter drags take the direct player.tune path.
-  const referenceTotal = exploring && usesMusicMatch(matchMode) ? null : total
+  // With identical endpoints Adaptive and Full only use the playing curve. Ignore
+  // manual drag previews here, but key the reference on the committed filters and
+  // rate so the player eases out any passage or live gain offset on commit.
+  const referenceTotal = exploring && usesMusicMatch(matchMode) ? withoutManual : total
+  const sliderManual = direction ? manual : null
   const endpoints = useMemo(() => {
     if (pad) return pad.endpoints
     if (checkedPair) return checkedPair
     if (diff) return { center: diff.a, a: diff.a, b: diff.b }
-    if (!direction && !referenceTotal) return neutralEndpoints
-    const center = { curve: referenceTotal! }
+    const center = { curve: referenceTotal }
     if (!direction) return { center, a: center, b: center }
-    const a = { curve: previewEQ(correction, rawPreference, direction, -1, upperHz, manual, compensation) }
-    const b = { curve: previewEQ(correction, rawPreference, direction, 1, upperHz, manual, compensation) }
+    const a = { curve: previewEQ(correction, rawPreference, direction, -1, upperHz, sliderManual, compensation) }
+    const b = { curve: previewEQ(correction, rawPreference, direction, 1, upperHz, sliderManual, compensation) }
     return { center, a, b }
-  }, [pad, checkedPair, diff, referenceTotal, correction, rawPreference, direction, upperHz, manual, compensation])
+  }, [pad, checkedPair, diff, referenceTotal, correction, rawPreference, direction, upperHz, sliderManual, compensation, session.manual, session.fit.rate])
   // Reopening a round or selecting a new pair starts fresh even if the curves are identical.
   const pairSelection = compare ? pair : choices
   const pairKey = useMemo(() => Symbol(), [resume, endpoints, pairSelection])
@@ -494,8 +494,8 @@ export function Music({ session, update, correction, rawPreference, compensation
     if (!deck.playing) void deck.start()
   }
   function savePad() {
-    if (!axes || !point || hearSaved || padCurve === total) return
-    const review = padReview(axes, point, choices.length)
+    if (!axes || !draft?.change || hearSaved) return
+    const review = padReview(axes, draft.change, choices.length)
     update({ reviews: [...(reviews ?? []), review], balanceEnd: balanceEnd ?? choices.length })
     closePad()
     countAction('review_save')
@@ -758,11 +758,12 @@ export function Music({ session, update, correction, rawPreference, compensation
         <div className="row mu-decide">
           <small role="status">{pad.inaudible ? 'These marks have no effect within your EQ limits.'
             : hearSaved ? 'Switch to Preview to hear and save your changes.'
+            : pad.limited ? 'Changes outside your EQ limits won’t be saved.'
             : padWeak ? 'Try another passage if you can’t hear both changes.' : null}</small>
           <div className="row mu-actions">
-            <button className="ghost" disabled={padCurve === total} onClick={() => { setPoint(null); setHearSaved(false) }}>Reset</button>
+            <button className="ghost" disabled={!draft} onClick={() => { setPoint(null); setHearSaved(false) }}>Reset</button>
             <button onClick={closePad}>Cancel</button>
-            <button className="primary" disabled={!deck.ready || padCurve === total || hearSaved} onClick={savePad}>Save changes <Icon name="check" size={16} /></button>
+            <button className="primary" disabled={!deck.ready || !draft?.change || hearSaved} onClick={savePad}>Save changes <Icon name="check" size={16} /></button>
           </div>
         </div>
       </RefinePad>

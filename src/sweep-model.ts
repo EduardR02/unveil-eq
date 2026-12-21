@@ -56,22 +56,21 @@ export function capture(press: number, release: number, settings: Settings, reve
   return { ...region(heard, span, settings), db: 0, excluded: false }
 }
 
-// Drag on the chart's log frequency axis. Edge drags keep the opposite edge fixed.
+// Drag on the chart's log frequency axis. Keep the opposite edge fixed.
+// An already narrower mark can widen but not shrink. If the sweep limits
+// have moved past the available travel, leave the span intact.
+const minRatio = 2 ** (1 / 32)
 export function move(mark: Mark, grip: Grip, octaves: number, settings: Settings): Mark {
   const ratio = 2 ** octaves
   if (grip === 'lo') {
-    const hi = Math.min(mark.hi / 2 ** (1 / 32), mark.hi)
-    const lo = Math.max(mark.hi / 2, settings.low)
-    const max = Math.min(mark.hi, Math.max(hi, Math.min(lo, mark.lo)))
-    const min = Math.min(lo, max)
-    return { ...mark, lo: clamp(mark.lo * ratio, min, max) }
+    const min = Math.max(mark.hi / 2, settings.low)
+    const max = Math.max(mark.hi / minRatio, mark.lo)
+    return min > max ? mark : { ...mark, lo: clamp(mark.lo * ratio, min, max) }
   }
   if (grip === 'hi') {
-    const lo = mark.lo * 2 ** (1 / 32)
-    const hi = Math.min(mark.lo * 2, settings.high)
-    const min = Math.max(mark.lo, Math.min(lo, mark.hi, hi))
-    const max = Math.max(min, hi)
-    return { ...mark, hi: clamp(mark.hi * ratio, min, max) }
+    const min = Math.min(mark.lo * minRatio, mark.hi)
+    const max = Math.min(mark.lo * 2, settings.high)
+    return min > max ? mark : { ...mark, hi: clamp(mark.hi * ratio, min, max) }
   }
   return { ...mark, ...region(center(mark) * ratio, width(mark), settings) }
 }

@@ -15,7 +15,7 @@ import { reviewedLayers } from './sweepReview'
 import { Sessions } from './SessionManager'
 import { changeModel, changeStartingEQ, editSession, hasWork, newSession, sameBase, type Library } from './sessions'
 import type { StartingPreset } from './startingEQ'
-import { coalesceSave, openSessions, stale, writeFailed, type SessionStore } from './sessionStore'
+import { coalesceSave, openSessions, stale, writeFailed, type SaveMode, type SessionStore } from './sessionStore'
 import { preference } from './inference'
 import { limitEQ } from './upperEQ'
 import { initialVolume } from './audio'
@@ -160,11 +160,11 @@ function App({ store }: { store: SessionStore }) {
   const previous = useRef(stage)
 
   const enqueue = useMemo(() => store.save ? coalesceSave(store.save) : null, [store.save])
-  const persist = useCallback(async (next: Library) => {
+  const persist = useCallback(async (next: Library, mode: SaveMode) => {
     setUnsaved(true)
     if (!enqueue) return true // Explicitly temporary; keep downloads available.
     try {
-      const saved = await enqueue(next)
+      const saved = await enqueue(next, mode)
       setWarning(undefined)
       if (current.current === saved) setUnsaved(false)
       return true
@@ -178,9 +178,10 @@ function App({ store }: { store: SessionStore }) {
     // Two edits in one event (for example accepting a mark and moving on)
     // must see each other, even before React commits the next render.
     const next = editSession(current.current, changes)
+    const backup = next.others !== current.current.others
     current.current = next
     setLibrary(next)
-    void persist(next)
+    void persist(next, backup ? 'transaction' : 'edit')
   }, [device, persist])
   useEffect(() => {
     if (!unsaved) return
@@ -236,10 +237,9 @@ function App({ store }: { store: SessionStore }) {
     window.scrollTo(0, 0)
   }
   async function apply(next: Library, rename = false) {
-    // Commit all changes together. If saving fails, still allow browsing
-    // existing sessions so every local version is available for download.
+    // If saving fails, still allow browsing existing sessions for download.
     setPending(true)
-    const saved = await persist(next)
+    const saved = await persist(next, 'transaction')
     setPending(false)
     if (!saved && !(library.others.includes(next.active) && next.others.includes(library.active))) return false
     if (saved && store.save) setUnsaved(false)
@@ -255,7 +255,7 @@ function App({ store }: { store: SessionStore }) {
   function changeDevice(name: string) {
     const next = changeModel(current.current, name, stage === 'Sweep')
     activate(next)
-    void persist(next)
+    void persist(next, 'transaction')
     return true
   }
   function switchStartingEQ(preset: StartingPreset) {
@@ -263,14 +263,14 @@ function App({ store }: { store: SessionStore }) {
     if (sameBase(active.base, preset.base) || !hasWork(active)) return false
     const next = changeStartingEQ(current.current, preset, stage === 'Sweep')
     activate(next)
-    void persist(next)
+    void persist(next, 'transaction')
     return true
   }
   function sessions() { setDialog('sessions') }
   function startOver() {
     const next = newSession(current.current, '')
     activate(next)
-    void persist(next)
+    void persist(next, 'transaction')
   }
   const volume = useCallback((value: number) => {
     if (value === liveLevel.current) return

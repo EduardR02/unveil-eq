@@ -94,9 +94,11 @@ export function refinement(session: Session, axes: Axes, levels: number[], total
     }
   }
   const silent = (c?: Curve) => !c || c.every(db => Math.abs(db) < 1e-6)
-  const inaudible = silent(h.full) && silent(h.saved) && silent(v.full) && silent(v.saved)
+  const silentX = silent(h.full) && silent(h.saved), silentY = silent(v.full) && silent(v.saved)
   function curve({ x, y }: Point) {
-    if (inaudible || (x === start.x && y === start.y)) return total
+    if (silentX) x = null
+    if (silentY) y = null
+    if ((x === null || x === start.x) && (y === null || y === start.y)) return total
     const dx = x === null ? 0 : x - (start.x ?? 0), dy = y === null ? 0 : y - (start.y ?? 0)
     const removeX = x === null ? undefined : h.saved, removeY = y === null ? undefined : v.saved
     const result = flat()
@@ -108,6 +110,14 @@ export function refinement(session: Session, axes: Axes, levels: number[], total
     }
     return changed ? result : total
   }
+  // Reset follows the dot, even if the upper limit hides its movement.
+  // Omit a hidden axis entirely so saving its partner can't overwrite it.
+  function draft(point: Point) {
+    if (point.x === start.x && point.y === start.y) return null
+    const current = curve(point)
+    const change = current === total ? null : silentX ? { x: null, y: point.y } : silentY ? { x: point.x, y: null } : point
+    return { curve: current, change }
+  }
   // Bound both the square and the extra edges where one group stays mixed.
   const a = { curve: curve({ x: 0, y: 0 }) }, b = { curve: curve({ x: 1, y: 1 }) }
   const corners = [{ curve: curve({ x: 1, y: 0 }) }, { curve: curve({ x: 0, y: 1 }) }]
@@ -116,7 +126,8 @@ export function refinement(session: Session, axes: Axes, levels: number[], total
   const saved = { curve: total }
   const ceiling = graphCeiling([a, b, ...corners, saved])
   const midpoint = curve({ x: 0.5, y: 0.5 })
-  return { start, labels, members, ceiling, curve, horizontal: h.full, vertical: v.full, midpoint, inaudible, endpoints: { a, b, corners, center: saved } }
+  return { start, labels, members, ceiling, curve, draft, horizontal: h.full, vertical: v.full, midpoint,
+    inaudible: silentX && silentY, limited: silentX || silentY, endpoints: { a, b, corners, center: saved } }
 }
 
 export function padReview([first, second]: Axes, { x, y }: Point, after: number): SweepReview {

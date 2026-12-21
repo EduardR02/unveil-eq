@@ -5,6 +5,7 @@ import { matchLoop, playbackTrim } from '../src/loudness'
 import { indexModels, matchModels } from '../src/ModelPicker'
 import { refinement } from '../src/refinement'
 import { decodeSession, defaults, fresh, idCurve, type Session } from '../src/session'
+import { remember, undo } from '../src/sweep-history'
 import { move } from '../src/sweep-model'
 import { reviewedLayers, reviewStrengths } from '../src/sweepReview'
 import { limitEQ } from '../src/upperEQ'
@@ -122,25 +123,76 @@ test('neutral endpoints in adaptive/full modes match total-centered endpoints wh
   expect(playbackTrim(mOffExact, total)).toBe(0)
 })
 
-test('sweep move never exceeds bounds or inverts narrow marks near 20 kHz', () => {
-  const narrow = { lo: 19800, hi: 19900, db: -2, excluded: false, pass: 1 }
-  const hiUp = move(narrow, 'hi', 0.1, defaults)
-  expect(hiUp.hi).toBeLessThanOrEqual(20000)
-  expect(hiUp.hi).toBeGreaterThanOrEqual(hiUp.lo)
-  const hiDown = move(narrow, 'hi', -0.1, defaults)
-  expect(hiDown.hi).toBeLessThanOrEqual(20000)
-  expect(hiDown.hi).toBeGreaterThanOrEqual(hiDown.lo)
+const original = { lo: 3000, hi: 3200, db: -2, excluded: false, pass: 1 }
 
-  const tightSettings = { ...defaults, low: 19600 }
-  const loMove = move(narrow, 'lo', -0.1, tightSettings)
-  expect(loMove.lo).toBeLessThanOrEqual(loMove.hi)
-  expect(loMove.lo).toBeGreaterThanOrEqual(20)
-  expect(() => decodeSession({ ...fresh(), marks: [hiUp, hiDown, loMove] })).not.toThrow()
+test('a grip cannot collapse a moved mark after narrowing either sweep limit', () => {
+  for (const grip of ['hi', 'lo'] as const) {
+    const high = grip === 'hi'
+    const edge = move(original, 'center', high ? 12 : -12, defaults)
+    const settings = { ...defaults, ...(high ? { high: 16000 } : { low: 2000 }) }
+    if (high) expect(edge.lo).toBeGreaterThan(settings.high)
+    else expect(edge.hi).toBeLessThan(settings.low)
+    for (const delta of [-1 / 96, 1 / 96]) {
+      const moved = move(edge, grip, delta, settings)
+      expect(moved).toEqual(edge)
+      const session = { ...sessionWithMarks([original]), settings }
+      const saved = { ...session, ...remember(session, 0, [moved]) }
+      const decoded = decodeSession(JSON.parse(JSON.stringify(saved)))
+      expect(decoded.marks).toEqual([edge])
+      expect(undo(decoded).marks).toEqual([original])
+    }
+  }
 })
 
-test('propose never emits NaN directions when an axis is constant in 50-10000 Hz', () => {
-  const outOfBand = Array.from({ length: N }, (_, i) => i < 10 ? 2 : 0)
-  const history = Array.from({ length: 6 }, (_, i) => ({ direction: outOfBand, value: i === 0 ? 0.5 : 0.1 }))
-  const next = propose(history, 12345)
-  for (const v of next.direction) expect(Number.isFinite(v)).toBe(true)
+test('existing sub-minimum marks can grow to either limit but cannot shrink further', () => {
+  const narrow = { ...original, lo: 19800, hi: 19900 }
+  const tightSettings = { ...defaults, low: 19600 }
+  const hiUp = move(narrow, 'hi', 0.1, defaults)
+  const loDown = move(narrow, 'lo', -0.1, tightSettings)
+  expect(hiUp).toEqual({ ...narrow, hi: 20000 })
+  expect(loDown).toEqual({ ...narrow, lo: 19600 })
+  expect(move(narrow, 'hi', -0.1, defaults)).toEqual(narrow)
+  expect(move(narrow, 'lo', 0.1, tightSettings)).toEqual(narrow)
+  const marks = [narrow, hiUp, loDown]
+  expect(decodeSession(sessionWithMarks(marks)).marks).toEqual(marks)
+})
+
+test('a saved collapsed grip recovers its last span through later edits, without losing other changes', () => {
+  const other = { ...original, lo: 4000, hi: 4500 }
+  const session = sessionWithMarks([other, original])
+  session.settings.high = 16000
+  const collapsed = { ...original, lo: 18750, hi: 18750, db: -3, excluded: true }
+  const edit = remember(session, 1, [other, collapsed])
+  const removed = remember(edit, 0, [collapsed])
+  const saved = { ...session, ...removed }
+  const decoded = decodeSession(JSON.parse(JSON.stringify(saved)))
+  const recovered = { ...original, db: -3, excluded: true }
+  expect(decoded.marks).toEqual([recovered])
+  expect(undo(decoded).marks).toEqual([other, recovered])
+  expect(undo(undo(decoded)).marks).toEqual(session.marks)
+  expect(decodeSession(decoded).marks).toEqual([recovered])
+})
+
+test('invalid marks cannot borrow an unrelated inverse or bypass validation', () => {
+  const collapsed = { ...original, lo: 18750, hi: 18750 }
+  const session = sessionWithMarks([collapsed])
+  session.settings.high = 16000
+  const edit = { kind: 'edit', index: 0, mark: original }
+  expect(() => decodeSession(session)).toThrow()
+  expect(() => decodeSession({ ...session, sweepUndo: [edit, { kind: 'delete', index: 0, mark: original }, { kind: 'add', index: 0 }] })).toThrow()
+  expect(() => decodeSession({ ...session, sweepUndo: [{ ...edit, mark: collapsed }] })).toThrow()
+  for (const mark of [{ ...collapsed, pass: 2 }, { ...collapsed, hi: 18000 }, { ...original, hi: original.lo }, { ...collapsed, db: NaN }]) {
+    expect(() => decodeSession({ ...session, marks: [mark], sweepUndo: [edit] })).toThrow()
+  }
+})
+
+test('a revisit with cancelling in-band variance stops instead of proposing NaN gains', () => {
+  // Complete broad coverage first. Two overlapping sub-50 Hz shelves then
+  // cause drift on the first line. Its residual is constant in 50–10000 Hz,
+  // with E[x²] - E[x]² slightly negative after normalization.
+  const history: Session['choices'] = []
+  for (let i = 0; i < 4; i++) history.push({ direction: propose(history, 37).direction, value: null })
+  const shelf = (end: number) => Array.from({ length: N }, (_, i) => i < end ? 6 : 0)
+  history.push({ direction: shelf(100), value: 0 }, { direction: shelf(32), value: 0.8 })
+  expect(propose(history, 37)).toEqual({ done: true, reason: 'stable', direction: [] })
 })

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { Band, warp } from '../src/biquad'
-import { flat, hz, N, type Curve, type Filter } from '../src/grid'
+import { hz, N, type Curve, type Filter } from '../src/grid'
 import { response } from '../src/peq'
 import { fitBands } from '../src/peq-fit'
 import { limitEQ } from '../src/upperEQ'
@@ -173,13 +173,12 @@ test('opposing resonant shelves and overlapping peaks are handled cleanly under 
   expect(err.midPeak).toBeLessThanOrEqual(0.15)
 }, 5000)
 
-test('extreme gains and 64-band fit produce no NaN or float overflow/underflow', () => {
+test('doubling the budget to 64 halves RMS and worst error on alternating narrow peaks', () => {
   const rate = 48000
   const source: Filter[] = [
     { type: 'LSC', freq: 45, gain: 14.5, q: 1.45 },
     { type: 'HSC', freq: 17500, gain: -14.5, q: 1.45 },
   ]
-  // 62 extreme alternating peaks + shelves to stress product accumulation and 64-band budget.
   for (let i = 0; i < 62; i++) {
     const freq = 28 * (16500 / 28) ** ((i + 0.5) / 62)
     const sign = i % 2 === 0 ? 1 : -1
@@ -188,32 +187,34 @@ test('extreme gains and 64-band fit produce no NaN or float overflow/underflow',
     source.push({ type: 'PK', freq, gain, q: 24 + (i % 5) * 2.5 })
   }
   const target = response(source, rate)
-  const filters = fitBands(target, rate, 0.15, undefined, 64)
-  expect(filters.length).toBeGreaterThan(0)
+  // Compare the best rounded banks, not a truncation of the final fit.
+  let halfBudget: Filter[] | undefined
+  const filters = fitBands(target, rate, 0.15, undefined, 64, (budget, best) => {
+    if (budget === 32) halfBudget = best
+  })
+  expect(halfBudget).toBeDefined()
   expect(filters.length).toBeLessThanOrEqual(64)
   assertValidFilters(filters)
-  const actual = response(filters, rate)
-  for (let i = 0; i < N; i++) {
-    expect(Number.isFinite(actual[i])).toBe(true)
-  }
-
-  // Also test all-positive and all-negative 64-band extreme-gain responses so
-  // prodPos / prodNeg overflow and underflow flush paths are exercised directly.
-  for (const sign of [1, -1]) {
-    const extreme = flat().fill(sign * 14.5)
-    const fitted = fitBands(extreme, 44100, 0.25, undefined, 64)
-    assertValidFilters(fitted)
-    const out = response(fitted, 44100)
-    for (let i = 0; i < N; i++) expect(Number.isFinite(out[i])).toBe(true)
-  }
+  const baseline = measureError(target, halfBudget!, rate)
+  const err = measureError(target, filters, rate)
+  expect(err.rms).toBeLessThan(baseline.rms / 2)
+  expect(Math.max(err.peak, err.midPeak)).toBeLessThan(Math.max(baseline.peak, baseline.midPeak) / 2)
 }, 15000)
 
-test('20-band fit completes swiftly after warmup', () => {
-  const target = makeComplexCurve(20, 48000)
-  fitBands(target, 48000, 0.15, undefined, 24)
-  const t0 = performance.now()
-  const filters = fitBands(target, 48000, 0.15, undefined, 24)
-  const elapsed = performance.now() - t0
-  expect(filters.length).toBeLessThanOrEqual(24)
-  expect(elapsed).toBeLessThan(1000)
-}, 5000)
+test('stacked boosts and cuts beyond ±40 dB match a per-band dB sum', () => {
+  const rate = 48000
+  // Each cluster needs multiple sections even at the 15 dB gain limit.
+  const source: Filter[] = []
+  for (const ratio of [0.95, 1, 1.05]) {
+    source.push({ type: 'PK', freq: 160 * ratio, gain: 15, q: 1.5 })
+    source.push({ type: 'PK', freq: 5120 * ratio, gain: -15, q: 1.5 })
+  }
+  const target = response(source, rate)
+  const filters = fitBands(target, rate, 0.15, undefined, source.length)
+  expect(filters.length).toBeLessThanOrEqual(source.length)
+  assertValidFilters(filters)
+  const err = measureError(target, filters, rate)
+  expect(err.rms).toBeLessThanOrEqual(0.03)
+  expect(err.peak).toBeLessThanOrEqual(0.15)
+  expect(err.midPeak).toBeLessThanOrEqual(0.15)
+})

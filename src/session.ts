@@ -60,7 +60,7 @@ function normalizeTarget(eq: StartingEQ) {
   const target = eq.startingTarget
   if (target !== undefined && (!eq.base.length || target !== 'AutoEq' && target !== 'Diamond')) eq.startingTarget = undefined
 }
-function validSession({ name, base, marks, choices, pass, seed, settings }: Session) {
+function validSession({ version, name, base, marks, choices, pass, seed, settings }: Session) {
   if (!settings || typeof settings !== 'object') return false
   const { low, high, pace, delay, linearSeconds } = settings
   const bounded = (x: number, limit: number) => Number.isFinite(x) && Math.abs(x) <= limit
@@ -71,7 +71,7 @@ function validSession({ name, base, marks, choices, pass, seed, settings }: Sess
     && validBase(base)
     && Array.isArray(marks) && marks.length <= markLimit && marks.every(m => m && Number.isInteger(m.pass) && typeof m.excluded === 'boolean'
       && Number.isFinite(m.lo) && Number.isFinite(m.hi) && m.lo >= 20 - 1e-6 && m.hi <= 20000 + 1e-6
-      && m.hi > m.lo && bounded(m.db, 36))
+      && (m.hi > m.lo || version === 2 && m.hi === m.lo && (m.lo >= high || m.hi <= low)) && bounded(m.db, 36))
     && Array.isArray(choices) && choices.length <= choiceLimit && choices.every(c => c && (c.value === null || bounded(c.value, 1))
       && Array.isArray(c.direction) && c.direction.length === N && c.direction.every(x => bounded(x, 7.000001)))
 }
@@ -139,6 +139,19 @@ function decodeUndo(marks: Mark[], history: SweepUndo[] | undefined, choices: nu
   }
   return clean
 }
+
+// Follow the same observation backwards through later inserts and deletes.
+// An add ends its history, even if an older edit used the same slot.
+function previousEdit(history: SweepUndo[], index: number) {
+  for (let i = history.length - 1; i >= 0; i--) {
+    const action = history[i]
+    if (action.index > index) continue
+    if (action.kind === 'delete') index++
+    else if (action.index === index) return action.kind === 'edit' ? action.mark : undefined
+    else if (action.kind === 'add') index--
+  }
+}
+
 function decodeFit(fit: ExportFit & { tolerance?: number; superCompact?: boolean }): ExportFit {
   if (!exportRates.includes(fit?.rate)) return { ...defaultFit }
   const { rate, mode, customLimit, tolerance, superCompact } = fit
@@ -161,8 +174,17 @@ export function decodeSession(value: unknown): Session {
   }
   const upperHz = Number.isInteger(session.upperHz) && session.upperHz! >= minUpperHz && session.upperHz! <= maxUpperHz
     ? session.upperHz : undefined
-  const marks: Mark[] = session.marks.map(({ lo, hi, db, pass, excluded }) => ({ lo, hi, db, pass, excluded }))
-  const sweepUndo = decodeUndo(marks, session.sweepUndo, session.choices.length)
+  const sweepUndo = decodeUndo(session.marks, session.sweepUndo, session.choices.length)
+  const marks: Mark[] = session.marks.map(({ lo, hi, db, pass, excluded }, index) => {
+    // Older grip edits beyond a narrowed sweep could collapse the span.
+    // Recover only its coordinates, and only from a validated edit inverse.
+    if (lo === hi) {
+      const prior = previousEdit(sweepUndo, index)
+      if (!prior || prior.pass !== pass) throw new Error('Invalid or unsupported session')
+      return { ...prior, db, excluded }
+    }
+    return { lo, hi, db, pass, excluded }
+  })
   let balanceEnd = Number.isInteger(session.balanceEnd) && session.balanceEnd! >= 0 && session.balanceEnd! <= session.choices.length
     ? session.balanceEnd : undefined
   const choices: (Choice & { music?: TrackKey[] })[] = session.choices.map(choice => {

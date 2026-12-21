@@ -1,4 +1,4 @@
-import { decodeSession, fresh, key, load, type Session } from './session'
+import { decodeSession, fresh, key, load } from './session'
 import { initialLibrary, type Entry, type Library } from './sessions'
 
 export type SessionStore = {
@@ -16,97 +16,51 @@ export const stale = 'Another tab changed your sessions. Download your changes i
 // Key 0 is the revision and the ordered list of keys, active session first.
 type Index = { revision: number; ids: number[] }
 
-// Store large curve arrays as Float64Array in IndexedDB so structured clone
-// copies contiguous buffers instead of boxing/unboxing hundreds of thousands of
-// JS array elements on every edit. WeakMap reuses the packed view for unchanged
-// immutable curves across edits while keeping in-memory Session types plain number[].
-const packedCurves = new WeakMap<number[], Float64Array>()
-
-function packCurve(values: number[]): Float64Array | number[] {
-  if (!values.length) return values
-  let packed = packedCurves.get(values)
-  if (!packed) {
-    packed = Float64Array.from(values)
-    packedCurves.set(values, packed)
+// A previous build packed curves without changing the v1 database version.
+// Unpack the private IndexedDB clone before validation: older readers reject
+// packed tunings, or silently discard a packed originalEQ on their next save.
+function unpackCurves(session: { base: unknown; originalEQ?: { base: unknown }; choices: { direction: unknown }[] }) {
+  let packed = false
+  if (session.base instanceof Float64Array) {
+    session.base = Array.from(session.base)
+    packed = true
+  }
+  if (session.originalEQ?.base instanceof Float64Array) {
+    session.originalEQ.base = Array.from(session.originalEQ.base)
+    packed = true
+  }
+  for (const choice of session.choices) {
+    if (choice.direction instanceof Float64Array) {
+      choice.direction = Array.from(choice.direction)
+      packed = true
+    }
   }
   return packed
 }
 
-function packSession(session: Session) {
-  const base = packCurve(session.base)
-  const originalEQ = session.originalEQ
-    ? { ...session.originalEQ, base: packCurve(session.originalEQ.base) }
-    : undefined
-  const choices = session.choices.map(choice => ({ ...choice, direction: packCurve(choice.direction) }))
-  return { ...session, base, ...(originalEQ ? { originalEQ } : {}), choices }
-}
+export type SaveMode = 'edit' | 'transaction'
 
-function packEntry(entry: Entry) {
-  return { ...entry, session: packSession(entry.session) }
-}
-
-function unpackSession(raw: unknown): unknown {
-  if (!raw || typeof raw !== 'object') return raw
-  const session = raw as Record<string, unknown>
-  let changed = false
-  let base = session.base
-  if (base instanceof Float64Array) {
-    base = Array.from(base)
-    changed = true
-  }
-  let originalEQ = session.originalEQ
-  if (originalEQ && typeof originalEQ === 'object' && (originalEQ as Record<string, unknown>).base instanceof Float64Array) {
-    const eq = originalEQ as Record<string, unknown>
-    originalEQ = { ...eq, base: Array.from(eq.base as Float64Array) }
-    changed = true
-  }
-  let choices = session.choices
-  if (Array.isArray(choices) && choices.some(c => c && typeof c === 'object' && (c as Record<string, unknown>).direction instanceof Float64Array)) {
-    choices = choices.map(c => c && typeof c === 'object' && (c as Record<string, unknown>).direction instanceof Float64Array
-      ? { ...c, direction: Array.from((c as Record<string, unknown>).direction as Float64Array) }
-      : c)
-    changed = true
-  }
-  return changed ? { ...session, base, originalEQ, choices } : raw
-}
-
-const ok = Symbol()
-
-// Coalesce rapid updates (e.g. dual synchronous edits or held arrow keys) into
-// one queued slot flushed once after any in-flight save settles.
+// Only adjacent, not-yet-started edits can share a save. A library transaction
+// must neither absorb an earlier edit nor be replaced by a later one.
 export function coalesceSave<T>(save: (value: T) => Promise<void>) {
-  let active = false
-  let queued: { value: T; settle: ((saved: T, error: unknown) => void)[] } | null = null
-
-  async function flush() {
-    active = true
-    try {
-      while (queued) {
-        const batch = queued
-        queued = null
-        let error: unknown = ok
-        try {
-          await save(batch.value)
-        } catch (caught) {
-          error = caught
-        }
-        for (const settle of batch.settle) settle(batch.value, error)
-      }
-    } finally {
-      active = false
-    }
-  }
-
-  return (value: T) => new Promise<T>((resolve, reject) => {
-    const settle = (saved: T, error: unknown) => error === ok ? resolve(saved) : reject(error)
-    if (queued) {
+  let pending: Promise<unknown> = Promise.resolve()
+  let queued: { value: T; result: Promise<T> } | undefined
+  return (value: T, mode: SaveMode = 'edit') => {
+    if (mode === 'edit' && queued) {
       queued.value = value
-      queued.settle.push(settle)
-    } else {
-      queued = { value, settle: [settle] }
-      if (!active) queueMicrotask(() => { if (!active && queued) void flush() })
+      return queued.result
     }
-  })
+    async function flush(): Promise<T> {
+      if (queued === batch) queued = undefined
+      await save(batch.value)
+      return batch.value
+    }
+    // A failed batch rejects its own callers, not the next batch.
+    const batch = { value, result: pending.then(flush, flush) }
+    queued = mode === 'edit' ? batch : undefined
+    pending = batch.result
+    return batch.result
+  }
 }
 
 function connect() {
@@ -125,7 +79,7 @@ function connect() {
   })
 }
 
-export function writer(db: IDBDatabase, revision: number, saved: Entry[]) {
+export function writer(db: IDBDatabase, revision: number, saved: Entry[], packed?: Set<number>) {
   let pending: Promise<void> = Promise.resolve()
   // Read and compare *inside* the same readwrite transaction. IndexedDB
   // serializes these across tabs, and chaining serializes them within one tab
@@ -140,6 +94,7 @@ export function writer(db: IDBDatabase, revision: number, saved: Entry[]) {
       tx.onabort = () => reject(new Error(conflict ? stale : writeFailed))
       tx.oncomplete = () => {
         saved = entries
+        packed = undefined
         revision++
         resolve()
       }
@@ -151,7 +106,7 @@ export function writer(db: IDBDatabase, revision: number, saved: Entry[]) {
         }
         const existing = new Map(saved.map(entry => [entry.id, entry]))
         for (const entry of entries) {
-          if (existing.get(entry.id) !== entry) store.put(packEntry(entry), entry.id)
+          if (existing.get(entry.id) !== entry || packed?.has(entry.id)) store.put(entry, entry.id)
           existing.delete(entry.id)
         }
         for (const id of existing.keys()) store.delete(id)
@@ -163,22 +118,25 @@ export function writer(db: IDBDatabase, revision: number, saved: Entry[]) {
   }
 }
 
-function restore(db: IDBDatabase, [index, ...rows]: [Index, ...Entry[]]): SessionStore {
+function restore(db: IDBDatabase, [index, ...rows]: [Index, ...Entry[]]) {
   const { ids, revision } = index
   if (!Number.isSafeInteger(revision) || revision <= 0 || !Array.isArray(ids) || !ids.length
     || ids.length !== rows.length || new Set(ids).size !== ids.length) throw new Error('Invalid session index')
   const byID = new Map(rows.map(row => [row.id, row]))
+  const packed = new Set<number>()
   const entries = ids.map(id => {
     const entry = byID.get(id)
     if (!Number.isSafeInteger(id) || id <= 0 || !entry || typeof entry.title !== 'string' || !entry.title.trim()) {
       throw new Error('Invalid session record')
     }
-    return { ...entry, session: decodeSession(unpackSession(entry.session)) }
+    if (unpackCurves(entry.session)) packed.add(id)
+    entry.session = decodeSession(entry.session)
+    return entry
   })
-  return { library: { active: entries[0], others: entries.slice(1) }, save: writer(db, revision, entries) }
+  return { library: { active: entries[0], others: entries.slice(1) }, save: writer(db, revision, entries, packed), repair: packed.size > 0 }
 }
 
-async function readStore(db: IDBDatabase): Promise<SessionStore | null> {
+async function readStore(db: IDBDatabase) {
   const records = await new Promise<unknown[]>((resolve, reject) => {
     const tx = db.transaction('sessions')
     const request = tx.objectStore('sessions').getAll()
@@ -190,11 +148,13 @@ async function readStore(db: IDBDatabase): Promise<SessionStore | null> {
 
 export async function openSessions(): Promise<SessionStore> {
   let db: IDBDatabase | undefined
+  let repair: SessionStore | null = null
   let warning: string | undefined
   try {
     db = await connect()
     const existing = await readStore(db)
-    if (existing) return existing
+    if (existing && !existing.repair) return existing
+    repair = existing
   } catch {
     warning = db ? 'Couldn’t read saved sessions. They haven’t been changed. This tab can’t save.' : unavailable
     db?.close()
@@ -205,7 +165,7 @@ export async function openSessions(): Promise<SessionStore> {
   // deletes every session. A nonempty database is authoritative on next load.
   let library: Library
   try {
-    library = initialLibrary(load())
+    library = repair?.library ?? initialLibrary(load())
   } catch {
     db?.close()
     let damaged: string | undefined
@@ -214,13 +174,14 @@ export async function openSessions(): Promise<SessionStore> {
       : 'Couldn’t read your old session. The original is unchanged. This tab can’t save.' }
   }
   if (!db) return { library, warning }
-  const save = writer(db, 0, [])
+  // Repair only packed rows in one revision-checked transaction. On quota
+  // failure keep the decoded library available and retry on the next save.
+  const save = repair?.save ?? writer(db, 0, [])
   try {
     await save(library)
   } catch (error) {
     if (error instanceof Error && error.message === stale) {
-      // Two tabs opening an empty database simultaneously race on revision 0.
-      // Adopt the winning tab's initialized database once before warning.
+      // Another tab may already have initialized or repaired this database.
       try {
         const adopted = await readStore(db)
         if (adopted) return adopted

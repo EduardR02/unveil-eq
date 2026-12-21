@@ -18,8 +18,8 @@ export function outputGain(value: number) {
 }
 
 // Keep the same headroom through scrubbing, partial replays and Before/Preview toggles.
-export function sweepLevel(curve: Curve, ceilingPeak = 0) {
-  const peak = Math.max(ceilingPeak, commonPeak(curve))
+export function sweepLevel(curve: Curve, ceilingPeak = 0, right?: Curve) {
+  const peak = Math.max(ceilingPeak, commonPeak(curve, right))
   return Math.min(0.055, 0.13 * Math.exp(-DB * peak))
 }
 
@@ -27,23 +27,28 @@ export function toneGain(curve: Curve, hz: number, level: number) {
   return level * Math.exp(DB * at(curve, hz))
 }
 
-// Resume a live sine without rendering another attack. A dB ramp between
+// Resume a live carrier without rendering another attack. A dB ramp between
 // grid crossings is exact on a log pass; even on a linear pass each segment
 // spans at most 1/96 octave. Keep the final taper, including a drop so close
 // to the end that the taper needs to begin before motion resumes.
 export function sweepEnvelope(from: number, to: number, seconds: number, linear: boolean, curve: Curve,
-  ceilingPeak: number | undefined, point: (time: number, gain: number, fading: boolean) => void) {
-  const level = sweepLevel(curve, ceilingPeak)
+  ceilingPeak: number | undefined, point: (time: number, gain: number, fading: boolean, rightGain: number) => void, right?: Curve) {
+  const level = sweepLevel(curve, ceilingPeak, right)
   const release = seconds - sweepFade
-  point(Math.min(0, release), toneGain(curve, from, level), false)
+  function anchor(time: number, frequency: number) {
+    const gain = toneGain(curve, frequency, level)
+    point(time, gain, false, right ? toneGain(right, frequency, level) : gain)
+  }
+  anchor(Math.min(0, release), from)
   const direction = from < to ? 1 : -1
   const rawFirst = direction * (Math.floor(direction * index(from)) + 1)
   const first = direction > 0 ? Math.max(0, rawFirst) : Math.min(N - 1, rawFirst)
   const last = direction > 0 ? Math.min(N, index(to)) : Math.max(-1, index(to))
-  const taper = () => point(release, toneGain(curve, pitch(from, to, release / seconds, linear), level), false)
+  const taper = () => anchor(release, pitch(from, to, release / seconds, linear))
   let fading = release <= 0
   for (let i = first; direction * (last - i) > 0; i += direction) {
-    if (i > 0 && i < N - 1 && curve[i] === curve[i - 1] && curve[i] === curve[i + 1]) continue
+    if (i > 0 && i < N - 1 && curve[i] === curve[i - 1] && curve[i] === curve[i + 1] &&
+        (!right || right[i] === right[i - 1] && right[i] === right[i + 1])) continue
     const time = seconds * fraction(from, to, hz(i), linear)
     if (time <= 0 || time >= seconds) continue
     if (!fading && time >= release) {
@@ -51,18 +56,31 @@ export function sweepEnvelope(from: number, to: number, seconds: number, linear:
       fading = true
       if (time === release) continue
     }
-    const gain = level * Math.exp(DB * curve[i])
-    point(time, fading ? gain * (seconds - time) / sweepFade : gain, fading)
+    const scale = fading ? level * (seconds - time) / sweepFade : level
+    const gain = scale * Math.exp(DB * curve[i])
+    point(time, gain, fading, right ? scale * Math.exp(DB * right[i]) : gain)
   }
   if (!fading) taper()
-  point(seconds, 0, true)
+  point(seconds, 0, true, 0)
+}
+
+type SweepChannel = { out: Float32Array; curve: Curve }
+
+// Share one phase, taper and log-frequency lookup across both channels.
+function sweepSample(out: Float32Array, curve: Curve, right: SweepChannel | undefined, i: number, position: number, sample: number) {
+  const p = clamp(position, 0, N - 1), j = Math.min(p | 0, N - 2), t = p - j
+  out[i] = sample * Math.exp(DB * (curve[j] + t * (curve[j + 1] - curve[j])))
+  if (right) {
+    const r = right.curve
+    right.out[i] = sample * Math.exp(DB * (r[j] + t * (r[j + 1] - r[j])))
+  }
 }
 
 // Integrate pitch over each frame. The exact same audio frames repeat, so
 // the visual clock never has to chase a JS scheduler.
 export function renderSweep(out: Float32Array, rate: number, from: number, to: number, curve: Curve,
-  ceilingPeak?: number, linear = false) {
-  const n = out.length, level = sweepLevel(curve, ceilingPeak)
+  ceilingPeak?: number, linear = false, right?: SweepChannel) {
+  const n = out.length, level = sweepLevel(curve, ceilingPeak, right?.curve)
   const fade = Math.max(1, Math.min(n / 2, rate * sweepFade))
   let phase = 0
   if (linear) {
@@ -71,7 +89,7 @@ export function renderSweep(out: Float32Array, rate: number, from: number, to: n
     for (let i = 0; i < n; i++) {
       const hz = from + i * step
       const envelope = Math.min(1, i / fade, (n - 1 - i) / fade)
-      out[i] = Math.sin(phase) * toneGain(curve, hz, level) * envelope
+      sweepSample(out, curve, right, i, index(hz), Math.sin(phase) * level * envelope)
       phase += radians * (hz + step / 2)
       if (phase >= TAU) phase -= TAU
     }
@@ -83,10 +101,8 @@ export function renderSweep(out: Float32Array, rate: number, from: number, to: n
   let advance = TAU * from / rate * (step ? Math.expm1(step) / step : 1)
   const start = index(from), stride = (index(to) - start) / n
   for (let i = 0; i < n; i++) {
-    const p = clamp(start + i * stride, 0, N - 1), j = Math.min(p | 0, N - 2)
-    const db = curve[j] + (p - j) * (curve[j + 1] - curve[j])
     const envelope = Math.min(1, i / fade, (n - 1 - i) / fade)
-    out[i] = Math.sin(phase) * level * Math.exp(DB * db) * envelope
+    sweepSample(out, curve, right, i, start + i * stride, Math.sin(phase) * level * envelope)
     phase += advance
     if (phase >= TAU) phase -= TAU
     advance *= multiplier
@@ -97,8 +113,8 @@ export function renderSweep(out: Float32Array, rate: number, from: number, to: n
 // aligned Before/Preview edits compare identical noise, even on wrap. Use
 // the cursor's EQ (as in the guide), not a new random average for each band.
 export function renderPink(out: Float32Array, table: Float32Array, rate: number, from: number, to: number,
-  curve: Curve, ceilingPeak?: number, linear = false) {
-  const n = out.length, level = sweepLevel(curve, ceilingPeak), knee = pinkKnee(rate)
+  curve: Curve, ceilingPeak?: number, linear = false, right?: SweepChannel) {
+  const n = out.length, level = sweepLevel(curve, ceilingPeak, right?.curve), knee = pinkKnee(rate)
   const fade = Math.max(1, Math.min(n / 2, rate * sweepFade))
   const step = (to - from) / n, ratio = linear ? 1 : (to / from) ** (1 / n)
   let phase = 0, hz = from
@@ -106,7 +122,7 @@ export function renderPink(out: Float32Array, table: Float32Array, rate: number,
     const j = phase | 0, next = j + 1 === table.length ? 0 : j + 1
     const sample = table[j] + (phase - j) * (table[next] - table[j])
     const envelope = Math.min(1, i / fade, (n - 1 - i) / fade)
-    out[i] = sample * toneGain(curve, hz, level) * envelope
+    sweepSample(out, curve, right, i, index(hz), sample * level * envelope)
     const end = linear ? hz + step : hz * ratio
     phase += pinkRate((hz + end) / 2, rate, knee)
     if (phase >= table.length) phase -= table.length

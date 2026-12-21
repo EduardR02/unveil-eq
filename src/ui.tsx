@@ -1,7 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { SweepSignal } from './audio'
-import { StartingSound } from './StartingSound'
-import type { StartingPreset } from './startingEQ'
 import { clock, defaults, number, player, validRange, type Session, type Settings, type Update } from './session'
 import { duration, linearDefault } from './sweep-time'
 import { flat, hz } from './grid'
@@ -18,6 +16,7 @@ const paths = {
   guide: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M9 9a3 3 0 1 1 4 3q-1 .4-1 2m0 3v.1',
   settings: 'M3 6h9m4 0h5M3 18h5m4 0h9M3 12h3m4 0h11M12 4v4M8 16v4M6 10v4',
   upload: 'M12 16V3m-6 6 6-6 6 6M4 16v4h16v-4', download: 'M12 3v13m-6-6 6 6 6-6M4 17v4h16v-4',
+  clipboard: 'M9 4H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-3M9 2h6v5H9zM8 12h8m-8 4h5',
   check:'M4 13l5 5L20 6', chevron:'M6 9l6 6 6-6', loop:'M3 10V8q0-3 3-3h14m-4-3 4 3-4 3M21 14v2q0 3-3 3H4m4-3-4 3 4 3',
   wave:'M2 10v4m4-8v12m4-16v20m4-15v10m4-13v16m4-10v4',
   music:'M9 17V5l12-2v12M9 17a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0m12-2a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0',
@@ -37,11 +36,11 @@ export function Modal({title, close, children}: {title:string; close:()=>void; c
   useLayoutEffect(() => {
     const dialog = ref.current!
     dialog.showModal()
-    dialog.querySelector<HTMLInputElement>('input[type=search]')?.focus()
+    if (matchMedia('(pointer: fine)').matches) dialog.querySelector<HTMLInputElement>('input[type=search]')?.focus()
     return () => dialog.close()
   }, [])
   return <dialog aria-label={title} ref={ref}
-    onCancel={event => { event.preventDefault(); close() }}
+    onCancel={event => { event.preventDefault(); event.stopPropagation(); close() }}
     onPointerDown={e => { backdrop.current = e.target === ref.current }}
     onClick={e => {
       const fromBackdrop = backdrop.current
@@ -50,12 +49,6 @@ export function Modal({title, close, children}: {title:string; close:()=>void; c
     }}><div className="dialogBody stack">
     <div className="row"><h2>{title}</h2><button className="icon" aria-label="Close" onClick={close}><Icon name="close" /></button></div>{children}
   </div></dialog>
-}
-export function Headphones({ session, update, changeDevice, switchStartingEQ, close }: {
-  session: Session; update: Update; changeDevice: (name: string) => boolean
-  switchStartingEQ: (preset: StartingPreset) => boolean; close: () => void
-}) {
-  return <StartingSound session={session} update={update} dialog={{ changeDevice, switchStartingEQ, close }} />
 }
 
 const signalKey = 'eq.sweepSignal'
@@ -155,8 +148,8 @@ export function validUpperLimit(value?: number) {
   return value === undefined || (Number.isInteger(value) && value >= minUpperHz && value <= maxUpperHz)
 }
 
-export function UpperLimit({ value, change, children, manual }: {
-  value?: number; change: (value?: number) => void; children?: ReactNode; manual?: boolean
+export function UpperLimit({ value, change, children, manual, imported }: {
+  value?: number; change: (value?: number) => void; children?: ReactNode; manual?: boolean; imported?: boolean
 }) {
   const hint = useId()
   const enabled = value !== undefined
@@ -183,7 +176,8 @@ export function UpperLimit({ value, change, children, manual }: {
       </div>
     </div>
     <small id={hint}>{valid
-      ? manual ? 'Correction and Preference taper to +0 dB here. Manual filters still apply above the limit.'
+      ? imported ? `New adjustments fade out here. Your starting EQ${manual ? ' and manual filters stay' : ' stays'} active.`
+        : manual ? 'Correction and Preference taper to +0 dB here. Manual filters still apply above the limit.'
         : 'Your EQ tapers to +0 dB at this frequency and leaves higher frequencies unchanged.'
       : <span role="alert">Enter a whole number from {number(minUpperHz)} to {number(maxUpperHz)} Hz.</span>}</small>
   </div>
@@ -255,7 +249,8 @@ export function SettingsForm({ session, update, close }: {
     <SettingsSlider label="Reaction time" min={0} max={1000} step={10} value={delay} unit="ms"
       valueText={`${delay} milliseconds`} change={value => change('delay', value)}
       hint="Moves new marks earlier to account for your reaction time." />
-    <UpperLimit value={upperHz} change={setUpperHz} manual={session.manual?.some(f => f.enabled && f.gain !== 0)} />
+    <UpperLimit value={upperHz} change={setUpperHz} imported={session.startingTarget === 'Imported'}
+      manual={session.manual?.some(f => f.enabled && f.gain !== 0)} />
     <div className="row wrap settingsActions">
       <button type="button" onClick={() => { setDraft(defaults); setUpperHz(undefined) }}>Use defaults</button>
       <button type="submit" className="primary" disabled={!canApply}>Apply settings</button>

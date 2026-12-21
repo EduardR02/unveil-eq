@@ -213,17 +213,23 @@ function replay(session: Session) {
   return { sweep: render(final), compensation, strengths: final, parts, fade }
 }
 
-export function reviewedLayers(session: Session, base = session.base.length ? new Float64Array(session.base) : idCurve) {
+export function reviewedLayers(session: Session, base = session.base.length ? new Float64Array(session.base) : idCurve, upperHz?: number) {
   const { marks, reviews } = session
-  if (!marks.length || (session.sweepMode !== 'partial' && !reviews?.some(r =>
-    r.strength !== null && (r.from || r.strength !== 1 || r.second && r.second.strength !== 1)))) {
-    return { correction: correction(base, marks), compensation: idCurve }
+  const fixed = session.startingTarget === 'Imported'
+  if (!marks.length) return { correction: fixed ? base : limitEQ(base, upperHz), compensation: idCurve }
+
+  const adjusted = session.sweepMode === 'partial' || reviews?.some(r =>
+    r.strength !== null && (r.from || r.strength !== 1 || r.second && r.second.strength !== 1))
+  const { sweep, compensation } = adjusted ? replay(session)
+    : { sweep: correction(fixed ? idCurve : base, marks), compensation: idCurve }
+  if (adjusted && !fixed && base !== idCurve) {
+    const baseline = correction(base, marks.filter(m => m.excluded))
+    for (let i = 0; i < N; i++) sweep[i] += baseline[i]
   }
-  const { sweep, compensation } = replay(session)
-  if (base === idCurve) return { correction: sweep, compensation }
-  const baseline = correction(base, marks.filter(m => m.excluded))
-  for (let i = 0; i < N; i++) sweep[i] += baseline[i]
-  return { correction: sweep, compensation }
+  // Apply the limit and protected spans to our adjustments, never to an imported preset.
+  const result = limitEQ(sweep, upperHz)
+  if (fixed) for (let i = 0; i < N; i++) result[i] += base[i]
+  return { correction: result, compensation }
 }
 
 // Render original innovations once, not once per pointer event. Applying the

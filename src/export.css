@@ -116,7 +116,7 @@
 .ex-legend, .ex-metrics { display: flex; flex-wrap: wrap; gap: 8px 18px }
 .ex-legend span, .ex-metrics div { display: flex; gap: 7px; align-items: center }
 .ex-legend span::before { content: ''; width: 18px; border-top: 2px solid }
-.ex-legend .eq-target::before { border-top: 1px dashed }
+.ex-legend :is(.eq-target, .eq-target-right)::before { border-top: 1px dashed }
 .ex-legend .eq-preference::before { border-top-style: dotted }
 .ex-metrics { margin: 0; color: var(--muted) }
 .ex-metrics dd { margin: 0; font-family: var(--mono); color: var(--fg); white-space: nowrap }
@@ -125,10 +125,13 @@
 .ex-layers input { flex: none }
 .ex .eq-fit, .ex .eq-error, .ex-guide-steps a { color: var(--pink) }
 .ex .eq-target { color: var(--fg) }
+.ex .eq-fit-right { color: var(--balance) }
+.ex .eq-target-right { color: var(--mint) }
 .ex .eq-correction { color: var(--mint) }
 .ex .eq-preference { color: var(--balance) }
 .ex .eq-manual { color: var(--amber) }
-.ex-plot .eq-target polyline { stroke-width: 1.25; stroke-dasharray: 4 5 }
+.ex-plot .eq-fit-right polyline { stroke-width: 2.5 }
+.ex-plot :is(.eq-target, .eq-target-right) polyline { stroke-width: 1.25; stroke-dasharray: 4 5 }
 .ex-plot .eq-preference polyline { stroke-dasharray: 2 3 }
 
 .ex-guide-steps, .ex-output { font-size: 14px }

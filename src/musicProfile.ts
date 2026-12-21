@@ -12,6 +12,17 @@ const types: Record<string, Filter['type']> = {
 type Section = { filters: Filter[]; graphic?: Curve }
 export type MusicProfile = { curve: Curve; right?: Curve }
 
+// All edits are common to both channels. Split only at playback and comparison.
+export function channels(curve: Curve, stereo?: ArrayLike<number>): MusicProfile {
+  if (!stereo) return { curve }
+  const left = flat(), right = flat()
+  for (let i = 0; i < curve.length; i++) {
+    left[i] = curve[i] + stereo[i]
+    right[i] = curve[i] - stereo[i]
+  }
+  return { curve: left, right }
+}
+
 export async function readEQFile(file: File) {
   if (file.size > 2 * 1024 * 1024) throw Error('Choose an EQ file under 2 MB.')
   try {

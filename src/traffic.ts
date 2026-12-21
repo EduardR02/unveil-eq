@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-import { stages, type Stage } from './session'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { stages, type Session, type Stage } from './session'
 import { musicEvents } from './listening'
-import { activityDelta, type Action, type ActivityHistory } from './activity'
+import { activityDelta, startSource, type Action, type ActivityHistory } from './activity'
 
 declare const CLOUD_BUILD: boolean
 export const cloud = typeof CLOUD_BUILD !== 'undefined' && CLOUD_BUILD
@@ -16,18 +16,22 @@ function allowed() {
 // Selection and link counts are actions. Play counts are page reaches, so a
 // pause, an EQ switch or a moment of silence can't inflate source usage.
 const played = new Set<string>()
+const started = new WeakSet<number[]>()
+let active: Session | undefined
 let counting = false
 const screen = ['open', 'see_sweep', 'see_balance', 'see_fine_tune', 'see_compare', 'see_export'] as const
 
 export function countAction(action: Action) {
   if (!counting || !allowed()) return
+  // Capture the category before another tab's storage lock can delay the write.
+  const source = active && startSource(started, active, action)
   function increment() {
     // Recheck after waiting for another tab, including a concurrent opt-out.
     if (!counting || !allowed()) return
     try {
       const stored = localStorage.getItem(historyKey)
       const seen: ActivityHistory = stored ? JSON.parse(stored) : {}
-      const changes = activityDelta(seen, new Date().toISOString().slice(0, 10), action)
+      const changes = activityDelta(seen, new Date().toISOString().slice(0, 10), action, source)
       if (changes.some(([, reach]) => reach)) localStorage.setItem(historyKey, JSON.stringify(seen))
       void fetch('/api/activity', {
         method: 'POST', credentials: 'omit', keepalive: true, headers: { 'Content-Type': 'application/json' },
@@ -108,9 +112,14 @@ function start(): Counter {
   }
 }
 
-export function useTraffic(stage: Stage) {
+export function useTraffic(stage: Stage, session: Session) {
   const [enabled, setEnabled] = useState(allowed)
   const counter = useRef<Counter | undefined>(undefined)
+  useLayoutEffect(() => {
+    if (!enabled || stage === 'Start') return
+    active = session
+    return () => { active = undefined }
+  }, [enabled, stage, session])
   useEffect(() => {
     if (!enabled) return
     try { counter.current = start() } catch { setEnabled(false); return }

@@ -40,6 +40,7 @@ export function Welcome({ session, title, go, choose, startOver }: {
   const rounds = guidedCount(choices)
   const adjustments = choices.length - rounds
   const selected = !!name || !!base.length
+  const imported = session.startingTarget === 'Imported'
   const filters = session.manual?.length ?? 0
   const hasProgress = !!resume && (marks.length > 0 || choices.length > 0 || filters > 0)
   const heading = /^Session \d+$/.test(title) ? 'Your headphone EQ' : title
@@ -59,14 +60,18 @@ export function Welcome({ session, title, go, choose, startOver }: {
           <dt data-step="Balance">Balance</dt>
           <dd>Play a song you know and move the slider until it sounds right. Each comparison helps Unveil EQ learn your preferences.</dd>
           <dt data-step="Fine tune">Fine tune</dt>
-          <dd>Adjust any range that still sounds off, then compare the result with and without EQ before exporting your preset.</dd>
+          <dd>Listen as you adjust specific ranges, review Sweep marks or edit the EQ by hand. Compare the results before you export.</dd>
         </dl>
       </>}
       <button className="start-model" onClick={choose} aria-haspopup="dialog">
         <Icon name="headphones" size={19} />
         <span>
-          <span id="start-model-name">{selected ? name || 'Saved EQ' : <>Headphone model <small>(optional)</small></>}</span>
-          {selected && <small id="start-model-detail">{base.length ? `Starting EQ: ${startingLabel(session)}` : 'No starting EQ'}</small>}
+          <span>{selected ? name || startingLabel(session) : <>Starting sound <small>(optional)</small></>}</span>
+          <small id="start-model-detail">
+            {!selected ? 'Headphone model and starting EQ' : !name && imported ? 'No model selected'
+              : base.length ? `Starting EQ: ${startingLabel(session)}` : 'No starting EQ'}
+            {imported && session.stereo && ' · L/R locked'}
+          </small>
         </span>
         <span>{selected ? 'Change' : 'Choose'}<Icon name="chevron" size={16} /></span>
       </button>

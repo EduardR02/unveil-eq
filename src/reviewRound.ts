@@ -73,8 +73,8 @@ export function reviewCurve({ a, b }: { a: { curve: Curve }; b: { curve: Curve }
 
 export function reviewPair(session: Session, round: ReviewRound, rawPreference: Curve, manual: Curve | null) {
   function endpoint(position: number) {
-    const { correction, compensation } = reviewedLayers(withReview(session, round, strengthAt(round, position)))
-    const curve = add(limitEQ(correction, session.upperHz), limitEQ(add(rawPreference, compensation), session.upperHz))
+    const { correction, compensation } = reviewedLayers(withReview(session, round, strengthAt(round, position)), undefined, session.upperHz)
+    const curve = add(correction, limitEQ(add(rawPreference, compensation), session.upperHz))
     if (manual) for (let i = 0; i < curve.length; i++) curve[i] += manual[i]
     return { curve }
   }

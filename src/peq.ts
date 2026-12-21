@@ -1,7 +1,7 @@
 import { N, add, flat, hz } from './grid'
 import type { Curve, Filter } from './grid'
 import { fitBands } from './peq-fit'
- import { Band, quantize, warp } from './biquad'
+import { Band, quantize, warp } from './biquad'
 
 export function response(filters: Filter[], rate: number): Curve {
   const out = flat()
@@ -56,22 +56,57 @@ export function fit(curve: Curve, rate: number, tolerance: number, upperHz?: num
   })).sort(byFrequency)
 }
 
+// Combined presets fit the mean and carry only the locked channel difference.
+// A separate starting EQ keeps the whole import out of the parametric fit.
+type Graphic = { base?: Curve; stereo?: Curve }
+
+function graphicEQ({ base, stereo }: Graphic) {
+  let peak = 0
+  function line(sign: number) {
+    const value = (i: number) => (base?.[i] ?? 0) + sign * (stereo?.[i] ?? 0)
+    const points: string[] = []
+    for (let i = 0; i < N; i++) {
+      const gain = value(i)
+      // Interior points on a straight segment add nothing to log-Hz interpolation.
+      if (i && i < N - 1 && Math.abs(value(i - 1) + value(i + 1) - 2 * gain) < 1e-13) continue
+      const freq = +hz(i).toFixed(2)
+      const db = +gain.toFixed(3) || 0
+      peak = Math.max(peak, db)
+      points.push(`${freq} ${db}`)
+    }
+    return `GraphicEQ: ${points.join('; ')}`
+  }
+  const lines = stereo ? ['Channel: L', line(1), 'Channel: R', line(-1), 'Channel: all'] : [line(0)]
+  return { lines, peak }
+}
+
 // Both the response and headroom use the coefficients that APO reads.
-function file(first: Filter[], preference: Filter[], manual: Filter[], rate: number, title?: string, firstLabel = 'Correction') {
+function file(first: Filter[], preference: Filter[], manual: Filter[], rate: number, title?: string,
+  firstLabel = 'Correction', graphic?: Graphic) {
   const manualStart = first.length + preference.length
   const count = manualStart + manual.length
   const filters = count === first.length ? first : count === preference.length ? preference
     : count === manual.length ? manual : first.concat(preference, manual)
-  const headroom = preamp(filters, rate)
+  const fixed = graphic && graphicEQ(graphic)
+  // Reserve the two peaks independently: even removing either section is safe.
+  const headroom = preamp(filters, rate) - (fixed ? Math.ceil(fixed.peak * 100) / 100 : 0)
   const cleanTitle = title?.replace(/[\r\n]+/g, ' ').trim()
   const lines = [`# Unveil EQ - ${rate} Hz`, ...(cleanTitle ? [`# ${cleanTitle}`] : []), `Preamp: ${headroom.toFixed(2)} dB`]
+  if (fixed) {
+    if (graphic?.base) {
+      lines.push('# Keep the preamp if you remove either section.', '', '# Starting EQ', ...fixed.lines,
+        '# End starting EQ', '', '# Added adjustments')
+      if (!count) lines.push('# None')
+    } else lines.push('', '# Left/right difference', ...fixed.lines)
+  }
   for (let i = 0; i < filters.length; i++) {
-    if (i === 0 && first.length) lines.push('', `# ${firstLabel}`)
+    if (i === 0 && first.length && !graphic?.base) lines.push('', `# ${firstLabel}`)
     if (i === first.length && preference.length) lines.push('', '# Preference')
     if (i === manualStart) lines.push('', '# Manual filters')
     const f = filters[i]
     lines.push(`Filter ${i + 1}: ON ${f.type} Fc ${f.freq} Hz Gain ${f.gain} dB Q ${f.q}`)
   }
+  if (graphic?.base) lines.push('# End added adjustments')
   return { text: lines.join('\r\n') + '\r\n', headroom }
 }
 
@@ -85,7 +120,7 @@ export type FitRequest = { target: Curve; tolerance: number; rate: number; upper
 export type Layer = { filters: Filter[]; gain: Curve | null }
 export const emptyLayer: Layer = { filters: [], gain: null }
 export type Compiled = {
-  rate: number; title?: string; correction: Layer; preference: Layer; manual: Layer; combined?: Filter[]
+  rate: number; title?: string; correction: Layer; preference: Layer; manual: Layer; combined?: Filter[]; graphic?: Graphic
   both: { gain: Curve | null; text: string; headroom: number }
 }
 
@@ -149,11 +184,14 @@ export function withoutSweepGain(correction: Curve, preference: Curve, baseline:
   return sameShape(correction, baseline) ? null : combinedGain(baseline, preference, manual)
 }
 
-export function compile(correction: Layer, preference: Layer, rate: number, title?: string, manual: Layer = emptyLayer): Compiled {
-  const gain = combinedGain(correction.gain, preference.gain, manual.gain)
-  // The combined peak need not be at any layer's own peak.
-  const both = { gain, ...file(correction.filters, preference.filters, manual.filters, rate, title) }
-  return { rate, title, correction, preference, manual, both }
+export function compile(first: Layer, preference: Layer, rate: number, title?: string, manual: Layer = emptyLayer,
+  graphic?: Graphic, merged = false): Compiled {
+  // A stereo preset can have a flat mean and no shared filters at all.
+  const mean = combinedGain(first.gain, graphic?.base ?? null, null) ?? (graphic ? flat() : null)
+  const gain = combinedGain(mean, preference.gain, manual.gain)
+  const both = { gain, ...file(first.filters, preference.filters, manual.filters, rate, title, merged ? combinedLabel : 'Correction', graphic) }
+  const correction = merged ? emptyLayer : mean === first.gain ? first : { filters: first.filters, gain: mean }
+  return { rate, title, correction, preference, manual, both, graphic, combined: merged ? first.filters : undefined }
 }
 
 export const exportModes = {
@@ -163,6 +201,7 @@ export const exportModes = {
   superCompact: { label: 'Super Compact', limit: 10 },
   custom: { label: 'Custom', limit: undefined },
   editable: { label: 'Separate layers', limit: undefined },
+  split: { label: 'Separate starting EQ', limit: undefined },
 }
 export type ExportFit = { rate: number; mode: keyof typeof exportModes; customLimit?: number }
 export const maxCustomFilters = 64
@@ -181,27 +220,30 @@ export const combinedLabel = 'Correction + Preference'
 
 // Reserve manual filters first. Only separate layers need two independent fits.
 export function exportPlan(correction: Curve, preference: Curve, manual: Layer, scope: Scope,
-  fit: ExportFit, upperHz?: number): ExportPlan | null {
+  fit: ExportFit, upperHz?: number, imported?: { base: Curve; stereo?: Curve }): ExportPlan | null {
   const { rate, mode } = fit
   const exact = scope === 'both' || scope === 'manual' ? manual : emptyLayer
   const limit = filterLimit(fit)
   const maxFilters = limit === undefined ? undefined : limit - exact.filters.length
   if (maxFilters !== undefined && maxFilters < 0) return null
-  const correct = (scope === 'both' || scope === 'correction') && correction.some(Boolean)
+  const include = scope === 'both' || scope === 'correction'
+  const split = scope === 'both' && mode === 'split' && imported
+  const graphic = split || (include && imported?.stereo ? { stereo: imported.stereo } : undefined)
+  const correct = include && correction.some(Boolean)
   const prefer = (scope === 'both' || scope === 'preference') && preference.some(Boolean)
-  const merged = correct && prefer && mode !== 'editable'
-  const target = merged ? add(correction, preference) : correction
-  const request = (target: Curve): FitRequest => ({ target, rate, tolerance: 0.15, upperHz, maxFilters })
-  const first = correct && (!merged || target.some(Boolean)) ? request(target) : null
-  const second = prefer && !merged ? request(preference) : null
+  const merged = !!split || (correct && prefer && mode !== 'editable')
+  const target = split ? correction.map((v, i) => v - split.base[i] + preference[i])
+    : merged ? add(correction, preference) : correction
+  // The incoming adjustments already taper. A combined fit must still model
+  // the imported response above the limit, not force it back to zero.
+  const request = (target: Curve, upperHz?: number): FitRequest => ({ target, rate, tolerance: 0.15, upperHz, maxFilters })
+  const first = (merged ? target.some(Boolean) : correct) ? request(target, imported && !split ? undefined : upperHz) : null
+  const second = prefer && !merged ? request(preference, upperHz) : null
   if (maxFilters === 0 && (first || second)) return null
 
   function finish(first: Layer, second: Layer, title?: string): Compiled | null {
     if (maxFilters !== undefined && first.filters.length + second.filters.length > maxFilters) return null
-    if (!merged) return compile(first, second, rate, title, exact)
-    const gain = combinedGain(first.gain, null, exact.gain)
-    const both = { gain, ...file(first.filters, [], exact.filters, rate, title, combinedLabel) }
-    return { rate, title, correction: emptyLayer, preference: emptyLayer, combined: first.filters, manual: exact, both }
+    return compile(first, second, rate, title, exact, graphic, merged)
   }
   return { first, second, finish }
 }
@@ -213,8 +255,9 @@ export function presetFor(compiled: Compiled, scope: Scope) {
   const correction = scope === 'both' || scope === 'correction' ? compiled.correction.filters : []
   const preference = scope === 'both' || scope === 'preference' ? compiled.preference.filters : []
   const manual = scope === 'both' || scope === 'manual' ? compiled.manual.filters : []
+  const graphic = scope === 'both' || scope === 'correction' ? compiled.graphic : undefined
   // A single active layer shares its gain curve and file with the full preset.
   const { text, headroom } = gain === compiled.both.gain
-    ? compiled.both : file(correction, preference, manual, compiled.rate, compiled.title)
-  return { combined, correction, preference, manual, gain, text, headroom }
+    ? compiled.both : file(correction, preference, manual, compiled.rate, compiled.title, 'Correction', graphic)
+  return { combined, correction, preference, manual, gain, graphic, text, headroom }
 }

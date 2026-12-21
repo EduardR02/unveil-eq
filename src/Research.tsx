@@ -55,7 +55,7 @@ export function ResearchSetting({ checked, status }: { checked: boolean; status?
       <p>If you review Sweep marks, we include which marks you checked together, the type and order of each check, how much you kept or whether you heard a tie, and any automatic rebalancing.</p>
       <p>For saved comparisons, we include how many different local files you played, whether you used tab audio and how many rounds these counts cover. We can’t identify songs in a shared tab.</p>
       <p>Ratings and comments are only sent through Give feedback. A random code lets us match feedback to this tuning if sharing is on when you send it.</p>
-      <p>Your manual filters, music, file names, session names and imported presets stay on your device. We don’t attach a location or user ID.</p>
+      <p>If you start with your own EQ, we leave out the headphone model, starting EQ and correction curve. Manual filters, music, file names and session names stay on your device. We don’t attach a location or user ID.</p>
       <p>Turning this off stops future sharing in this browser. It doesn’t remove past contributions.</p>
     </div>
   </div>
@@ -77,7 +77,7 @@ function current(session: Session) {
   const last = entry?.session
   return last && last.marks === session.marks && last.upperHz === session.upperHz
     && last.reviews === session.reviews && last.sweepMode === session.sweepMode && last.settings === session.settings
-    && last.base === session.base && last.name === session.name && last.startingTarget === session.startingTarget
+    && last.base === session.base && last.stereo === session.stereo && last.name === session.name && last.startingTarget === session.startingTarget
     && last.pass === session.pass && last.balanceEnd === session.balanceEnd ? entry : undefined
 }
 
@@ -99,7 +99,7 @@ async function post(path: string, data: unknown) {
 
 async function sendTuning(session: Session, correction: Curve, preference: Curve, ref: string) {
   try {
-    const names = session.name ? await models() : []
+    const names = session.name && session.startingTarget !== 'Imported' ? await models() : []
     if (!enabled()) return false
     const data = tuningPayload(session, correction, preference, names, ref)
     return validTuning(data) && post('/api/tuning', data)

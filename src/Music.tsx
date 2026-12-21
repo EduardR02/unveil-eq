@@ -12,6 +12,7 @@ import type { Scope } from './peq'
 import type { ManualFilter } from './manual'
 import { normalizeRange } from './fine-range'
 import { musicContrast } from './musicContrast'
+import { channels, type MusicProfile } from './musicProfile'
 import { usesMusicMatch, type Comparison as MatchComparison, type MatchMode } from './loudness'
 import { center, choiceLimit, idCurve, number as formatNumber, player, type Session, type Stage, type Update } from './session'
 import { CompareEQ, type Comparison } from './CompareEQ'
@@ -266,16 +267,16 @@ export function Music({ session, update, correction, rawPreference, compensation
     let beforeCorrection = correction, beforePreference: Curve
     if (lastReview) {
       if (lastReview.strength === null) return
-      const previous = reviewedLayers({ ...session, reviews: reviews!.slice(0, -1) })
-      if (layer === 'correction') return limitEQ(previous.correction, upperHz)
-      if (layer === 'both') beforeCorrection = limitEQ(previous.correction, upperHz)
+      const previous = reviewedLayers({ ...session, reviews: reviews!.slice(0, -1) }, undefined, upperHz)
+      if (layer === 'correction') return previous.correction
+      if (layer === 'both') beforeCorrection = previous.correction
       beforePreference = limitEQ(add(rawPreference, previous.compensation), upperHz)
     } else {
       if (!last?.fineTune || !last.value || layer === 'correction') return
       beforePreference = limitEQ(add(preference(choices.slice(0, -1)), compensation), upperHz)
     }
     return layer === 'preference' ? beforePreference : add(beforeCorrection, beforePreference)
-  }, [showHistory, layer, session.base, marks, sweepMode, reviews, lastReview, last, choices, rawPreference, compensation, correction, upperHz])
+  }, [showHistory, layer, session.base, session.startingTarget, marks, sweepMode, reviews, lastReview, last, choices, rawPreference, compensation, correction, upperHz])
   const beforeFineTune = useMemo(() => {
     if (!history) return
     const before = overlay ? add(history, overlay) : history
@@ -322,14 +323,25 @@ export function Music({ session, update, correction, rawPreference, compensation
   const channel = requestedChannel === 2 && !trial ? 0 : requestedChannel
   const manualDb = matchMode === 'manual' && trim?.pairKey === pairKey ? trim.db : 0
   const blend = matchMode === 'manual' && !compare && (direction || review) ? value : undefined
+  const stereo = compare ? undefined : session.stereo
+  const listeningPair = useMemo(() => {
+    if (!stereo) return endpoints
+    const center = channels(endpoints.center.curve, stereo)
+    return {
+      center,
+      a: endpoints.a === endpoints.center ? center : channels(endpoints.a.curve, stereo),
+      b: endpoints.b === endpoints.center ? center : channels(endpoints.b.curve, stereo),
+      corners: pad?.endpoints.corners.map(corner => channels(corner.curve, stereo)),
+    }
+  }, [endpoints, stereo, pad])
   const match = useMemo<MatchComparison>(() => {
-    const reference: MatchComparison = { mode: pad && matchMode === 'manual' ? 'off' : matchMode, ...endpoints }
+    const reference: MatchComparison = { mode: pad && matchMode === 'manual' ? 'off' : matchMode, ...listeningPair }
     if (reference.mode === 'manual') {
       reference.manualDb = manualDb
       if (blend !== undefined) reference.position = blend
     }
     return reference
-  }, [matchMode, endpoints, manualDb, blend, pad])
+  }, [matchMode, listeningPair, manualDb, blend, pad])
   const balance = useMemo(() => {
     if (!direction && !review) return total
     if (!value) return endpoints.center.curve
@@ -349,7 +361,14 @@ export function Music({ session, update, correction, rawPreference, compensation
   const blindCue = useMemo(() => trial && trial.vote === null ? Symbol() : undefined, [trial, channel])
   // Keep the same excerpt when moving from solo to a full-mix adjustment.
   const focus = pad?.horizontal ?? checkedPair?.focus ?? (compare ? diff?.focus : onBalance ? direction : undefined)
-  const deck = useDeck(active && !!curve && !empty, muted, resume, curve ?? idCurve, focus ?? idCurve, match, selected?.right,
+  const playing = useMemo<MusicProfile>(() => {
+    if (!stereo || !curve) return { curve: curve ?? idCurve, right: selected?.right }
+    if (curve === endpoints.center.curve) return listeningPair.center
+    if (curve === endpoints.a.curve) return listeningPair.a
+    if (curve === endpoints.b.curve) return listeningPair.b
+    return channels(curve, stereo)
+  }, [curve, selected?.right, stereo, endpoints, listeningPair])
+  const deck = useDeck(active && !!curve && !empty, muted, resume, playing.curve, focus ?? idCurve, match, playing.right,
     exploring ? selection : null, alternate, firstRound && !complete && !last && !manual, !!review || !!pad, pad?.vertical, blindCue)
   const soloActive = useRef(false)
   soloActive.current = deck.solo

@@ -6,9 +6,9 @@ import { decodeSession, fresh, type Session } from '../src/session'
 import { tuningPayload } from '../src/tuningResearch'
 import { fileNumbers, listeningSummary, picks } from '../src/listening'
 import worker from '../worker'
-import { activityDelta, type ActivityHistory } from '../src/activity'
+import { activityDelta, startSource, type ActivityHistory } from '../src/activity'
 
-const schema = (await Promise.all(['0001_research', '0002_activity'].map(name =>
+const schema = (await Promise.all(['0001_research', '0002_activity', '0003_starting_eq'].map(name =>
   Bun.file(new URL(`../migrations/${name}.sql`, import.meta.url)).text()))).join('\n')
 const models = (await Bun.file(new URL('../public/autoeq.txt', import.meta.url)).text()).trim().split(/\r?\n/)
 const session: Session = { ...fresh(), name: models[3], seed: 78234617, balanceEnd: 2, finishedEarly: true,
@@ -121,6 +121,24 @@ test('a private starting preset is withheld even when named after a catalog mode
     expect(safe).toMatchObject({ model: null, target: null, correction: null })
     expect(JSON.stringify(safe)).not.toContain(name)
   }
+})
+
+test('imported mono and stereo EQs never identify a model or contribute a correction, even with a catalog name', async () => {
+  const { db, send } = setup()
+  try {
+    const curve = flat().fill(6)
+    const source: Session = { ...session, base: [...curve], startingTarget: 'Imported' }
+    const safe = { ...data, model: null, target: null, correction: null }
+    for (const stereo of [undefined, [...flat().fill(2)]]) {
+      const body = tuningPayload({ ...source, stereo }, curve, preference(session.choices), models, tuningRef)
+      expect(body).toEqual(safe)
+    }
+    for (const extra of [{ model: 3 }, { target: 'Imported' }, { correction: data.correction }, { stereo: source.base }]) {
+      expect(await send('tuning', { ...safe, ...extra })).toBe(400)
+    }
+    expect(await send('tuning', safe)).toBe(204)
+    expect(db.query('SELECT data FROM tunings').get()).toEqual({ data: JSON.stringify(safe) })
+  } finally { db.close() }
 })
 
 test('reject free text, invalid ranges, unwanted properties, cross-site and oversized submissions without persisting them', async () => {
@@ -245,6 +263,46 @@ test('repeated passes, direct entry and returning browsers count separately from
     expect(totals('export_full')).toMatchObject({ distinct_browsers: 1, browser_days: 2, actions: 2 })
     expect(totals('funnel_export')).toMatchObject({ distinct_browsers: 1, actions: 1 })
     expect(db.query("SELECT * FROM daily_activity WHERE day=date('now')").get()).toMatchObject({ first_seen: 1, returning_browsers: 1 })
+  } finally { db.close() }
+})
+
+test('only real listening or tuning starts count, once per starting sound across edits, steps and session switches', async () => {
+  const { db, send } = setup()
+  const started = new WeakSet<number[]>(), seen: ActivityHistory = {}
+  const imported: Session = { ...session, name: 'private.txt', base: [...flat()], stereo: [...flat().fill(2)], startingTarget: 'Imported' }
+  try {
+    for (const action of ['open', 'see_sweep', 'see_balance', 'see_export', 'full_download'] as const) {
+      expect(startSource(started, imported, action)).toBeUndefined()
+    }
+    for (const s of [imported, session, { ...session, base: [...flat()], startingTarget: 'Diamond' },
+      { ...session, base: [...flat()], startingTarget: 'AutoEq' }, { ...session, base: [...flat()] },
+      { ...imported, pass: 2 }] as Session[]) {
+      const action = s.base.length ? 'sweep_play' : 'play_tab'
+      const changes = activityDelta(seen, '2026-12-19', action, startSource(started, s, action))
+      expect(await send('activity', changes)).toBe(204)
+      expect(startSource(started, { ...s, choices: [] }, 'balance_choice')).toBeUndefined()
+    }
+    expect(db.query('SELECT * FROM daily_starts').get()).toMatchObject({
+      starts: 5, with_preset: 4, no_eq: 1, diamond: 1, imported: 1, autoeq: 1, saved: 1,
+    })
+    expect(db.query("SELECT * FROM activity_totals WHERE event='start_preset'").get()).toMatchObject({
+      actions: 4, distinct_browsers: 1,
+    })
+    expect(db.query('SELECT * FROM tunings').all()).toEqual([])
+  } finally { db.close() }
+})
+
+test('start counts require a listening action, a single category and matching totals', async () => {
+  const { db, send } = setup()
+  try {
+    for (const packet of [
+      [['start_imported', 2]],
+      [['see_sweep', 2], ['start_any', 2], ['start_none', 2]],
+      [['play_file', 2], ['start_any', 2], ['start_imported', 2]],
+      [['play_tab', 2], ['start_any', 2], ['start_preset', 2], ['start_diamond', 2], ['start_imported', 2]],
+      [['play_tab', 2], ['start_any', 2], ['start_preset', 2], ['start_private.txt', 2]],
+    ]) expect(await send('activity', packet)).toBe(400)
+    expect(db.query('SELECT * FROM activity').all()).toEqual([])
   } finally { db.close() }
 })
 

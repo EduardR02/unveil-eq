@@ -1,12 +1,62 @@
 import { expect, spyOn, test } from 'bun:test'
 import { baseline } from '../src/baseline'
-import { N } from '../src/grid'
-import { fresh, load, type Session } from '../src/session'
-import { matchesAutoEq, modelPreset, replaceStartingEQ, restorablePreset, startingLabel } from '../src/startingEQ'
+import { at, flat, N } from '../src/grid'
+import { fresh, load, sweepCurve, type Session } from '../src/session'
+import { changeStartingEQ, initialLibrary, recover } from '../src/sessions'
+import { importedPreset, matchesAutoEq, modelPreset, replaceStartingEQ, restorablePreset, sameBase, startingLabel } from '../src/startingEQ'
+import { channels, musicProfile } from '../src/musicProfile'
+import { reviewedLayers } from '../src/sweepReview'
+import { reviewPair } from '../src/reviewRound'
+import { previewEQ } from '../src/upperEQ'
 
 function reopen(session: Session) {
   return load({ getItem: () => JSON.stringify(session) })
 }
+
+test('Protect and the upper limit leave an imported EQ intact during Sweep, review and Balance', () => {
+  const preset = importedPreset('GraphicEQ: 20 0; 320 0; 5120 0; 6400 -6; 7680 0; 10240 3; 20480 3', '')
+  const session = reopen({ ...fresh(), ...preset, upperHz: 8000, marks: [
+    { lo: 260, hi: 390, db: -4, excluded: false, pass: 1 },
+    { lo: 5120, hi: 7680, db: 0, excluded: true, pass: 1 },
+    { lo: 9000, hi: 12000, db: -5, excluded: false, pass: 1 },
+  ] })
+  const base = new Float64Array(session.base)
+  const sweep = sweepCurve(session, base, session.marks)
+  const music = reviewedLayers(session, base, session.upperHz).correction
+  const pair = reviewPair(session, { indices: [0], guided: false, flip: false }, flat(), null)
+  const balance = previewEQ(music, flat(), Array.from(base), 1, session.upperHz)
+  for (const curve of [sweep, music, pair.a.curve, pair.b.curve]) {
+    expect(at(curve, 6400)).toBe(at(base, 6400))
+    expect(at(curve, 10240)).toBe(3)
+  }
+  expect(at(balance, 10240)).toBe(3)
+  expect(at(music, 320)).toBeGreaterThan(at(sweep, 320))
+  expect(at(music, 320)).toBeLessThan(-1)
+  expect(at(pair.a.curve, 320)).toBe(0)
+  expect(at(pair.b.curve, 320)).toBeCloseTo(at(music, 320))
+})
+
+test('fixed channel differences survive shared edits, session restore and changing preset', () => {
+  const text = 'Channel: L\nPreamp: -1 dB\nFilter: ON PK Fc 320 Hz Gain 4 dB Q 2\nChannel: R\nPreamp: -3 dB'
+  const original = musicProfile(text)
+  const preset = importedPreset(text, 'Model')
+  const s = reopen({ ...fresh(), ...preset, fit: { rate: 48000, mode: 'split' } })
+  expect(sameBase(s, { ...preset, stereo: preset.stereo!.map(x => -x) })).toBe(false)
+  const edited = channels(Float64Array.from(s.base, gain => gain - 2), s.stereo)
+  expect(at(edited.curve, 320)).toBeCloseTo(at(original.curve, 320) - 2)
+  expect(at(edited.right!, 320)).toBeCloseTo(at(original.right!, 320) - 2)
+  const off = reopen({ ...s, ...replaceStartingEQ(s, modelPreset('Model')) })
+  expect(off.stereo).toBeUndefined()
+  expect(off.fit.mode).toBe('balanced')
+  const restored = recover(initialLibrary(off), off.originalEQ!).active.session
+  expect(restored.stereo).toEqual(preset.stereo)
+  const next = changeStartingEQ(initialLibrary(s), modelPreset('Model'), false)
+  expect(next.active.session.fit.mode).toBe('balanced')
+  expect(next.active.session.stereo).toBeUndefined()
+  expect(next.others[0].session.fit.mode).toBe('split')
+  expect(() => reopen({ ...s, stereo: [1] })).toThrow()
+  expect(() => importedPreset('Channel: R\nFilter: ON PK Fc 320 Hz Gain 40 dB Q 1', '')).toThrow()
+})
 
 test('choosing a model without starting EQ remembers its name across reloads', () => {
   const session = reopen({ ...fresh(), ...modelPreset('Apple AirPods 2') })

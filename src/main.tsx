@@ -9,12 +9,13 @@ import { Export } from './Export'
 import { ResearchSetting, useResearchEnabled } from './Research'
 import { cloud, useTraffic } from './traffic'
 import { useComparison } from './CompareEQ'
-import { Guide, Headphones, Icon, Modal, SettingsForm } from './ui'
+import { Guide, Icon, Modal, SettingsForm } from './ui'
+import { StartingSound } from './StartingSound'
 import { idCurve, player, stages, type Session, type Stage, type Update } from './session'
 import { reviewedLayers } from './sweepReview'
 import { Sessions } from './SessionManager'
-import { changeModel, changeStartingEQ, editSession, hasWork, newSession, sameBase, type Library } from './sessions'
-import type { StartingPreset } from './startingEQ'
+import { changeModel, changeStartingEQ, editSession, hasWork, newSession, type Library } from './sessions'
+import { sameBase, type StartingPreset } from './startingEQ'
 import { coalesceSave, openSessions, stale, writeFailed, type SaveMode, type SessionStore } from './sessionStore'
 import { preference } from './inference'
 import { limitEQ } from './upperEQ'
@@ -77,12 +78,14 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   const base = useMemo(() => session.base.length ? new Float64Array(session.base) : idCurve, [session.base])
   const sweeping = stage === 'Sweep'
   // Sweep owns its live preview, including edits that have not been accepted.
-  const baseline = useMemo(() => base === idCurve || sweeping ? null : limitEQ(base, upperHz), [base, sweeping, upperHz])
-  const { correction: rawCorrection, compensation } = useMemo(() => sweeping
-    ? { correction: idCurve, compensation: idCurve } : reviewedLayers(session, base),
-    [sweeping, base, session.marks, session.sweepMode, session.reviews, session.reviews?.length ? session.choices : null, upperHz])
-  const corrected = useMemo(() => rawCorrection === base && baseline ? baseline : limitEQ(rawCorrection, upperHz),
-    [rawCorrection, base, baseline, upperHz])
+  const imported = useMemo(() => session.startingTarget === 'Imported'
+    ? { base, stereo: session.stereo && new Float64Array(session.stereo) } : undefined,
+    [base, session.stereo, session.startingTarget])
+  const baseline = useMemo(() => base === idCurve || sweeping ? null : imported ? base : limitEQ(base, upperHz),
+    [base, imported, sweeping, upperHz])
+  const { correction: corrected, compensation } = useMemo(() => sweeping || !session.marks.length
+    ? { correction: baseline ?? idCurve, compensation: idCurve } : reviewedLayers(session, base, upperHz),
+    [baseline, base, session.startingTarget, sweeping, session.marks, session.sweepMode, session.reviews, session.reviews?.length ? session.choices : null, upperHz])
   const rawPreference = useMemo(() => preference(session.choices), [session.choices])
   const preferred = useMemo(() => limitEQ(compensation === idCurve ? rawPreference : add(rawPreference, compensation), upperHz),
     [rawPreference, compensation, upperHz])
@@ -103,8 +106,8 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   const needFile = compare || exporting
   const [scope, setScope] = useState<Scope>('both')
   // Only the file and its preview use the budget. Listening uses the original curves.
-  const plan = useMemo(() => needFile ? exportPlan(corrected, preferred, manual, scope, fit, upperHz) : null,
-    [needFile, corrected, preferred, manual, scope, fit, upperHz])
+  const plan = useMemo(() => needFile ? exportPlan(corrected, preferred, manual, scope, fit, upperHz, imported) : null,
+    [needFile, corrected, preferred, manual, scope, fit, upperHz, imported])
   const first = useLayer(plan?.first ?? null, shown)
   const second = useLayer(plan?.second ?? null, shown)
   // A rename changes the exported header, not the pair being auditioned.
@@ -115,7 +118,7 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   const failed = first.failed || second.failed
   function retry() { first.retry(); second.retry() }
   const curves = { correction: corrected, preference: preferred, manual, compiled }
-  const comparison = useComparison(corrected, preferred, manual.gain, compiled, baseline, shown ? go : null, scope, !!session.reviews?.length, compare)
+  const comparison = useComparison(corrected, preferred, manual.gain, compiled, baseline, shown ? go : null, scope, !!session.reviews?.length, compare, imported?.stereo)
   useEffect(() => {
     if (!compare && !exporting) setScope('both')
   }, [compare, exporting])
@@ -149,7 +152,7 @@ function App({ store }: { store: SessionStore }) {
   // instead, so a paused sweep, a loaded song and a comparison survive.
   const [studio, setStudio] = useState<'closed' | 'open' | 'hidden'>('closed')
   const stage: Stage = studio === 'open' ? session.resume ?? 'Sweep' : 'Start'
-  const stats = useTraffic(stage)
+  const stats = useTraffic(stage, session)
   const researchEnabled = useResearchEnabled()
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [visible, setVisible] = useState(!document.hidden)
@@ -260,7 +263,7 @@ function App({ store }: { store: SessionStore }) {
   }
   function switchStartingEQ(preset: StartingPreset) {
     const active = current.current.active.session
-    if (sameBase(active.base, preset.base) || !hasWork(active)) return false
+    if (sameBase(active, preset) || !hasWork(active)) return false
     const next = changeStartingEQ(current.current, preset, stage === 'Sweep')
     activate(next)
     void persist(next, 'transaction')
@@ -337,7 +340,7 @@ function App({ store }: { store: SessionStore }) {
     </main>
     {dialog && <Modal key={dialog} title={titles[dialog]} close={close}>
       {dialog === 'guide' && visible && <><Guide />{output}</>}
-      {dialog === 'headphones' && <Headphones key={device} {...{ session, update, close, changeDevice, switchStartingEQ }} />}
+      {dialog === 'headphones' && <StartingSound key={device} session={session} update={update} dialog={{ changeDevice, switchStartingEQ, close }} />}
       {dialog === 'settings' && <SettingsForm {...{ session, update, close }} />}
       {cloud && dialog === 'settings' && <details className="stats">
         <summary className="row">Privacy and sharing <Icon name="chevron" size={16} /></summary>
@@ -345,7 +348,7 @@ function App({ store }: { store: SessionStore }) {
         <div className="siteStats">
           {stats.privacySignal ? <p>Site statistics are off because of your browser’s privacy settings.</p>
             : <label><input type="checkbox" checked={stats.enabled} onChange={stats.toggle} />Include my activity in site statistics</label>}
-          <p>We count visits, steps opened and time on screen by day and country. We also count actions like playing a sweep, comparing EQs, copying presets and starting downloads. These counts don’t include your EQ, even when research sharing is on.</p>
+          <p>We count visits, steps opened and time on screen by day and country. We also count which starting sound you use (no EQ, Diamond, imported or saved EQ) and actions like playing a sweep or exporting a preset. These counts don’t include your EQ, even when research sharing is on.</p>
           <p>To avoid counting you twice, this browser remembers the last day you used each feature. Turning statistics off clears those dates. We don’t store user IDs or IP addresses in the statistics.</p>
           <p>Music counts cover files, tab playback and clicks on featured tracks and the playlist. We don’t collect file names, tab titles or browsing history.</p>
           <p>Loading a headphone measurement requests it from GitHub.</p>

@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { add, type Curve } from './grid'
 import { sameShape, scopes, withoutSweepGain, type Compiled, type Scope } from './peq'
-import { musicProfile, readEQFile, type MusicProfile } from './musicProfile'
+import { channels, musicProfile, readEQFile, type MusicProfile } from './musicProfile'
 import { idCurve, type Stage } from './session'
 import { Icon } from './ui'
 import './compareEQ.css'
@@ -19,38 +19,54 @@ export type Comparison = Selection & {
 const original: Selection = { pair: [0, 1], uploaded: false }
 const starting: Selection = { pair: [4, 1], uploaded: false }
 
-function distinct(curve: Curve | null, ...others: (Curve | null)[]) {
-  if (!curve || sameShape(curve, idCurve)) return null
+function distinct(curve: Curve | null, stereo: Curve | undefined, ...others: (Curve | null)[]) {
+  if (!curve || (!stereo && sameShape(curve, idCurve))) return null
   return others.some(other => other && sameShape(curve, other)) ? null : curve
 }
 
 // Keep comparison files and the selected pair in the studio, not in the saved tuning.
 export function useComparison(correction: Curve, preference: Curve, manual: Curve | null, compiled: Compiled | null, baseline: Curve | null,
-  go: ((stage: Stage) => void) | null, scope: Scope, reviewed: boolean, compare = true): Comparison {
+  go: ((stage: Stage) => void) | null, scope: Scope, reviewed: boolean, compare = true, stereo?: Curve): Comparison {
   const [imports, setImports] = useState<(Imported & { file: string; description: string })[]>([])
   const [requested, select] = useState<Selection | null>(null)
   const withoutManual = useMemo(() => add(correction, preference), [correction, preference])
   const total = useMemo(() => manual ? add(withoutManual, manual) : withoutManual, [withoutManual, manual])
-  const tuning = useMemo(() => distinct(total), [total])
-  const headphones = useMemo(() => distinct(baseline, total), [baseline, total])
-  const before = useMemo(() => compare ? distinct(correction, total, headphones) : null, [compare, correction, total, headphones])
-  const automatic = useMemo(() => compare && manual ? distinct(withoutManual, total, before, headphones) : null,
-    [compare, manual, withoutManual, total, before, headphones])
+  // Built-in profiles share the locked channel difference. Compare their means
+  // first, but don't hide a flat mean if the two ears still differ.
+  const tuning = useMemo(() => distinct(total, stereo), [total, stereo])
+  const headphones = useMemo(() => distinct(baseline, stereo, total), [baseline, total, stereo])
+  const before = useMemo(() => compare ? distinct(correction, stereo, total, headphones) : null,
+    [compare, correction, total, headphones, stereo])
+  const automatic = useMemo(() => compare && manual ? distinct(withoutManual, stereo, total, before, headphones) : null,
+    [compare, manual, withoutManual, total, before, headphones, stereo])
   const withoutSweep = useMemo(() => compare ? distinct(withoutSweepGain(correction, preference, baseline, manual),
-    total, headphones, before, automatic) : null, [compare, correction, preference, baseline, manual, total, headphones, before, automatic])
+    stereo, total, headphones, before, automatic) : null, [compare, correction, preference, baseline, manual, total, headphones, before, automatic, stereo])
   const fitted = compare ? compiled?.[scope].gain ?? null : null
-  const profiles: Profile[] = [
-    { name: 'Original', description: 'No EQ', curve: idCurve },
-    { name: 'Your tuning', description: 'All saved adjustments', curve: tuning },
-    { name: 'Without sweep', description: baseline || manual ? 'Keeps all other adjustments' : 'Listening choices only', curve: withoutSweep },
-    { name: 'Correction', description: baseline ? `Starting EQ and ${reviewed ? 'reviewed ' : ''}Sweep`
-      : reviewed ? 'Reviewed Sweep only' : 'Sweep only', curve: before },
-    { name: 'Starting EQ', description: 'Before Sweep and Balance', curve: headphones },
-    { name: 'Without manual filters', description: 'Correction and listening choices', curve: automatic },
-    { name: `Export · ${scopes[scope]}`, description: 'Exported filters', curve: fitted },
-  ]
-  const firstImport = profiles.length
-  profiles.push(...imports)
+  const builtIn = useMemo(() => {
+    const list: Profile[] = [
+      { name: 'Original', description: 'No EQ', curve: idCurve },
+      { name: 'Your tuning', description: 'All saved adjustments', curve: tuning },
+      { name: 'Without sweep', description: baseline || manual ? 'Keeps all other adjustments' : 'Listening choices only', curve: withoutSweep },
+      { name: 'Correction', description: baseline ? `Starting EQ and ${reviewed ? 'reviewed ' : ''}Sweep`
+        : reviewed ? 'Reviewed Sweep only' : 'Sweep only', curve: before },
+      { name: 'Starting EQ', description: 'Before Sweep and Balance', curve: headphones },
+      { name: 'Without manual filters', description: 'Correction and listening choices', curve: automatic },
+    ]
+    if (compare && stereo) {
+      for (let i = 1; i < list.length; i++) {
+        const profile = list[i]
+        if (profile.curve) Object.assign(profile, channels(profile.curve, stereo))
+      }
+    }
+    return list
+  }, [compare, stereo, tuning, baseline, !!manual, withoutSweep, reviewed, before, headphones, automatic])
+  // A background fit finishing must not restart a blind test of two saved curves.
+  const exported = useMemo(() => ({
+    name: `Export · ${scopes[scope]}`, description: 'Exported filters',
+    ...(fitted && stereo && (scope === 'both' || scope === 'correction') ? channels(fitted, stereo) : { curve: fitted }),
+  }), [scope, fitted, stereo])
+  const firstImport = builtIn.length + 1
+  const profiles = useMemo(() => builtIn.concat(exported, imports), [builtIn, exported, imports])
   const onImport: LoadEQ | null = go && (profile => {
     // Reopen the same EQ without duplicating it, but keep distinct versions of e.g. config.txt.
     const { name: file, curve, right } = profile

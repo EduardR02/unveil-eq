@@ -3,7 +3,7 @@ import { correct, legacyCompleted, type Choice, type Mark } from './inference'
 import { Player } from './audio'
 import { applyInverse, validUndo, type SweepUndo } from './sweep-history'
 import { shift } from './sweep-time'
-import { maxUpperHz, minUpperHz } from './upperEQ'
+import { limitEQ, maxUpperHz, minUpperHz } from './upperEQ'
 import { isTrackKey, type TrackKey } from './listening'
 import { decodeManual, type ManualFilter } from './manual'
 import { exportModes, validFilterLimit, type ExportFit } from './peq'
@@ -25,7 +25,8 @@ export type SweepReview = {
 }
 // A model name alone never implies a correction. The saved curve is the
 // source of truth, including for older AutoEq and custom starting EQs.
-type StartingEQ = { name: string; base: number[]; startingTarget?: 'AutoEq' | 'Diamond' }
+// Imported channels share the same edits. Store their mean and half-difference in dB.
+type StartingEQ = { name: string; base: number[]; stereo?: number[]; startingTarget?: 'AutoEq' | 'Diamond' | 'Imported' }
 export type Session = StartingEQ & {
   version: 2
   marks: Mark[]; choices: (Choice & { music?: TrackKey[] })[]; pass: number; seed: number; settings: Settings
@@ -56,9 +57,17 @@ export function validRange(low: number, high: number) {
 function validBase(base: number[]) {
   return Array.isArray(base) && (!base.length || base.length === N && base.every(x => Number.isFinite(x) && Math.abs(x) <= 36))
 }
-function normalizeTarget(eq: StartingEQ) {
-  const target = eq.startingTarget
-  if (target !== undefined && (!eq.base.length || target !== 'AutoEq' && target !== 'Diamond')) eq.startingTarget = undefined
+function decodeStartingEQ({ name, base, stereo, startingTarget }: StartingEQ): StartingEQ {
+  const clean: StartingEQ = { name, base: [...base], startingTarget: undefined }
+  if (base.length && (startingTarget === 'AutoEq' || startingTarget === 'Diamond' || startingTarget === 'Imported')) {
+    clean.startingTarget = startingTarget
+  }
+  if (stereo !== undefined) {
+    if (clean.startingTarget !== 'Imported' || !validBase(stereo) || stereo.length !== N
+      || stereo.some((s, i) => Math.abs(s) + Math.abs(base[i]) > 36 + 1e-10)) throw new Error('Invalid stereo EQ')
+    if (stereo.some(Boolean)) clean.stereo = [...stereo]
+  }
+  return clean
 }
 function validSession({ version, name, base, marks, choices, pass, seed, settings }: Session) {
   if (!settings || typeof settings !== 'object') return false
@@ -152,6 +161,10 @@ function previousEdit(history: SweepUndo[], index: number) {
   }
 }
 
+export function startingFit(fit: ExportFit, target: StartingEQ['startingTarget']): ExportFit {
+  return fit.mode === 'split' && target !== 'Imported' ? { ...fit, mode: 'balanced' } : fit
+}
+
 function decodeFit(fit: ExportFit & { tolerance?: number; superCompact?: boolean }): ExportFit {
   if (!exportRates.includes(fit?.rate)) return { ...defaultFit }
   const { rate, mode, customLimit, tolerance, superCompact } = fit
@@ -213,18 +226,17 @@ export function decodeSession(value: unknown): Session {
     if (resume === 'Balance' && choices.at(-1)?.fineTune) resume = 'Fine tune'
   }
   const { low, high, pace, delay, linearSeconds } = session.settings
+  const start = decodeStartingEQ(session)
   const clean: Session = {
     version: 2,
-    name: session.name,
-    base: [...session.base],
-    startingTarget: session.startingTarget,
+    ...start,
     marks,
     choices,
     pass: session.pass,
     seed: session.seed,
     settings: { low, high, pace, delay, ...(linearSeconds !== undefined ? { linearSeconds } : {}) },
     balanceEnd,
-    fit: decodeFit(session.fit),
+    fit: startingFit(decodeFit(session.fit), start.startingTarget),
     sweepUndo,
     ...(upperHz !== undefined ? { upperHz } : {}),
   }
@@ -234,12 +246,9 @@ export function decodeSession(value: unknown): Session {
   if (balanceEnd !== undefined && session.finishedEarly === true) clean.finishedEarly = true
   if (session.manual !== undefined) clean.manual = decodeManual(session.manual)
   if (session.reviews !== undefined) clean.reviews = decodeReviews(session.reviews, marks, choices.length)
-  normalizeTarget(clean)
   const original = session.originalEQ
   if (original !== undefined && typeof original?.name === 'string' && original.name.length <= 200 && validBase(original.base)) {
-    const cleanOriginal: StartingEQ = { name: original.name, base: [...original.base], startingTarget: original.startingTarget }
-    normalizeTarget(cleanOriginal)
-    clean.originalEQ = cleanOriginal
+    clean.originalEQ = decodeStartingEQ(original)
   }
   const lastReview = clean.reviews?.at(-1)
   clean.resume = stages.some(step => step !== 'Start' && step === resume) ? resume
@@ -302,6 +311,14 @@ export function correction(base: Curve, marks: Mark[], innovations?: Curve[]) {
     for (let i = Math.floor(start) + 1; i < end; i++) curve[i] = left + slope * (i - start)
   }
   return curve
+}
+// A user-supplied EQ is fixed. Protect and the upper limit apply only to new changes.
+export function sweepCurve(session: Session, base: Curve, marks: Mark[]) {
+  if (session.startingTarget !== 'Imported') return limitEQ(correction(base, marks), session.upperHz)
+  if (!marks.length) return base
+  const sweep = limitEQ(correct(marks), session.upperHz)
+  for (let i = 0; i < N; i++) sweep[i] += base[i]
+  return sweep
 }
 export function saveFile(filename: string, data: string | Blob) {
   const url = URL.createObjectURL(typeof data === 'string' ? new Blob([data], { type: 'text/plain' }) : data)

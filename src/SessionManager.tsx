@@ -145,7 +145,8 @@ export function Sessions({ library, apply, headphones, pending, warning, damaged
       </div>
       <div className="sessionActions">
         <SessionAction icon="headphones" label="Starting sound" onClick={headphones}>
-          {name && `${name} · `}{startingLabel(session)}
+          {name && `${name} · `}{!name && !session.base.length ? 'Choose a headphone model and starting EQ.' : startingLabel(session)}
+          {session.startingTarget === 'Imported' && session.stereo && ' · L/R locked'}
         </SessionAction>
         <SessionAction icon="loop" label="Retry Balance" onClick={() => apply(duplicate(library, true))}>
           Start a copy with just your starting sound and Sweep marks. Your current session stays as it is.

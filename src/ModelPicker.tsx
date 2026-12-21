@@ -38,7 +38,7 @@ export function matchModels(entries: readonly ModelEntry[], query: string, limit
   return matches
 }
 
-export function ModelPicker({ selected, choose }: { selected: string; choose: (name: string) => void }) {
+export function ModelPicker({ selected, choose, imported }: { selected: string; choose: (name: string) => void; imported: boolean }) {
   const [list, setList] = useState<string[]>([])
   const [query, setQuery] = useState('')
   const [failed, setFailed] = useState(false)
@@ -48,8 +48,9 @@ export function ModelPicker({ selected, choose }: { selected: string; choose: (n
   return <div className="preset-search">
     {!failed && <>
       <p id="preset-search-help">{selected ? 'A different model opens a new session without EQ. Your current tuning stays in Sessions.'
-        : 'Lets you view your headphone’s measurement in Compare, or optionally start from a PEQdB Diamond EQ. Doesn’t change your sound unless you enable a starting EQ.'}</p>
-      <input type="search" value={query} onChange={event => setQuery(event.target.value)} autoFocus={!!selected}
+        : imported ? 'Choose a model to see its measurement in Compare. Your imported EQ stays on.'
+        : 'Choose your headphones to see their measurement in Compare or try PEQdB Diamond. Picking a model alone won’t change the sound.'}</p>
+      <input type="search" value={query} onChange={event => setQuery(event.target.value)} autoFocus={!!selected || imported}
         placeholder="Search by brand or model" aria-label="Search headphones" aria-describedby="preset-search-help" />
     </>}
     {failed ? <small role="alert">Couldn’t load the headphone list.</small>

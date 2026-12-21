@@ -1,5 +1,5 @@
-import { decodeSession, fresh, type Session } from './session'
-import { modelPreset, startingLabel, type StartingPreset } from './startingEQ'
+import { decodeSession, fresh, startingFit, type Session } from './session'
+import { modelPreset, sameBase, startingLabel, type StartingPreset } from './startingEQ'
 import { retainedReviews, trimReviewUndo } from './sweep-history'
 
 export type Entry = { id: number; title: string; session: Session; legacyModel?: string }
@@ -65,18 +65,14 @@ export function newSession(library: Library, title: string) {
 
 export function changeModel(library: Library, name: string, sweeping: boolean) {
   const { settings, fit, upperHz } = library.active.session
-  return add(library, { ...fresh(), ...modelPreset(name), settings, fit, upperHz, resume: sweeping ? 'Sweep' : undefined }, name)
+  return add(library, { ...fresh(), ...modelPreset(name), settings, fit: startingFit(fit, undefined), upperHz, resume: sweeping ? 'Sweep' : undefined }, name)
 }
 
 export function changeStartingEQ(library: Library, preset: StartingPreset, sweeping: boolean) {
   const { settings, fit, upperHz } = library.active.session
   const baseTitle = preset.name.trim() || library.active.title
-  const title = `${baseTitle} · ${startingLabel(preset)}`
-  return add(library, { ...fresh(), ...preset, settings, fit, upperHz, resume: sweeping ? 'Sweep' : undefined }, title)
-}
-
-export function sameBase(a: number[], b: number[]) {
-  return a === b || a.length === b.length && a.every((v, i) => v === b[i])
+  const title = [baseTitle, startingLabel(preset)].filter(Boolean).join(' · ')
+  return add(library, { ...fresh(), ...preset, settings, fit: startingFit(fit, preset.startingTarget), upperHz, resume: sweeping ? 'Sweep' : undefined }, title)
 }
 
 function firstReplacement<T>(previous?: T[], next?: T[]) {
@@ -99,8 +95,9 @@ export function editSession(library: Library, changes: Partial<Session>): Librar
     }
     if (session.sweepUndo === before.sweepUndo) session.sweepUndo = []
   }
-  const baseChanged = !sameBase(session.base, before.base)
+  const baseChanged = !sameBase(session, before)
   if (baseChanged) {
+    session.fit = startingFit(session.fit, session.startingTarget)
     session.reviews = undefined
     session.sweepUndo = trimReviewUndo(session.sweepUndo)
   } else if (session.sweepUndo?.length) {
@@ -124,9 +121,9 @@ export function duplicate(library: Library, retry = false) {
   return add(library, structuredClone(copy), `${title} · ${retry ? 'Balance' : 'Copy'}`, legacyModel)
 }
 
-export function recover(library: Library, { name, base, startingTarget }: StartingPreset) {
+export function recover(library: Library, { name, base, stereo, startingTarget }: StartingPreset) {
   const { session, title } = library.active
-  const restored = { ...session, name, base, startingTarget, originalEQ: undefined,
+  const restored = { ...session, name, base, stereo, startingTarget, fit: startingFit(session.fit, startingTarget), originalEQ: undefined,
     reviews: undefined, sweepUndo: trimReviewUndo(session.sweepUndo) }
   return add(library, restored, `${title} · ${startingLabel(restored)}`)
 }

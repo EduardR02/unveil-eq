@@ -8,6 +8,7 @@ import { useResearch } from './Research'
 import { countAction } from './traffic'
 import { Icon, UpperLimit, validUpperLimit } from './ui'
 import { CompareEQ, type LoadEQ } from './CompareEQ'
+import { channels } from './musicProfile'
 import './export.css'
 
 type Props = {
@@ -18,7 +19,7 @@ type Props = {
   scope: Scope; setScope: (scope: Scope) => void
   upperHz?: number; setUpperHz: (upperHz?: number) => void
 }
-type Trace = { label: string; tone: 'fit' | 'target' | 'correction' | 'preference' | 'manual' | 'error'; curve: Curve }
+type Trace = { label: string; tone: 'fit' | 'target' | 'fit-right' | 'target-right' | 'correction' | 'preference' | 'manual' | 'error'; curve: Curve }
 
 const modes = Object.keys(exportModes) as (keyof typeof exportModes)[]
 
@@ -30,10 +31,10 @@ function CompareFile({ onImport, flat = false }: { onImport: LoadEQ; flat?: bool
 }
 
 const types = { PK: 'Peak', LSC: 'Low shelf', HSC: 'High shelf' }
-function FilterRows({ filters, label, offset }: { filters: Filter[]; label: string; offset: number }) {
+function FilterRows({ filters, label, offset, combined }: { filters: Filter[]; label: string; offset: number; combined?: boolean }) {
   if (!filters.length) return null
   return <tbody>
-    <tr><th colSpan={5} scope="rowgroup"><span className={label === combinedLabel ? 'eq-fit' : `eq-${label.toLowerCase()}`}>{label}</span></th></tr>
+    <tr><th colSpan={5} scope="rowgroup"><span className={combined ? 'eq-fit' : `eq-${label.toLowerCase()}`}>{label}</span></th></tr>
     {filters.map((filter, i) => <tr key={i}>
       <td>{offset + i + 1}</td>
       <td><span>{types[filter.type]}</span><abbr title={types[filter.type]}>{filter.type}</abbr></td>
@@ -42,21 +43,26 @@ function FilterRows({ filters, label, offset }: { filters: Filter[]; label: stri
   </tbody>
 }
 
-function LimitForm({ upperHz, setUpperHz, hasManual }: Pick<Props, 'upperHz' | 'setUpperHz'> & { hasManual: boolean }) {
+function LimitForm({ upperHz, setUpperHz, hasManual, imported }: Pick<Props, 'upperHz' | 'setUpperHz'> & { hasManual: boolean; imported: boolean }) {
   const [draft, setDraft] = useState(upperHz)
   const canApply = draft !== upperHz && validUpperLimit(draft)
   return <form onSubmit={event => {
     event.preventDefault()
     if (canApply) setUpperHz(draft)
   }}>
-    <UpperLimit value={draft} change={setDraft} manual={hasManual}>
+    <UpperLimit value={draft} change={setDraft} manual={hasManual} imported={imported}>
       {draft !== upperHz && <button type="submit" disabled={!canApply}>Apply limit</button>}
     </UpperLimit>
   </form>
 }
 
 export function Export({ session, saved, title, correction, preference, manual, compiled, failed, blocked, configure, go, onImport, scope, setScope, upperHz, setUpperHz }: Props) {
-  const { rate, mode } = session.fit
+  const imported = session.startingTarget === 'Imported'
+  const canSplit = imported && scope === 'both'
+  const stereo = imported && (scope === 'both' || scope === 'correction') ? session.stereo : undefined
+  const { rate } = session.fit
+  const mode = session.fit.mode === 'split' && !canSplit ? 'precision' : session.fit.mode
+  const graphic = mode === 'split' || !!stereo
   const { label } = exportModes[mode]
   const limit = filterLimit(session.fit)
   const [draft, setDraft] = useState<number>()
@@ -81,7 +87,8 @@ export function Export({ session, saved, title, correction, preference, manual, 
   const [raw, setRaw] = useState(false)
   const [clipboard, setClipboard] = useState<{ text: string; copied: boolean } | null>(null)
   const output = useRef<HTMLTextAreaElement>(null)
-  const hasCorrection = correction.some(Boolean), hasPreference = preference.some(Boolean)
+  const hasCorrection = correction.some(Boolean) || (imported && (!!session.stereo || session.base.some(Boolean)))
+  const hasPreference = preference.some(Boolean)
   const hasManual = !!manual.gain
   const hasTuning = hasCorrection || hasPreference
   const flat = !hasTuning && !hasManual
@@ -90,9 +97,10 @@ export function Export({ session, saved, title, correction, preference, manual, 
   const multipleLayers = (hasCorrection && hasPreference) || (hasTuning && hasManual)
   const canShowLayers = scope === 'both' && multipleLayers
   const canSeparate = scope === 'both' && hasCorrection && hasPreference
-  const showMode = !manualOnly || mode === 'custom' || blocked
+  const showMode = !manualOnly || canSplit || mode === 'custom' || blocked
   const modeSummary = mode === 'custom' ? `Custom (${limit} max)` : label
-  const layerHint = manualOnly ? 'Manual filters keep their exact settings.'
+  const layerHint = mode === 'split' ? 'One file with two sections: your starting EQ and the adjustments you added.'
+    : manualOnly ? 'Manual filters keep their exact settings.'
     : scope === 'correction' ? 'Correction includes your starting EQ and sweep adjustments.'
     : scope === 'preference' ? session.reviews?.some(review => !review.local)
       ? 'Preference includes Balance, range adjustments and rebalancing from earlier reviews.'
@@ -128,17 +136,26 @@ export function Export({ session, saved, title, correction, preference, manual, 
     if (!target) return []
     if (manualOnly) return [{ label: 'Manual', tone: 'manual', curve: target }]
     const label = scope === 'both' ? 'Tuning' : scope === 'correction' ? 'Correction' : 'Preference'
-    if (errors) return [{ label: `File − ${label.toLowerCase()}`, tone: 'error', curve: errors.curve }]
+    // The fixed L/R difference is identical in the target and file.
+    if (errors) return [{ label: `File − ${label.toLowerCase()}${stereo ? ' (both ears)' : ''}`, tone: 'error', curve: errors.curve }]
     const lines: Trace[] = []
-    if (preset) lines.push({ label: 'File', tone: 'fit', curve: preset.gain })
-    lines.push({ label, tone: 'target', curve: target })
+    function plot(curve: Curve, label: string, tone: 'fit' | 'target') {
+      if (!stereo) {
+        lines.push({ label, tone, curve })
+        return
+      }
+      const pair = channels(curve, stereo)
+      lines.push({ label: `${label} L`, tone, curve: pair.curve }, { label: `${label} R`, tone: `${tone}-right`, curve: pair.right! })
+    }
+    if (preset) plot(preset.gain, 'File', 'fit')
+    plot(target, label, 'target')
     if (canShowLayers && showLayers) {
-      if (hasCorrection) lines.push({ label: 'Correction', tone: 'correction', curve: correction })
+      if (hasCorrection) lines.push({ label: stereo ? 'Correction (avg.)' : 'Correction', tone: 'correction', curve: correction })
       if (hasPreference) lines.push({ label: 'Preference', tone: 'preference', curve: preference })
       if (manual.gain) lines.push({ label: 'Manual', tone: 'manual', curve: manual.gain })
     }
     return lines
-  }, [errors, manualOnly, canShowLayers, showLayers, hasCorrection, hasPreference, correction, preference, manual.gain, preset, scope, target])
+  }, [errors, manualOnly, canShowLayers, showLayers, hasCorrection, hasPreference, correction, preference, manual.gain, preset, scope, target, stereo])
 
   const fitted = preset ? preset.combined.length + preset.correction.length + preset.preference.length : 0
   const count = fitted + (preset?.manual.length ?? 0)
@@ -182,7 +199,9 @@ export function Export({ session, saved, title, correction, preference, manual, 
     <div className="stage-head ex-head">
       <div>
         <h1>{flat ? 'No changes to export' : scope === 'both' ? 'Export EQ' : `Export ${scopes[scope].toLowerCase()}`}</h1>
-        <p>{!flat ? 'Equalizer APO format for Peace, EasyEffects, Poweramp EQ and more' : upperHz !== undefined
+        <p>{!flat ? stereo ? 'Equalizer APO · Your original left/right balance is preserved.'
+          : graphic ? 'Equalizer APO · Your starting EQ is included as GraphicEQ.'
+          : 'Equalizer APO format for Peace, EasyEffects, Poweramp EQ and more' : upperHz !== undefined
           ? 'Try turning off the upper EQ limit or adjust your tuning.'
           : 'Use Sweep to even out loud notes or Balance to adjust the music by ear.'}</p>
       </div>
@@ -263,6 +282,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
             <label>Export mode<select value={mode} onChange={e => changeMode(e.target.value as ExportFit['mode'])}>
               {modes.map(key => {
                 if (key === 'editable' && !canSeparate && mode !== key) return null
+                if (key === 'split' && !canSplit) return null
                 const { label, limit } = exportModes[key]
                 return <option key={key} value={key}>{label}{limit === undefined ? ''
                   : key === 'precision' ? ' · automatic' : ` · up to ${limit}`}</option>
@@ -298,26 +318,31 @@ export function Export({ session, saved, title, correction, preference, manual, 
             ? ' Manual filters count toward the limit.' : ' Manual filters stay separate.')}
         </>}</small>
       </div>}
-      <LimitForm key={upperHz} upperHz={upperHz} setUpperHz={setUpperHz} hasManual={hasManual} />
+      <LimitForm key={upperHz} upperHz={upperHz} setUpperHz={setUpperHz} hasManual={hasManual} imported={imported} />
     </details>
 
     {preset && <details ref={filters} hidden={pending}>
-      <summary>Filter details<small>{count} {count === 1 ? 'filter' : 'filters'} · Preamp {db(preset.headroom)}</small><Icon name="chevron" /></summary>
+      <summary>Filter details<small>
+        {graphic && `${stereo ? 'Stereo ' : ''}GraphicEQ${count ? ' + ' : ''}`}
+        {count > 0 && `${count} ${count === 1 ? 'filter' : 'filters'}`} · Preamp {db(preset.headroom)}
+      </small><Icon name="chevron" /></summary>
       <div className="ex-output stack">
-        <div className="row wrap">
-          <div className="seg" role="group" aria-label="Filter format">
+        {(count > 0 || scope !== 'both') && <div className="row wrap">
+          {count > 0 && <div className="seg" role="group" aria-label="Filter format">
             <button aria-pressed={!raw} onClick={() => setRaw(false)}>Table</button>
             <button aria-pressed={raw} onClick={() => setRaw(true)}>APO text</button>
-          </div>
-          {scope !== 'both' && <p>Use the full preset instead of combining files.</p>}
-        </div>
-        {raw ? <>
+          </div>}
+          {graphic && !raw && count > 0
+            ? <p>{mode === 'split' ? 'The starting EQ' : 'The left/right difference'} is in the APO text.</p>
+            : scope !== 'both' && <p>Use the full preset instead of combining files.</p>}
+        </div>}
+        {raw || !count ? <>
           {clipboard?.text === text && !copied && <p role="alert">Clipboard unavailable. Copy the selected text manually.</p>}
           <textarea aria-label="Equalizer APO configuration" ref={output} readOnly wrap="off" value={text} onFocus={e => e.currentTarget.select()} />
         </> : <div className="ex-table">
           <table aria-label="Parametric EQ filters">
             <thead><tr><th>#</th><th>Type</th><th>Freq (Hz)</th><th>Gain (dB)</th><th>Q</th></tr></thead>
-            <FilterRows filters={preset.combined} label={combinedLabel} offset={0} />
+            <FilterRows filters={preset.combined} label={mode === 'split' ? 'Added adjustments' : combinedLabel} offset={0} combined />
             <FilterRows filters={preset.correction} label="Correction" offset={0} />
             <FilterRows filters={preset.preference} label="Preference" offset={preset.correction.length} />
             <FilterRows filters={preset.manual} label="Manual" offset={fitted} />
@@ -327,7 +352,8 @@ export function Export({ session, saved, title, correction, preference, manual, 
     </details>}
     {!flat && <details ref={guide} className="ex-guide-steps">
       <summary>Apply the EQ on Windows<Icon name="chevron" /></summary>
-      <p className="ex-peace">Using Peace GUI? Click <strong>Import</strong> and open the downloaded <code>.txt</code> file.</p>
+      {graphic ? <p className="ex-peace">Use Equalizer APO directly. Other apps may skip the GraphicEQ {stereo ? 'or channel settings' : 'section'}.</p>
+        : <p className="ex-peace">Using Peace GUI? Click <strong>Import</strong> and open the downloaded <code>.txt</code> file.</p>}
       <ol>
         <li>Install <a href="https://sourceforge.net/projects/equalizerapo/" target="_blank" rel="noreferrer">Equalizer APO</a>. Select your headphones during setup and restart if prompted.</li>
         <li>Use <strong>Copy text</strong> above or copy the contents of the downloaded file.</li>

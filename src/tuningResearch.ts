@@ -50,13 +50,13 @@ export function tuningPayload(session: Session, correction: Curve, final: Curve,
   const { low, high, pace, delay, linearSeconds } = settings
   if (marks.length > maxMarks || choices.length > maxChoices || (reviews?.length ?? 0) > maxReviews) return null
 
-  // Untagged saved profiles can be private files, even if a filename matches a model.
-  // The actual correction incorporates the starting EQ, so withhold that too.
-  const row = name && (!base.length || startingTarget) && names.length === codes.length && catalogFingerprint(names) === fingerprint
+  // A file can be named after a catalog model. Only known public targets
+  // may include a starting curve in the shared correction.
+  const publicTarget = startingTarget === 'Diamond' || startingTarget === 'AutoEq'
+  const row = name && (!base.length || publicTarget) && names.length === codes.length && catalogFingerprint(names) === fingerprint
     ? names.indexOf(name) : -1
   const model = row < 0 ? null : row
-  const target = !base.length ? 'none' : model === null ? null
-    : startingTarget === 'Diamond' ? 'Diamond' : startingTarget === 'AutoEq' ? 'AutoEq' : null
+  const target = !base.length ? 'none' : model !== null && publicTarget ? startingTarget : null
 
   // v2 separates automatic rebalancing from tonal choices. Both inputs to
   // the difference are upper-limited preference layers, never the starting

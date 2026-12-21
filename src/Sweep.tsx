@@ -1,12 +1,13 @@
 import { memo, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { clamp, type Curve } from './grid'
-import { center, correction, markLimit, number, player, type Session, type Settings, type Stage, type Update } from './session'
+import { center, markLimit, number, player, sweepCurve, type Session, type Settings, type Stage, type Update } from './session'
+import { channels } from './musicProfile'
+import { commonPeak } from './playback-dsp'
 import { suspect } from './sweep-strength'
 import { duration } from './sweep-time'
 import { capture, context, describe, fading, guarded, loopOffset, nudge, observe, refine, resize, reviewMark, sizes, type Review } from './sweep-model'
 import { remember, undo, type Observations } from './sweep-history'
 import { SweepDisplay } from './SweepDisplay'
-import { limitEQ } from './upperEQ'
 import { countAction } from './traffic'
 import { Icon, Modal, SweepMode, useSweepSignal } from './ui'
 import './sweep.css'
@@ -22,11 +23,10 @@ const reveal = { block: 'nearest', behavior: 'instant' } as const
 const introKey = 'overtone.sweepIntro'
 let introDismissed = false
 
-const protection = 'Protect saves the mark but keeps Sweep from boosting or cutting this range.'
 const trebleDip = 'High-treble dips often depend on exact fit, so boosting them may not stay consistent.'
 const treblePeak = 'High-treble peaks can shift slightly with fit. Skip or protect if it doesn’t feel consistent.'
 
-function ProtectionHelp() {
+function ProtectionHelp({ protection }: { protection: string }) {
   return <details className="sw-protection-help">
     <summary>When should I use Protect?</summary>
     <p>{protection}</p>
@@ -91,7 +91,11 @@ function markButtonRef(button: HTMLButtonElement | null) {
 }
 
 export const Sweep = memo(function Sweep({ session, update, base, go, open, active }: Props) {
-  const { settings, marks, pass, sweepUndo, upperHz } = session
+  const { settings, marks, pass, sweepUndo, upperHz, stereo } = session
+  const imported = session.startingTarget === 'Imported'
+  const protection = imported
+    ? 'Protect saves the mark and keeps your imported EQ unchanged here, even if nearby marks overlap.'
+    : 'Protect saves the mark but keeps Sweep from boosting or cutting this range.'
   const [signal, setSignal] = useSweepSignal()
   const pink = signal === 'pink'
   const [historyOpen, setHistoryOpen] = useState(true)
@@ -146,17 +150,13 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   const selected = useMemo(() => review && guarded(review, timing), [review, timing])
   const others = useMemo(() => editing ? marks.filter(m => m !== editing) : marks, [marks, editing])
   const proposed = useMemo(() => review && selected?.db ? observe(marks, review.index, selected) : others, [marks, review, selected, others])
-  const beforeCurve = useMemo(() => limitEQ(correction(base, others), upperHz), [base, others, upperHz])
-  const previewCurve = useMemo(() => proposed === others ? beforeCurve : limitEQ(correction(base, proposed), upperHz),
-    [base, others, proposed, beforeCurve, upperHz])
-  const curve = before ? beforeCurve : previewCurve
-  // Match headroom with and without this mark so toggling never shifts overall volume.
-  const sweepPeak = useMemo(() => {
-    let peak = 0
-    for (const db of beforeCurve) peak = Math.max(peak, db)
-    if (previewCurve !== beforeCurve) for (const db of previewCurve) peak = Math.max(peak, db)
-    return peak
-  }, [beforeCurve, previewCurve])
+  const without = useMemo(() => channels(sweepCurve(session, base, others), stereo), [base, others, upperHz, imported, stereo])
+  const preview = useMemo(() => proposed === others ? without : channels(sweepCurve(session, base, proposed), stereo),
+    [base, others, proposed, without, upperHz, imported, stereo])
+  const { curve, right } = before ? without : preview
+  // Both channels and both sides of the comparison share one volume reference.
+  const sweepPeak = useMemo(() => Math.max(0, commonPeak(without.curve, without.right),
+    preview === without ? 0 : commonPeak(preview.curve, preview.right)), [without, preview])
   const view = selected ? context(selected, bounds, review?.anchor) : settings
   const sign = Math.sign(selected?.db ?? 0)
   const amount = Math.abs(selected?.db ?? 0)
@@ -241,7 +241,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   }
   function audition(hz: number) {
     try {
-      player.scrub(hz, curve, sweepPeak, signal)
+      player.scrub(hz, curve, sweepPeak, signal, right)
       return true
     } catch (error) {
       endScrub(null)
@@ -392,7 +392,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
     if (!seconds) { setRun(0); return }
     try {
       const offset = loop ? loopOffset(from, to, seconds, linear, loopPosition, looping.current) : 0
-      player.sweep(from, to, seconds, curve, loop, sweepPeak, linear, offset, signal)
+      player.sweep(from, to, seconds, curve, loop, sweepPeak, linear, offset, signal, right)
       looping.current = loop
     } catch (error) {
       setRun(0)
@@ -400,7 +400,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
       return
     }
     if (!loop) countAction('sweep_play')
-  }, [run, from, to, seconds, curve, loop, sweepPeak, linear, loopPosition, scrubbing, signal])
+  }, [run, from, to, seconds, curve, right, loop, sweepPeak, linear, loopPosition, scrubbing, signal])
 
   const keyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || document.querySelector('dialog[open]')) return
@@ -447,7 +447,9 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
 
   function guidance() {
     if (review) {
-      if (selected && upperHz !== undefined && selected.lo >= upperHz) return `You can save this spot, but your EQ stops at ${limit(upperHz)}.`
+      if (selected && upperHz !== undefined && selected.lo >= upperHz) return imported
+        ? `You can save this spot. Above ${limit(upperHz)}, you’ll hear only your imported EQ.`
+        : `You can save this spot, but your EQ stops at ${limit(upperHz)}.`
       if (!sign) return 'Was this spot louder or quieter than both sides? If neither, skip it.'
       if (protectedSpot) return protection
       return 'Adjust until this spot blends evenly with both sides.'
@@ -567,7 +569,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
           </div>
           {!suspect(selected) && <>
             <button onClick={() => change({ ...review, override: false, mark: { ...review.mark, excluded: true } })}>Protect spot</button>
-            <ProtectionHelp />
+            <ProtectionHelp protection={protection} />
           </>}
         </div>}
       </div> :
@@ -629,7 +631,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
         {canUndo && <button className="ghost" disabled={!!holding || pending} onClick={() => revise(undo(session))}><Icon name="undo" />Undo</button>}
         {!complete && <button className="ghost" disabled={!!holding || pending} onClick={verify} title="Start a new pass in reverse with your saved marks"><Icon name="loop" />New pass</button>}
       </div>}
-      {historyOpen && !!marks.length && <ProtectionHelp />}
+      {historyOpen && !!marks.length && <ProtectionHelp protection={protection} />}
       <ol className="sw-history" id="sw-marks" hidden={!historyOpen || !marks.length}>
         {historyOpen && marks.map((m, i) => <li key={i}>
           <button className="ghost sw-history-mark" data-kind={m.excluded ? 'protected' : m.db < 0 ? 'peak' : 'dip'} disabled={!!holding || pending} title="Edit and loop this spot" onClick={() => {

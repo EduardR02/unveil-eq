@@ -4,22 +4,22 @@ import type { Mark } from './inference'
 import { reviewCandidates, sweepAxes } from './sweepReview'
 
 export type Axes = [number[], number[]]
-export type Point = { x: number; y: number }
+// A null coordinate leaves the group's different saved strengths intact.
+export type Point = { x: number | null; y: number | null }
 type Coverage = (first: Curve, midpoint: Curve, second: Curve) => number
 
-// A coordinate is the absolute fraction of each mark's original adjustment.
-// Never average unequal strengths just to make the saved mix fit on a pad.
+// Keep two existing levels independent when possible. Otherwise group
+// by correction type, then by the widest frequency gap.
 export function splitMarks(marks: Mark[], levels: number[], indices: number[]): Axes | undefined {
   if (indices.length < 2) return
   const ordered = indices.slice().sort((i, j) => center(marks[i]) - center(marks[j]))
   const first = levels[ordered[0]]
   const other = ordered.find(i => levels[i] !== first)
-  if (other !== undefined) {
-    if (ordered.some(i => levels[i] !== first && levels[i] !== levels[other])) return
+  if (other !== undefined && ordered.every(i => levels[i] === first || levels[i] === levels[other])) {
     return [ordered.filter(i => levels[i] === first), ordered.filter(i => levels[i] !== first)]
   }
   const cuts = ordered.filter(i => marks[i].db < 0)
-  if (cuts.length && cuts.length < ordered.length) return [cuts, ordered.filter(i => marks[i].db > 0)]
+  if (cuts.length && cuts.length < ordered.length) return [cuts, ordered.filter(i => marks[i].db >= 0)]
   let split = 1, widest = 0
   for (let i = 1; i < ordered.length; i++) {
     const gap = center(marks[ordered[i]]) / center(marks[ordered[i - 1]])
@@ -69,8 +69,8 @@ export function graphCeiling(settings: { curve: Curve }[]) {
 
 export function refinement(session: Session, axes: Axes, levels: number[], total: Curve) {
   const { marks } = session
-  const [horizontal, vertical] = sweepAxes(session, axes)
-  const start = { x: levels[axes[0][0]], y: levels[axes[1][0]] }
+  const [h, v] = sweepAxes(session, axes, levels)
+  const start = { x: h.start, y: v.start }
   const kinds = axes.map(group => group.every(i => marks[i].db < 0) ? 'cut'
     : group.every(i => marks[i].db > 0) ? 'boost' : 'adjustment')
   const labels: [string, string] = ['', '']
@@ -95,18 +95,28 @@ export function refinement(session: Session, axes: Axes, levels: number[], total
   }
   function curve({ x, y }: Point) {
     if (x === start.x && y === start.y) return total
+    const dx = x === null ? 0 : x - (start.x ?? 0), dy = y === null ? 0 : y - (start.y ?? 0)
+    const removeX = x === null ? undefined : h.saved, removeY = y === null ? undefined : v.saved
     const result = flat()
-    for (let i = 0; i < total.length; i++) result[i] = total[i] + (x - start.x) * horizontal[i] + (y - start.y) * vertical[i]
+    for (let i = 0; i < total.length; i++) {
+      result[i] = total[i] + dx * h.full[i] + dy * v.full[i] - (removeX?.[i] ?? 0) - (removeY?.[i] ?? 0)
+    }
     return result
   }
-  // The maximum of a linear combination on this rectangle is at a corner.
+  // Bound both the square and the extra edges where one group stays mixed.
   const a = { curve: curve({ x: 0, y: 0 }) }, b = { curve: curve({ x: 1, y: 1 }) }
   const corners = [{ curve: curve({ x: 1, y: 0 }) }, { curve: curve({ x: 0, y: 1 }) }]
-  const ceiling = graphCeiling([a, b, ...corners])
+  if (start.x === null) corners.push({ curve: curve({ x: null, y: 0 }) }, { curve: curve({ x: null, y: 1 }) })
+  if (start.y === null) corners.push({ curve: curve({ x: 0, y: null }) }, { curve: curve({ x: 1, y: null }) })
+  const saved = { curve: total }
+  const ceiling = graphCeiling([a, b, ...corners, saved])
   const midpoint = curve({ x: 0.5, y: 0.5 })
-  return { start, labels, members, ceiling, curve, horizontal, vertical, midpoint, endpoints: { a, b, corners, center: { curve: total } } }
+  return { start, labels, members, ceiling, curve, horizontal: h.full, vertical: v.full, midpoint, endpoints: { a, b, corners, center: saved } }
 }
 
 export function padReview([first, second]: Axes, { x, y }: Point, after: number): SweepReview {
-  return { guided: false, local: 'set', after, indices: first, strength: x, second: { indices: second, strength: y } }
+  if (x === null) return { guided: false, local: 'set', after, indices: second, strength: y }
+  const review: SweepReview = { guided: false, local: 'set', after, indices: first, strength: x }
+  if (y !== null) review.second = { indices: second, strength: y }
+  return review
 }

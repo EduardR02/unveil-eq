@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test'
 import { at, clamp, flat, hz, index } from '../src/grid'
-import { musicOffset, musicWindow, playbackStart, Player, profileFade, SweepBuffers, sweepEndpoint, sweepFrame, sweepHandoff } from '../src/audio'
+import { musicOffset, musicWindow, playbackStart, Player, profileFade, SweepBuffers, sweepEndpoint, sweepFrame, sweepHandoff, sweepResume } from '../src/audio'
 import { matchLoop, playbackTrim } from '../src/loudness'
-import { measureSpectrum, MusicFilter, musicTrimDb, outputGain, renderSweep, soloSections, spliceLoop, sweepLevel, toneGain } from '../src/playback-dsp'
+import { measureSpectrum, MusicFilter, musicTrimDb, outputGain, renderSweep, soloSections, spliceLoop, sweepEnvelope, sweepLevel, toneGain } from '../src/playback-dsp'
 
 const rate = 48000
 const tau = 2 * Math.PI
@@ -47,6 +47,52 @@ test('seeking into a review loop plays its tail once, then wraps over the full f
     expect(head(512 + 57 * length + 111)).toBe(111)
     expect(head(512, false)).toBe(length)
     expect(head(513, false)).toBe(length)
+  }
+})
+
+test('releasing a drag keeps the held level and follows EQ to the next boundary in either direction', () => {
+  const curve = flat().map((_, i) => 11 * Math.sin(i / 10))
+  const ctx = { currentTime: 128 / rate, sampleRate: rate }
+  const length = 3 * rate - 119
+  for (const [from, to] of [[250, 15000], [15000, 250]]) {
+    for (const linear of [false, true]) for (const seek of [0, 75671]) {
+      const { clock, start, remaining, until } = sweepResume(ctx, from, to, linear, length, seek)
+      const frequency = (t: number) => linear ? from + (to - from) * t : from * (to / from) ** t
+      expect(start).toBeCloseTo(frequency(seek / length), 8)
+      expect(sweepFrame(clock.offset + until - clock.started, rate, length, true)).toBe(0)
+      const points: { time: number; gain: number; fading: boolean }[] = []
+      sweepEnvelope(start, to, remaining, linear, curve, 17, (time, gain, fading) => points.push({ time, gain, fading }))
+      expect(points[0].time).toBe(0)
+      expect(points[0].gain).toBeCloseTo(toneGain(curve, start, sweepLevel(curve, 17)), 8)
+      expect(points.at(-1)).toEqual({ time: remaining, gain: 0, fading: true })
+      // Evaluate actual Web Audio ramps between knots, not just at the EQ samples.
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1], b = points[i]
+        expect(b.time).toBeGreaterThan(a.time)
+        const t = (a.time + b.time) / 2
+        const hz = frequency((seek + t * rate) / length)
+        const expected = 0.13 * 10 ** ((at(curve, hz) - 17) / 20) * Math.min(1, (remaining - t) / 0.01)
+        const gain = b.fading ? (a.gain + b.gain) / 2 : Math.sqrt(a.gain * b.gain)
+        expect(Math.abs(gain - expected)).toBeLessThan(b.fading ? 0.003 : 0.00002)
+      }
+    }
+  }
+})
+
+test('drops in the final taper still release smoothly and wrap on the original PCM frame', () => {
+  const sampleRate = 44100, length = 3 * sampleRate - 31
+  const ctx = { sampleRate, currentTime: 13312 / sampleRate }
+  for (const frames of [0, 1, 200]) {
+    const { clock, start, remaining, until } = sweepResume(ctx, 6000, 2000, false, length, length - frames)
+    const points: number[][] = []
+    sweepEnvelope(start, 2000, remaining, false, flat(), 0, (time, gain) => points.push([clock.started + time, gain]))
+    expect(points[0][0]).toBeGreaterThan(ctx.currentTime)
+    expect(points[0][1]).toBeCloseTo(0.055, 8)
+    expect(until - points[0][0]).toBeCloseTo(0.01, 8)
+    expect(points.at(-1)).toEqual([until, 0])
+    expect(until * sampleRate).toBeCloseTo(Math.round(until * sampleRate), 7)
+    expect(sweepFrame(clock.offset + until - clock.started - 1 / sampleRate, sampleRate, length, true)).toBe(length - 1)
+    expect(sweepFrame(clock.offset + until - clock.started, sampleRate, length, true)).toBe(0)
   }
 })
 

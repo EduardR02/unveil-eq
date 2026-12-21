@@ -237,7 +237,7 @@
   .ft-readout:not(:has(.ft-change)) strong { margin-left: auto }
   .ft-actions { justify-content: flex-start }
   .ft-review-guide { flex-direction: column; align-items: flex-start }
-  .ft-actions button:not(.ghost) { flex: 1 1 auto }
+  .ft-actions .primary { margin-left: auto }
   .ft-actions .ft-clear { margin-right: auto }
 }
 @container editor (width < 1050px) {
@@ -263,6 +263,7 @@
   .ft-readout { gap: 8px }
   .ft-readout, .ft .ft-readout strong, .ft-readout b { font-size: 13px }
   .ft-actions { gap: 4px 8px }
+  .ft-actions .primary { flex-basis: 100% }
   .ft-actions button { padding-inline: 8px; font-size: 13px; gap: 5px }
   .ft-actions .ghost { padding-inline: 2px }
   .ft-marks label { padding-inline: 4px; gap: 8px }

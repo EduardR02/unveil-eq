@@ -134,7 +134,43 @@ test('the second group alone can change the mix and repeated selections never av
   expect(at(pad.curve(point), 5300)).toBeCloseTo(at(reduced, 5300), 9)
   const marks = [...s.marks.slice(0, 2), { ...s.marks[0], lo: 1000, hi: 1200 }]
   expect(splitMarks(marks, [1, 1, 1], [0, 1, 2])).toEqual([[1], [2, 0]])
-  expect(splitMarks(marks, [1, 0.5, 0.2], [0, 1, 2])).toBeUndefined()
+})
+
+test('mixed groups keep every saved strength until that axis moves, including across reload and undo', () => {
+  const s = marked()
+  s.marks = [500, 1400, 5100, 7400].map((f, i) => ({
+    ...s.marks[0], lo: f / 1.08, hi: f * 1.08, db: i % 2 ? 4 : -3,
+  }))
+  s.reviews = [{ indices: [0, 1, 2, 3], strength: 1, from: [0.625, 0, 1, 0.3], after: 0, local: 'scale', guided: false }]
+  const levels = reviewStrengths(s), total = reviewedLayers(s).correction
+  const axes = splitMarks(s.marks, levels, [3, 0, 1, 2])!
+  expect(axes).toEqual([[0, 2], [1, 3]])
+  const pad = refinement(s, axes, levels, total)
+  expect(pad.start).toEqual({ x: null, y: null })
+  expect(pad.curve(pad.start)).toBe(total)
+  for (const point of [{ x: 0, y: null }, { x: null, y: 0.5 }, { x: 0.85, y: 0.5 }]) {
+    const change = padReview(axes, point, 0)
+    const saved = decodeSession(JSON.parse(JSON.stringify({ ...s, reviews: [...s.reviews, change] })))
+    expect(reviewStrengths(saved)).toEqual([point.x ?? 0.625, point.y ?? 0, point.x ?? 1, point.y ?? 0.3])
+    const heard = pad.curve(point), replay = reviewedLayers(saved).correction
+    expect(Math.max(...heard.map((db, i) => Math.abs(db - replay[i])))).toBeLessThan(1e-10)
+    expect(reviewedLayers({ ...saved, reviews: saved.reviews!.slice(0, -1) }).correction).toEqual(total)
+  }
+})
+
+test('three different cuts split at the widest gap without leveling the closer pair', () => {
+  const s = marked()
+  s.marks = [200, 5400, 5600].map(f => ({ ...s.marks[1], lo: f / 1.08, hi: f * 1.08 }))
+  s.reviews = [{ indices: [0, 1, 2], strength: 1, from: [0.625, 0, 0.4], after: 0, local: 'scale', guided: false }]
+  const levels = reviewStrengths(s), total = reviewedLayers(s).correction
+  const axes = splitMarks(s.marks, levels, [2, 0, 1])!
+  expect(axes).toEqual([[0], [1, 2]])
+  const pad = refinement(s, axes, levels, total)
+  expect(pad.start).toEqual({ x: 0.625, y: null })
+  const point = { ...pad.start, x: 1 }
+  const change = padReview(axes, point, 0)
+  expect(reviewStrengths({ ...s, reviews: [...s.reviews, change] })).toEqual([1, 0, 0.4])
+  expect(pad.curve(pad.start)).toBe(total)
 })
 
 test('live review favors the largest remaining corrections without requiring a recording', () => {

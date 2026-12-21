@@ -1,9 +1,11 @@
 import { FFT } from './fft'
-import { at, clamp, index, N } from './grid'
+import { at, clamp, hz, index, N } from './grid'
 import type { Curve } from './grid'
+import { fraction, pitch } from './sweep-time'
 
 const DB = Math.LN10 / 20
 const TAU = 2 * Math.PI
+export const sweepFade = 0.01
 
 // Preserve the quiet end through startup. Ease in up to 6 dB of user-selected
 // gain above it, without changing gain as a function of frequency or signal.
@@ -24,12 +26,42 @@ export function toneGain(curve: Curve, hz: number, level: number) {
   return level * Math.exp(DB * at(curve, hz))
 }
 
+// Resume a live sine without rendering another attack. A dB ramp between
+// grid crossings is exact on a log pass; even on a linear pass each segment
+// spans at most 1/96 octave. Keep the final taper, including a drop so close
+// to the end that the taper needs to begin before motion resumes.
+export function sweepEnvelope(from: number, to: number, seconds: number, linear: boolean, curve: Curve,
+  ceilingPeak: number | undefined, point: (time: number, gain: number, fading: boolean) => void) {
+  const level = sweepLevel(curve, ceilingPeak)
+  const release = seconds - sweepFade
+  point(Math.min(0, release), toneGain(curve, from, level), false)
+  const direction = from < to ? 1 : -1
+  const first = direction * (Math.floor(direction * index(from)) + 1)
+  const last = index(to)
+  const taper = () => point(release, toneGain(curve, pitch(from, to, release / seconds, linear), level), false)
+  let fading = release <= 0
+  for (let i = first; direction * (last - i) > 0; i += direction) {
+    if (curve[i] === curve[i - 1] && curve[i] === curve[i + 1]) continue
+    const time = seconds * fraction(from, to, hz(i), linear)
+    if (time <= 0 || time >= seconds) continue
+    if (!fading && time >= release) {
+      taper()
+      fading = true
+      if (time === release) continue
+    }
+    const gain = level * Math.exp(DB * curve[i])
+    point(time, fading ? gain * (seconds - time) / sweepFade : gain, fading)
+  }
+  if (!fading) taper()
+  point(seconds, 0, true)
+}
+
 // Integrate pitch over each frame. The exact same audio frames repeat, so
 // the visual clock never has to chase a JS scheduler.
 export function renderSweep(out: Float32Array, rate: number, from: number, to: number, curve: Curve,
   ceilingPeak?: number, linear = false) {
   const n = out.length, level = sweepLevel(curve, ceilingPeak)
-  const fade = Math.max(1, Math.min(n / 2, rate * 0.01))
+  const fade = Math.max(1, Math.min(n / 2, rate * sweepFade))
   let phase = 0
   if (linear) {
     // The frame's mean Hz is its midpoint, but EQ follows the sample at its start.

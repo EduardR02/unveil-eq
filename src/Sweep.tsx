@@ -367,15 +367,16 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
       setError(failure)
     }
   })
-  // Only a transport change ends the source. Keep it alive across edits so
-  // the player can hand off at the exact audio frame, even after a seek.
+  // A playing drag and the pass it resumes share one audio lifetime. Only
+  // leaving that lifetime (including a paused drop or cancellation) stops it.
+  const sounding = playing || scrubbing
   useLayoutEffect(() => {
-    if (!run && !scrubbing) return
+    if (sounding) return () => player.stop()
+  }, [sounding])
+  useLayoutEffect(() => {
+    // A drag or explicit seek owns the next loop offset, unlike an EQ edit.
+    looping.current = false
     if (scrubbing) void unlockScrub()
-    return () => {
-      looping.current = false
-      player.stop()
-    }
   }, [run, scrubbing])
   useLayoutEffect(() => {
     if (!run || scrubbing) return

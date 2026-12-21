@@ -228,12 +228,20 @@ export function reviewedLayers(session: Session, base = session.base.length ? ne
 
 // Render original innovations once, not once per pointer event. Applying the
 // upper fade here also keeps the manual layer outside the editable directions.
-export function sweepAxes(session: Session, groups: number[][]) {
-  const { parts, fade } = replay(session)
+export function sweepAxes(session: Session, groups: number[][], levels: number[]) {
+  const { parts, fade } = contributions(session.marks, session.upperHz)
   return groups.map(indices => {
-    const axis = flat()
-    for (const j of indices) for (let i = 0; i < N; i++) axis[i] += parts[j][i] * fade[i]
-    return axis
+    const first = levels[indices[0]]
+    const mixed = indices.some(j => levels[j] !== first)
+    // Only a mixed group needs a second curve: its saved contribution
+    // can't be expressed as a single fraction of the full correction.
+    const full = flat(), saved = mixed ? flat() : undefined
+    for (const j of indices) for (let i = 0; i < N; i++) {
+      const gain = parts[j][i] * fade[i]
+      full[i] += gain
+      if (saved) saved[i] += levels[j] * gain
+    }
+    return { full, saved, start: mixed ? null : first }
   })
 }
 

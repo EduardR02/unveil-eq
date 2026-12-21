@@ -1,6 +1,6 @@
 import { clamp } from './grid'
 import type { Curve } from './grid'
-import { MusicFilter, outputGain, renderSweep, soloSections, spliceLoop, sweepLevel, toneGain, type Spectrum } from './playback-dsp'
+import { MusicFilter, outputGain, renderSweep, soloSections, spliceLoop, sweepEnvelope, sweepFade, sweepLevel, toneGain, type Spectrum } from './playback-dsp'
 import { fraction, pitch } from './sweep-time'
 import { passagePower, type PassageIndex } from './passage'
 import { matchLoop, playbackTrim, usesMusicMatch, type Comparison, type Match, type Setting } from './loudness'
@@ -16,7 +16,10 @@ type Voice<T extends AudioScheduledSourceNode = AudioBufferSourceNode> = {
   source: T; gate: GainNode; started: number; fadeEnd: number
 }
 type SweepClock = { from: number; to: number; linear: boolean; length: number; started: number; offset: number }
-type Sweep = Voice & { kind: 'sweep'; clock: SweepClock }
+type Sweep = Voice<AudioScheduledSourceNode> & {
+  kind: 'sweep'; clock: SweepClock; repeat: boolean
+  tail?: { oscillator: OscillatorNode; amplitude: AudioParam; until: number }
+}
 type Scrub = Voice<OscillatorNode> & {
   kind: 'scrub'; amplitude: AudioParam; curve: Curve; ceilingPeak: number; level: number
 }
@@ -79,8 +82,41 @@ export function sweepHandoff(old: SweepClock, from: number, to: number, linear: 
 
 // A fractional start makes Chromium interpolate every sample, even at unity
 // playback rate. At 44.1 kHz a plain 4 ms delay loses 12 dB at 20 kHz.
-export function playbackStart({ currentTime, sampleRate }: Pick<BaseAudioContext, 'currentTime' | 'sampleRate'>) {
-  return (Math.round(currentTime * sampleRate) + Math.ceil(0.004 * sampleRate)) / sampleRate
+export function playbackStart({ currentTime, sampleRate }: Pick<BaseAudioContext, 'currentTime' | 'sampleRate'>, delay = 0.004) {
+  return (Math.round(currentTime * sampleRate) + Math.ceil(delay * sampleRate)) / sampleRate
+}
+
+// Budget time for the final pointer glide, even if the remaining pass is
+// shorter than its end taper. Do not shift the seek or the period to do it.
+export function sweepResume(ctx: Pick<BaseAudioContext, 'currentTime' | 'sampleRate'>,
+  from: number, to: number, linear: boolean, length: number, seek: number) {
+  const remaining = (length - seek) / ctx.sampleRate
+  const started = playbackStart(ctx, FADE + Math.max(0, sweepFade - remaining))
+  const clock = { from, to, linear, length, started, offset: seek / ctx.sampleRate }
+  const start = seek === length ? to : pitch(from, to, seek / length, linear)
+  return { clock, start, remaining, until: started + remaining }
+}
+
+// Anchor the new ramp explicitly. In Chromium, cancelAndHoldAtTime
+// followed by a ramp after setTargetAtTime can restart it from zero.
+function hold(param: AudioParam, now: number) {
+  const value = param.value
+  param.cancelScheduledValues(0).setValueAtTime(value, now)
+}
+
+function automateLevel(amplitude: AudioParam, now: number, when: number, seconds: number,
+  from: number, to: number, linear: boolean, curve: Curve, ceilingPeak?: number) {
+  hold(amplitude, now)
+  sweepEnvelope(from, to, seconds, linear, curve, ceilingPeak, (time, gain, fading) => {
+    if (time <= 0 || fading) amplitude.linearRampToValueAtTime(gain, when + time)
+    else amplitude.exponentialRampToValueAtTime(gain, when + time)
+  })
+}
+
+function startLoop(source: AudioBufferSourceNode, gate: GainNode, until: number) {
+  source.connect(gate)
+  source.onended = () => { source.disconnect(); gate.disconnect() }
+  source.start(until)
 }
 
 // Keep seeks and the handoff clock on the PCM lattice too. Wrap in whole
@@ -538,7 +574,7 @@ export class Player {
     const voice = this.current
     if (voice?.kind !== 'sweep') return 0
     const { clock } = voice
-    const frame = sweepFrame(clock.offset + this.elapsed(clock), this.context.sampleRate, clock.length, voice.source.loop)
+    const frame = sweepFrame(clock.offset + this.elapsed(clock), this.context.sampleRate, clock.length, voice.repeat)
     if (frame === clock.length) {
       this.current = undefined
       this.sleepWhenIdle()
@@ -636,6 +672,7 @@ export class Player {
       } else gain.setValueAtTime(when <= voice.started ? 0 : 1, when)
       gain.linearRampToValueAtTime(0, end)
     }
+    if (voice.kind === 'sweep' && voice.tail && end < voice.tail.until) voice.tail.oscillator.stop(end)
     voice.source.stop(end)
   }
 
@@ -650,27 +687,75 @@ export class Player {
 
   sweep(fromHz: number, toHz: number, seconds: number, curve: Curve, repeat: boolean,
     ceilingPeak?: number, linear = false, offsetSeconds?: number): void {
-    const old = repeat && offsetSeconds === undefined && this.current?.kind === 'sweep' && this.current.source.loop
+    const old = repeat && offsetSeconds === undefined && this.current?.kind === 'sweep' && this.current.repeat
       ? this.current : undefined
-    if (!old) this.stop()
+    const tone = this.current?.kind === 'scrub' ? this.current : undefined
+    if (!old && !tone) this.stop()
     const ctx = this.context, rate = ctx.sampleRate
     const from = sweepEndpoint(fromHz, rate), to = sweepEndpoint(toHz, rate)
     const length = Math.max(1, Math.round(seconds * rate))
-    const seek = sweepFrame(offsetSeconds ?? 0, rate, length, repeat)
-    if (seek === length) return
-    const buffer = this.sweepBuffers.render(length, rate, from, to, curve, repeat, ceilingPeak, linear)
-    const source = ctx.createBufferSource(), gate = ctx.createGain()
-    source.buffer = buffer
-    source.loop = repeat
-    source.connect(gate)
-    const when = playbackStart(ctx)
+    // At the far handle, finish the held note before wrapping to frame zero.
+    const seek = sweepFrame(offsetSeconds ?? 0, rate, length, repeat && !tone)
+    if (!repeat && seek === length) { this.stop(); return }
+
+    // Only the *next* full review needs PCM. Keep the oscillator audible
+    // while it renders, then schedule both sides of the wrap on the same frame.
+    const prepare = () => {
+      const source = ctx.createBufferSource()
+      source.buffer = this.sweepBuffers.render(length, rate, from, to, curve, repeat, ceilingPeak, linear)
+      source.loop = repeat
+      return source
+    }
+    if (tone) {
+      const source = repeat ? prepare() : undefined
+      const { clock, start, remaining, until } = sweepResume(ctx, from, to, linear, length, seek)
+      const when = clock.started
+      const { source: oscillator, amplitude, gate, started, fadeEnd } = tone
+      const now = ctx.currentTime
+      hold(oscillator.frequency, now)
+      oscillator.frequency.linearRampToValueAtTime(start, when)
+      if (remaining) {
+        if (linear) oscillator.frequency.linearRampToValueAtTime(to, until)
+        else oscillator.frequency.exponentialRampToValueAtTime(to, until)
+      }
+      automateLevel(amplitude, now, when, remaining, start, to, linear, curve, ceilingPeak)
+      if (source) {
+        startLoop(source, gate, until)
+        oscillator.onended = () => oscillator.disconnect()
+      }
+      oscillator.stop(until)
+      this.current = { kind: 'sweep', source: source ?? oscillator, gate, started, fadeEnd, clock, repeat,
+        tail: source && { oscillator, amplitude, until } }
+      return
+    }
+
+    const source = prepare()
+    const when = Math.max(old?.clock.started ?? 0, playbackStart(ctx))
     const { clock, frame } = old ? sweepHandoff(old.clock, from, to, linear, length, when, rate)
       : { clock: { from, to, linear, length, started: when, offset: seek / rate }, frame: seek }
+    // Before/Preview during the first partial review must also share phase.
+    // Replace the not-yet-started loop and retune only the running sine's gain.
+    if (old?.tail && clock === old.clock && when < old.tail.until) {
+      const { amplitude, until } = old.tail
+      const remaining = until - when
+      if (remaining > sweepFade) {
+        automateLevel(amplitude, ctx.currentTime, when, remaining, pitch(from, to, frame / length, linear), to, linear, curve, ceilingPeak)
+      }
+      const { gate, source: pending } = old
+      startLoop(source, gate, until)
+      pending.disconnect()
+      pending.onended = null
+      pending.stop()
+      old.source = source
+      return
+    }
+    const gate = ctx.createGain()
+    source.connect(gate)
     const end = old && old.fadeEnd > when ? old.fadeEnd : when + FADE
     const voice = this.fadeIn(source, gate, when, this.master, end)
     source.start(when, frame / rate)
     if (old) this.fadeOut(old, when, undefined, end)
-    this.current = { ...voice, kind: 'sweep', clock }
+    this.current = { ...voice, kind: 'sweep', clock, repeat }
   }
 
   scrub(hz: number, curve: Curve, ceilingPeak: number): void {
@@ -694,15 +779,19 @@ export class Player {
       return
     }
 
-    this.stop()
+    const previous = voice?.kind === 'sweep' ? voice : undefined
+    if (!previous) this.stop()
     // EQ follows pitch independently of the gate, even during attack or release.
     const source = ctx.createOscillator(), gain = ctx.createGain(), gate = ctx.createGain()
     const level = sweepLevel(curve, ceilingPeak)
     source.frequency.value = hz
     gain.gain.value = toneGain(curve, hz, level)
     source.connect(gain).connect(gate)
-    const tone = this.fadeIn(source, gate, ctx.currentTime)
-    source.start(tone.started)
+    const when = previous ? playbackStart(ctx) : ctx.currentTime
+    const end = previous && previous.fadeEnd > when ? previous.fadeEnd : when + FADE
+    const tone = this.fadeIn(source, gate, when, this.master, end)
+    source.start(when)
+    if (previous) this.fadeOut(previous, when, undefined, end)
     this.current = { ...tone, kind: 'scrub', amplitude: gain.gain, curve, ceilingPeak, level }
   }
 

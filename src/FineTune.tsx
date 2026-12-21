@@ -6,7 +6,7 @@ import type { ChoiceRange, Mark } from './inference'
 import { ManualFilters, ManualPoints, type Editor, type ManualProps } from './ManualFilters'
 import { Icon } from './ui'
 import type { Scope } from './peq'
-import { splitMarks, type Axes } from './refinement'
+import type { Axes } from './refinement'
 import { center, db, number } from './session'
 import './fineTune.css'
 
@@ -19,7 +19,7 @@ type Review = {
   marks: Mark[]; strengths: number[]; audibleMarks: boolean[]; fixed: boolean
   options: React.ReactNode
   picked: Set<number>; setPicked: (next: Set<number>) => void
-  pairSuggestion?: Axes; openPad: (axes: Axes) => void
+  pairSuggestion?: Axes
   onTry: (indices: number[]) => void; onSet: (indices: number[], strength: 0 | 1 | 'restore') => void
 }
 type Drag = { id: number; grip?: Grip; origin: number; left: number; width: number; range: ChoiceRange }
@@ -43,7 +43,7 @@ type SweepPlot = {
   points: (curve: Curve, top: number) => React.ReactNode
 }
 
-function useSweepMarks({ marks, strengths, fixed, picked, setPicked, pairSuggestion, openPad, onTry, onSet }: Review,
+function useSweepMarks({ marks, strengths, fixed, picked, setPicked, pairSuggestion, onTry, onSet }: Review,
   visible: boolean, ready: boolean, available: { i: number; hz: number }[]) {
   const group = useId()
   const spots = useMemo(() => {
@@ -66,8 +66,6 @@ function useSweepMarks({ marks, strengths, fixed, picked, setPicked, pairSuggest
   const off = selected.every(i => strengths[i] === 0)
   const mixed = !off && selected.some(i => strengths[i] === 0)
   const reduced = selected.some(i => strengths[i] < 1)
-  const axes = count ? splitMarks(marks, strengths, selected) : undefined
-  const grouped = axes && axes[0].length + axes[1].length > 2
   function toggle(i: number) {
     const next = new Set(picked)
     if (!next.delete(i)) next.add(i)
@@ -76,11 +74,8 @@ function useSweepMarks({ marks, strengths, fixed, picked, setPicked, pairSuggest
 
   const guidance = !count ? <>A smoother sweep can sound less natural in music. <strong>Select a dot or a mark below</strong> to hear how much to keep.</>
     : !ready ? 'Choose music above to hear your changes in the full mix.'
-    : off ? <>Choose <strong>Turn on</strong> to restore the previous strength, or adjust it while you listen.</>
-    : mixed && !axes ? 'Turn on the disabled marks to adjust the whole selection with one slider.'
-    : axes ? <>Adjust {grouped ? 'two groups' : 'both marks'} independently on a pad{!mixed && ', or use one slider for the whole selection'}.</>
-    : count === 1 ? 'Use the slider to adjust this correction while you listen to your full EQ.'
-    : 'Use one slider for all selected marks, or select two to adjust them independently.'
+    : off ? <>Choose <strong>Turn on</strong> to restore saved strengths, or adjust them while you listen.</>
+    : 'Adjust one mark with a slider or several on a pad.'
   const suggestionHint = fixed ? 'Two changes you can compare in the same passage.'
     : 'Two of the most pronounced changes in your sweep. They may already sound right.'
 
@@ -97,18 +92,15 @@ function useSweepMarks({ marks, strengths, fixed, picked, setPicked, pairSuggest
       <button className="ghost ft-clear" aria-label="Clear selection" title="Clear selection" onClick={() => setPicked(new Set())}>
         {count} selected <Icon name="close" size={15} />
       </button>
-      {off || mixed ? <button className="ghost ft-on" onClick={() => onSet(selected.filter(i => !strengths[i]), 'restore')}>
-        {mixed ? 'Turn on disabled marks' : 'Turn on'}
+      {off || mixed ? <button className="ghost ft-on" aria-label={mixed ? 'Turn on disabled marks' : undefined}
+        onClick={() => onSet(selected.filter(i => !strengths[i]), 'restore')}>
+        Turn on
       </button> : reduced && <button className="ghost" onClick={() => onSet(selected, 1)}>Use 100%</button>}
       {!off && <button className="ghost" onClick={() => onSet(selected.filter(i => strengths[i]), 0)}>Turn off</button>}
     </>}
-    {!mixed && <button className={count && !axes ? 'primary' : undefined}
-      disabled={!count || !ready} onClick={() => onTry(selected)}>
-      <Icon name="headphones" size={16} />{count > 1 ? 'Adjust together' : 'Adjust strength'}
-    </button>}
-    {axes && <button className="primary" disabled={!ready} onClick={() => openPad(axes)}>
-      {grouped ? 'Adjust two groups' : 'Adjust separately'} <Icon name="next" size={16} />
-    </button>}
+    <button className="primary" disabled={!count || !ready} onClick={() => onTry(selected)}>
+      <Icon name="headphones" size={16} />Adjust strength
+    </button>
   </div>
 
   const list = <div className="ft-marks" role="group" aria-label="Sweep marks">

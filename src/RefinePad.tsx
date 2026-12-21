@@ -1,18 +1,26 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { EQPlot } from './EQPlot'
 import { clamp, type Curve } from './grid'
+import type { Point } from './refinement'
 import { Icon } from './ui'
 import './refinePad.css'
 
-type Drag = {
+type Drag = Point & {
   id: number; node: HTMLDivElement; left: number; bottom: number; size: number
-  x: number; y: number; nextX: number; nextY: number; frame?: number
+  nextX: number | null; nextY: number | null; frame?: number
 }
-const percent = (value: number) => Math.round(value * 100)
-const nudge = (value: number, step: number) => clamp(percent(value) + step, 0, 100) / 100
+// Park a mixed axis in the middle without assigning 50% to its marks.
+const percent = (value: number | null) => Math.round((value ?? 0.5) * 100)
+const readout = (value: number | null) => value === null ? 'Mixed' : `${percent(value)}%`
+const nudge = (value: number | null, step: number) => clamp(percent(value) + step, 0, 100) / 100
+function coordinate(current: number | null, position: number) {
+  const next = clamp(percent(position), 0, 100)
+  // A drag along the other axis must not round a saved fraction or level a mixed group.
+  return next === percent(current) ? current : next / 100
+}
 
 function Amount({ axis, label, members, value, onChange }: {
-  axis: 'x' | 'y'; label: string; members?: string; value: number; onChange: (value: number) => void
+  axis: 'x' | 'y'; label: string; members?: string; value: number | null; onChange: (value: number) => void
 }) {
   const [draft, setDraft] = useState<string>()
   // Preview arrow steps immediately, but not the partial numbers typed on the way to an exact value.
@@ -22,9 +30,10 @@ function Amount({ axis, label, members, value, onChange }: {
       {members && <small>{members}</small>}
     </span>
     <span className="rp-amount">
-      <input type="number" inputMode="numeric" min={0} max={100} required
-        aria-label={`${label}${members ? ` at ${members}` : ''}, percent`}
-        value={draft ?? percent(value)} onFocus={e => e.currentTarget.select()} onChange={e => setDraft(e.currentTarget.value)}
+      <input type="number" inputMode="numeric" min={0} max={100} required={value !== null || draft !== undefined}
+        aria-label={`${label}${members ? ` at ${members}` : ''}, percent`} aria-valuetext={draft === undefined ? readout(value) : undefined}
+        placeholder={value === null ? 'Mixed' : undefined}
+        value={draft ?? (value === null ? '' : percent(value))} onFocus={e => e.currentTarget.select()} onChange={e => setDraft(e.currentTarget.value)}
         onBlur={e => {
           if (draft !== undefined && e.currentTarget.validity.valid) onChange(e.currentTarget.valueAsNumber / 100)
           setDraft(undefined)
@@ -34,7 +43,7 @@ function Amount({ axis, label, members, value, onChange }: {
           if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
             e.preventDefault()
             const field = e.currentTarget, step = e.shiftKey ? 10 : 1
-            onChange(nudge(field.validity.valid ? field.valueAsNumber / 100 : value, e.key === 'ArrowUp' ? step : -step))
+            onChange(nudge(field.value && field.validity.valid ? field.valueAsNumber / 100 : value, e.key === 'ArrowUp' ? step : -step))
             setDraft(undefined)
           }
         }} />
@@ -60,10 +69,10 @@ export function RefineGraph({ original, current, ceiling, backdrop }: Curves) {
   </div>
 }
 
-export function RefinePad({ x, y, labels, members, original, current, ceiling, backdrop, onChange, children }: Curves & {
+export function RefinePad({ x, y, labels, members, original, current, ceiling, backdrop, onChange, children }: Curves & Point & {
   children: React.ReactNode
-  x: number; y: number; labels: readonly [string, string]; members?: readonly [string, string]
-  onChange: (x: number, y: number) => void
+  labels: readonly [string, string]; members?: readonly [string, string]
+  onChange: (point: Point) => void
 }) {
   const drag = useRef<Drag | null>(null)
   const release = useCallback(() => {
@@ -78,8 +87,8 @@ export function RefinePad({ x, y, labels, members, original, current, ceiling, b
     return () => { window.removeEventListener('blur', release); release() }
   }, [release])
 
-  function change(nextX: number, nextY: number) {
-    if (x !== nextX || y !== nextY) onChange(nextX, nextY)
+  function change(nextX: number | null, nextY: number | null) {
+    if (x !== nextX || y !== nextY) onChange({ x: nextX, y: nextY })
   }
   function key(e: KeyboardEvent) {
     if (e.altKey || e.ctrlKey || e.metaKey) return
@@ -109,15 +118,15 @@ export function RefinePad({ x, y, labels, members, original, current, ceiling, b
     const { left, bottom, width } = node.getBoundingClientRect()
     // Grab the dot without moving it under the center of the fingertip. A tap elsewhere jumps to that spot.
     const grip = e.target !== node
-    drag.current = { id, node, size: width, left: grip ? e.clientX - x * width : left,
-      bottom: grip ? e.clientY + y * width : bottom, x, y, nextX: x, nextY: y }
+    drag.current = { id, node, size: width, left: grip ? e.clientX - percent(x) * width / 100 : left,
+      bottom: grip ? e.clientY + percent(y) * width / 100 : bottom, x, y, nextX: x, nextY: y }
     if (!grip) pointer(e)
   }
   function pointer(e: PointerEvent<HTMLDivElement>) {
     const active = drag.current
     if (active?.id !== e.pointerId) return
-    active.nextX = clamp(percent((e.clientX - active.left) / active.size), 0, 100) / 100
-    active.nextY = clamp(percent((active.bottom - e.clientY) / active.size), 0, 100) / 100
+    active.nextX = coordinate(active.x, (e.clientX - active.left) / active.size)
+    active.nextY = coordinate(active.y, (active.bottom - e.clientY) / active.size)
     // Coalesce moves, but never lose a tap or leave a pending frame after release.
     const moving = e.type === 'pointermove'
     if (moving && (active.frame !== undefined || active.x === active.nextX && active.y === active.nextY)) return
@@ -125,7 +134,7 @@ export function RefinePad({ x, y, labels, members, original, current, ceiling, b
       active.frame = undefined
       if (active.x === active.nextX && active.y === active.nextY) return
       active.x = active.nextX; active.y = active.nextY
-      onChange(active.x, active.y)
+      onChange({ x: active.x, y: active.y })
     }
     if (moving) active.frame = requestAnimationFrame(flush)
     else {
@@ -142,10 +151,10 @@ export function RefinePad({ x, y, labels, members, original, current, ceiling, b
       <div className="rp-controls">
         <Amount axis="y" label={labels[1]} members={members?.[1]} value={y} onChange={next => change(x, next)} />
         <div className="rp-pad" role="group" tabIndex={0} onKeyDown={key}
-          aria-label={`Correction strength. Left and right: ${labels[0]}, ${percent(x)}%. Up and down: ${labels[1]}, ${percent(y)}%.`}
+          aria-label={`Correction strength. Left and right: ${labels[0]}, ${readout(x)}. Up and down: ${labels[1]}, ${readout(y)}.`}
           title="Use the arrow keys to adjust by 1% or hold Shift for 10%"
           onPointerDown={start} onPointerMove={pointer} onPointerUp={pointer} onPointerCancel={cancel} onLostPointerCapture={cancel}>
-          <div className="rp-level" aria-hidden style={{ width: `${x * 100}%`, height: `${y * 100}%` }}><i /></div>
+          <div className="rp-level" aria-hidden style={{ width: `${percent(x)}%`, height: `${percent(y)}%` }}><i /></div>
         </div>
         <Amount axis="x" label={labels[0]} members={members?.[0]} value={x} onChange={next => change(next, y)} />
       </div>

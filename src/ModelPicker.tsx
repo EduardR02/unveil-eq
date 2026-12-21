@@ -20,23 +20,31 @@ export function useModelName({ name, base, startingTarget }: StartingPreset) {
   return checked.matches ? name : ''
 }
 
+export type ModelEntry = { name: string; text: string }
+
+export function indexModels(list: readonly string[]): ModelEntry[] {
+  return list.map(name => ({ name, text: name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') }))
+}
+
+export function matchModels(entries: readonly ModelEntry[], query: string, limit = 60): string[] {
+  const terms = query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+  const matches: string[] = []
+  if (!terms.length) return matches
+  for (const { name, text } of entries) {
+    // Match HD600 as well as HD 600, and tolerate punctuation in model numbers.
+    if (terms.every(term => text.includes(term))) matches.push(name)
+    if (matches.length === limit) break
+  }
+  return matches
+}
+
 export function ModelPicker({ selected, choose }: { selected: string; choose: (name: string) => void }) {
   const [list, setList] = useState<string[]>([])
   const [query, setQuery] = useState('')
   const [failed, setFailed] = useState(false)
   useEffect(() => { models().then(setList).catch(() => setFailed(true)) }, [])
-  const hits = useMemo(() => {
-    const terms = query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
-    const matches: string[] = []
-    if (!terms.length) return matches
-    for (const name of list) {
-      // Match HD600 as well as HD 600, and tolerate punctuation in model numbers.
-      const text = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
-      if (terms.every(term => text.includes(term))) matches.push(name)
-      if (matches.length === 60) break
-    }
-    return matches
-  }, [list, query])
+  const entries = useMemo(() => indexModels(list), [list])
+  const hits = useMemo(() => matchModels(entries, query), [entries, query])
   return <div className="preset-search">
     {!failed && <>
       <p id="preset-search-help">{selected ? 'A different model opens a new session without EQ. Your current tuning stays in Sessions.'

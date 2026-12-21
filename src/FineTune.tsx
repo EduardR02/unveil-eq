@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { EQPlot, position } from './EQPlot'
 import { ceilingHz, drawRange, floorHz, frequencyAt, minRatio, moveRange, type Grip } from './fine-range'
 import { at, index, N, OCT, type Curve } from './grid'
@@ -22,7 +22,10 @@ type Review = {
   pairSuggestion?: Axes
   onTry: (indices: number[]) => void; onSet: (indices: number[], strength: 0 | 1 | 'restore') => void
 }
-type Drag = { id: number; grip?: Grip; origin: number; left: number; width: number; range: ChoiceRange }
+type Drag = {
+  id: number; node: HTMLDivElement; grip?: Grip; origin: number; left: number; width: number
+  range: ChoiceRange; next: ChoiceRange; last: ChoiceRange; frame?: number
+}
 const span = (N - 1) / OCT
 const sounds = [
   { name: 'Sub-bass', lowHz: floorHz, highHz: 65, cue: 'the rumble beneath the beat.' },
@@ -114,8 +117,9 @@ function useSweepMarks({ marks, strengths, fixed, picked, setPicked, pairSuggest
   return { points, actions, list, guidance, frequency: count ? center(marks[selected[0]]) : spots[0]?.hz ?? 1000 }
 }
 
-function FrequencyPlot({ curve, before, layer, backdrop, range, onRangeChange, solo, onSoloChange, ready,
+function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, onRangeChange, onRangePreview, onPreviewEnd, solo, onSoloChange, ready,
   editor, manualReference, minTop, sweep, layers, hasBase }: PlotProps & {
+  committedRange: ChoiceRange; onRangePreview: (range: ChoiceRange) => void; onPreviewEnd: () => void
   minTop: number; editor?: Editor; sweep?: SweepPlot; layers?: React.ReactNode; hasBase: boolean
 }) {
   const { lowHz, highHz } = range
@@ -130,17 +134,23 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, onRangeChange, s
   const hint = useId(), readout = useId()
 
   const finish = useCallback(() => {
-    if (!gesture.current) return
+    const active = gesture.current
+    if (!active) return
     gesture.current = null
+    if (!(active instanceof Set)) {
+      if (active.frame !== undefined) cancelAnimationFrame(active.frame)
+      if (active.node.hasPointerCapture(active.id)) active.node.releasePointerCapture(active.id)
+      onPreviewEnd()
+    }
     onSoloChange(false)
-  }, [onSoloChange])
+  }, [onSoloChange, onPreviewEnd])
   useLayoutEffect(() => {
     window.addEventListener('blur', finish)
     return () => { window.removeEventListener('blur', finish); finish() }
   }, [finish])
 
   function select(next: ChoiceRange) {
-    if (next.lowHz !== lowHz || next.highHz !== highHz) onRangeChange(next)
+    if (next.lowHz !== committedRange.lowHz || next.highHz !== committedRange.highHz) onRangeChange(next)
   }
   function begin(next: Drag | Set<string>) {
     gesture.current = next
@@ -165,19 +175,27 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, onRangeChange, s
     const target = e.target as HTMLElement
     const grip = target.dataset.grip as Grip | undefined
     e.preventDefault()
-    const handle = grip ? target : e.currentTarget
+    const node = e.currentTarget
+    const handle = grip ? target : node
     handle.focus({ preventScroll: true })
-    const { left, width } = e.currentTarget.getBoundingClientRect()
-    e.currentTarget.setPointerCapture(e.pointerId)
+    const { left, width } = node.getBoundingClientRect()
+    node.setPointerCapture(e.pointerId)
     const origin = (e.clientX - left) / width
-    begin({ id: e.pointerId, grip, origin, left, width, range })
-    if (!grip) select(drawRange(origin, origin))
+    const initial = grip ? range : drawRange(origin, origin)
+    begin({ id: e.pointerId, node, grip, origin, left, width, range, next: initial, last: initial })
+    if (!grip) select(initial)
   }
   function inspect(e: PointerEvent<HTMLDivElement>) {
     const hz = (e.target as HTMLElement).dataset.hz
     if (hz) return setCursor(Number(hz))
     const { left, width } = e.currentTarget.getBoundingClientRect()
     setCursor(frequencyAt((e.clientX - left) / width))
+  }
+  function dragRange(active: Drag, clientX: number) {
+    // Always use the original coordinates and range, including after crossing
+    // the anchor or returning from outside the captured plot.
+    const end = (clientX - active.left) / active.width
+    return active.grip ? moveRange(active.range, active.grip, (end - active.origin) * span) : drawRange(active.origin, end)
   }
   function pointer(e: PointerEvent<HTMLDivElement>) {
     const active = gesture.current
@@ -186,16 +204,24 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, onRangeChange, s
       return
     }
     if (active instanceof Set || active.id !== e.pointerId) return
-    // Always use the original coordinates and range, including after crossing
-    // the anchor or returning from outside the captured plot.
-    const end = (e.clientX - active.left) / active.width
-    select(active.grip ? moveRange(active.range, active.grip, (end - active.origin) * span) : drawRange(active.origin, end))
+    const next = dragRange(active, e.clientX)
+    active.next = next
+    if (active.frame !== undefined || (next.lowHz === active.last.lowHz && next.highHz === active.last.highHz)) return
+    active.frame = requestAnimationFrame(() => {
+      if (gesture.current !== active) return
+      active.frame = undefined
+      const target = active.next
+      if (target.lowHz === active.last.lowHz && target.highHz === active.last.highHz) return
+      active.last = target
+      onRangePreview(target)
+    })
   }
   function release(e: PointerEvent<HTMLDivElement>) {
     const active = gesture.current
     if (!active || active instanceof Set || active.id !== e.pointerId) return
-    if (e.type === 'pointerup') pointer(e)
+    const finalRange = e.type === 'pointerup' ? dragRange(active, e.clientX) : null
     finish()
+    if (finalRange) select(finalRange)
   }
   function slider(grip: Grip, label: string, value: number, min: number, max: number) {
     return <div role="slider" tabIndex={0} data-grip={grip} aria-label={label} title={label} aria-describedby={`${hint} ${readout}`}
@@ -253,13 +279,27 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, onRangeChange, s
   </>
 }
 
-export function FineTune({ onRangeChange, onTry, upperHz, setLayer, hasBase, hasCorrection, presets, review,
+export function FineTune({ onRangeChange, onSoloPreview, onTry, upperHz, setLayer, hasBase, hasCorrection, presets, review,
   filters, onFilters, manualOpen, setManualOpen, ...plot }: PlotProps & ManualProps & {
+  onSoloPreview?: (range: ChoiceRange) => void
   onTry: () => void; upperHz?: number; setLayer?: (layer: Scope) => void; hasBase: boolean; hasCorrection: boolean
   presets: React.ReactNode; review: Review
 }) {
   const [selected, select] = useState(0)
   const { range, ready, solo, layer } = plot
+  const [preview, setPreview] = useState<ChoiceRange | null>(null)
+  const previewRef = useRef<ChoiceRange | null>(null)
+  previewRef.current = preview
+  useEffect(() => {
+    if (solo && previewRef.current) onSoloPreview?.(previewRef.current)
+  }, [solo, onSoloPreview])
+  const displayRange = preview ?? range
+  const previewRange = useCallback((next: ChoiceRange) => {
+    setDraft(null)
+    setPreview(next)
+    onSoloPreview?.(next)
+  }, [onSoloPreview])
+  const clearPreview = useCallback(() => setPreview(null), [])
   const available = useMemo(() => {
     const spots = []
     for (const [i, mark] of review.marks.entries()) {
@@ -273,10 +313,10 @@ export function FineTune({ onRangeChange, onTry, upperHz, setLayer, hasBase, has
   const editor = { filters, onFilters, selected, select }
   const hint = useId()
   const [draft, setDraft] = useState<{ lowHz: string; highHz: string } | null>(null)
-  const low = Number(draft?.lowHz ?? range.lowHz), high = Number(draft?.highHz ?? range.highHz)
+  const low = Number(draft?.lowHz ?? displayRange.lowHz), high = Number(draft?.highHz ?? displayRange.highHz)
   const outside = upperHz !== undefined && low >= upperHz
-  const midpoint = Math.sqrt(range.lowHz * range.highHz)
-  const example = sounds.find(s => s.lowHz === range.lowHz && s.highHz === range.highHz)
+  const midpoint = Math.sqrt(displayRange.lowHz * displayRange.highHz)
+  const example = sounds.find(s => s.lowHz === displayRange.lowHz && s.highHz === displayRange.highHz)
   const sound = example ?? sounds.findLast(s => midpoint >= s.lowHz)!
   const warning = !Number.isInteger(low) || !Number.isInteger(high) || low < floorHz || high > ceilingHz || high < floorHz
     ? `Enter whole numbers from ${floorHz} to ${number(ceilingHz)} Hz.`
@@ -285,6 +325,7 @@ export function FineTune({ onRangeChange, onTry, upperHz, setLayer, hasBase, has
 
   function change(next: ChoiceRange) {
     setDraft(null)
+    setPreview(null)
     onRangeChange(next)
   }
   // Allow either field to be edited first, without sweeping the audio through
@@ -294,7 +335,7 @@ export function FineTune({ onRangeChange, onTry, upperHz, setLayer, hasBase, has
   }
   function field(edge: 'lowHz' | 'highHz', label: string) {
     return <label>{label}
-      <input type="number" inputMode="numeric" min={floorHz} max={ceilingHz} value={draft?.[edge] ?? range[edge]}
+      <input type="number" inputMode="numeric" min={floorHz} max={ceilingHz} value={draft?.[edge] ?? displayRange[edge]}
         aria-invalid={!!warning} aria-describedby={hint} onFocus={e => e.currentTarget.select()}
         onChange={e => setDraft({ ...(draft ?? { lowHz: String(low), highHz: String(high) }), [edge]: e.target.value })}
         onBlur={commit} onKeyDown={e => {
@@ -350,10 +391,11 @@ export function FineTune({ onRangeChange, onTry, upperHz, setLayer, hasBase, has
         : outside ? <>Start below {number(upperHz)} Hz or raise the upper EQ limit in Settings.</>
         : <>Listen for {sound.cue}</>}</p>
       <button className="primary ft-adjust" disabled={!ready || !!warning || outside} onClick={onTry}>
-        Adjust {number(range.lowHz)}–{number(range.highHz)} Hz <Icon name="next" size={16} />
+        Adjust {number(displayRange.lowHz)}–{number(displayRange.highHz)} Hz <Icon name="next" size={16} />
       </button>
     </div>}
-    <FrequencyPlot key={sweep ? 'review' : 'range'} {...plot} onRangeChange={change} sweep={sweep} layers={layers} hasBase={hasBase}
+    <FrequencyPlot key={sweep ? 'review' : 'range'} {...plot} range={displayRange} committedRange={range}
+      onRangeChange={change} onRangePreview={previewRange} onPreviewEnd={clearPreview} sweep={sweep} layers={layers} hasBase={hasBase}
       minTop={filters.length && editable ? 10 : 0} editor={manualOpen && editable ? editor : undefined} />
     {sweep ? sweep.list : <>
       {presets}

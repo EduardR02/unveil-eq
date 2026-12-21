@@ -1,4 +1,5 @@
-import { cp, rm, watch } from 'node:fs/promises'
+import { cp, mkdir, rm, watch } from 'node:fs/promises'
+import { basename, extname, join, resolve } from 'node:path'
 
 process.chdir(import.meta.dir)
 const production = Bun.argv.includes('--build')
@@ -6,28 +7,108 @@ const cloud = production && Bun.argv.includes('--cloud')
 const outdir = cloud ? '.cloud' : 'dist'
 // Only explicitly listed assets belong in either build.
 await rm(outdir, { recursive: true, force: true })
+await mkdir(outdir, { recursive: true })
 
-async function bundle() {
-  const build = await Bun.build({
-    entrypoints: ['src/main.tsx', 'src/fit.worker.ts', 'src/track.worker.ts', 'src/live-ring.worklet.ts'], outdir, target: 'browser',
-    naming: { entry: '[name].[ext]', asset: '[name]-[hash].[ext]' },
-    minify: production,
-    define: { 'process.env.NODE_ENV': JSON.stringify(production ? 'production' : 'development'), CLOUD_BUILD: String(cloud) }
-  })
-  if (!build.success) throw new AggregateError(build.logs, 'Browser bundle failed')
+function shortHash(bytes: Uint8Array) {
+  return new Bun.CryptoHasher('sha256').update(bytes).digest('hex').slice(0, 8)
 }
 
-const assets = ['_headers', 'autoeq.bin', 'autoeq.txt', 'autoeq-license.txt', 'manifest.webmanifest', 'mark.svg', 'github.svg', 'preview.png']
-const copyPublic = () => Promise.all(assets.map(file => cp(`public/${file}`, `${outdir}/${file}`)))
+const externalFonts: Bun.BunPlugin = {
+  name: 'external-fonts',
+  setup(build) {
+    build.onResolve({ filter: /\.woff2$/ }, async args => {
+      const full = resolve(args.resolveDir, args.path)
+      const bytes = await Bun.file(full).bytes()
+      const stem = basename(full, '.woff2')
+      const name = production ? `${stem}-${shortHash(bytes)}.woff2` : `${stem}.woff2`
+      await Bun.write(join(outdir, name), bytes)
+      return { path: `./${name}`, external: true }
+    })
+  },
+}
 
-const copyPage = () => cp('index.html', `${outdir}/index.html`)
-await bundle()
+const staticAssets = ['_headers', 'autoeq-license.txt', 'manifest.webmanifest', 'mark.svg', 'github.svg', 'preview.png']
+const autoeqFiles: Record<'autoeq.txt' | 'autoeq.bin', string> = { 'autoeq.txt': 'autoeq.txt', 'autoeq.bin': 'autoeq.bin' }
+
+async function copyPublic() {
+  await Promise.all([
+    ...staticAssets.map(file => cp(`public/${file}`, `${outdir}/${file}`)),
+    ...(['autoeq.txt', 'autoeq.bin'] as const).map(async file => {
+      const bytes = await Bun.file(`public/${file}`).bytes()
+      const ext = extname(file)
+      const stem = basename(file, ext)
+      const name = production ? `${stem}.${shortHash(bytes)}${ext}` : file
+      autoeqFiles[file] = name
+      await Bun.write(join(outdir, name), bytes)
+    }),
+  ])
+}
+
+let mainJs = 'main.js'
+let mainCss = 'main.css'
+
+async function writePage() {
+  const html = (await Bun.file('index.html').text())
+    .replace('./main.css', `./${mainCss}`)
+    .replace('./main.js', `./${mainJs}`)
+  if (!html.includes(`./${mainCss}`) || !html.includes(`./${mainJs}`)) {
+    throw new Error('Could not inject bundle URLs into index.html')
+  }
+  await Bun.write(join(outdir, 'index.html'), html)
+}
+
+function outputName(build: Awaited<ReturnType<typeof Bun.build>>, prefix: string, ext: string) {
+  const match = build.outputs.find(o => {
+    const file = basename(o.path)
+    return (file === `${prefix}${ext}` || file.startsWith(`${prefix}-`)) && file.endsWith(ext)
+  })
+  if (!match) throw new Error(`Missing build output for ${prefix}${ext}`)
+  return basename(match.path)
+}
+
+async function bundle() {
+  const naming = production
+    ? { entry: '[name]-[hash].[ext]', chunk: '[name]-[hash].[ext]', asset: '[name]-[hash].[ext]' }
+    : { entry: '[name].[ext]', chunk: '[name].[ext]', asset: '[name].[ext]' }
+  const baseDefine = {
+    'process.env.NODE_ENV': JSON.stringify(production ? 'production' : 'development'),
+    CLOUD_BUILD: String(cloud),
+  }
+  const workers = await Bun.build({
+    entrypoints: ['src/fit.worker.ts', 'src/track.worker.ts', 'src/live-ring.worklet.ts'],
+    outdir, target: 'browser', naming, minify: production, define: baseDefine,
+  })
+  if (!workers.success) throw new AggregateError(workers.logs, 'Worker bundle failed')
+  const fitWorker = outputName(workers, 'fit.worker', '.js')
+  const trackWorker = outputName(workers, 'track.worker', '.js')
+  const liveRingWorklet = outputName(workers, 'live-ring.worklet', '.js')
+
+  const app = await Bun.build({
+    entrypoints: ['src/main.tsx'],
+    outdir, target: 'browser', publicPath: './', naming, minify: production,
+    plugins: [externalFonts],
+    define: {
+      ...baseDefine,
+      FIT_WORKER_URL: JSON.stringify(`./${fitWorker}`),
+      TRACK_WORKER_URL: JSON.stringify(`./${trackWorker}`),
+      LIVE_RING_WORKLET_URL: JSON.stringify(`./${liveRingWorklet}`),
+      AUTOEQ_TXT_URL: JSON.stringify(`./${autoeqFiles['autoeq.txt']}`),
+      AUTOEQ_BIN_URL: JSON.stringify(`./${autoeqFiles['autoeq.bin']}`),
+    },
+  })
+  if (!app.success) throw new AggregateError(app.logs, 'Browser bundle failed')
+  mainJs = outputName(app, 'main', '.js')
+  mainCss = outputName(app, 'main', '.css')
+  await writePage()
+}
+
 await Promise.all([
-  copyPublic(), copyPage(),
+  copyPublic(),
   cp('LICENSE', `${outdir}/license.txt`),
   cp('node_modules/@fontsource-variable/manrope/LICENSE', `${outdir}/manrope-license.txt`),
-  cp('node_modules/@fontsource/ibm-plex-mono/LICENSE', `${outdir}/ibm-plex-mono-license.txt`)
+  cp('node_modules/@fontsource/ibm-plex-mono/LICENSE', `${outdir}/ibm-plex-mono-license.txt`),
 ])
+await bundle()
 
 if (!production) {
   const server = Bun.serve({
@@ -50,5 +131,5 @@ if (!production) {
       try { await run() } catch (error) { console.error(error) }
     }
   }
-  await Promise.all([rebuild('src', bundle), rebuild('public', copyPublic), rebuild('index.html', copyPage)])
+  await Promise.all([rebuild('src', bundle), rebuild('public', copyPublic), rebuild('index.html', writePage)])
 }

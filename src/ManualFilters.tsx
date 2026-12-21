@@ -45,15 +45,19 @@ function replace(filters: ManualFilter[], i: number, patch: Partial<ManualFilter
 type Drag = {
   id: number; i: number; x: number; y: number; octavesPerPixel: number; dbPerPixel: number
   original?: ManualFilter[]; last?: ManualFilter[]
+  pending?: ManualFilter[]; frame?: number
 }
 
 export function ManualPoints({ curve, top, filters, onFilters, selected, select }: Editor & { curve: Curve; top: number }) {
   const drag = useRef<Drag | null>(null)
+  const emit = useRef(onFilters)
+  emit.current = onFilters
 
   function cancel() {
     const active = drag.current
     drag.current = null
-    if (active?.original) onFilters(active.original)
+    if (active?.frame !== undefined) cancelAnimationFrame(active.frame)
+    if (active?.original) emit.current(active.original)
   }
   const interrupt = useEffectEvent(cancel)
   useLayoutEffect(() => {
@@ -78,7 +82,14 @@ export function ManualPoints({ curve, top, filters, onFilters, selected, select 
     if (!active || active.id !== e.pointerId) return
     const dx = e.clientX - active.x, dy = active.y - e.clientY
     const commit = e.type === 'pointerup'
-    if (commit) drag.current = null
+    if (commit) {
+      drag.current = null
+      if (active.frame !== undefined) {
+        cancelAnimationFrame(active.frame)
+        active.frame = undefined
+      }
+      active.pending = undefined
+    }
     if (!active.original && Math.max(Math.abs(dx), Math.abs(dy)) < 3) return
     // By the first move any exact field blurred by the press has committed.
     const original = active.original ??= filters
@@ -87,9 +98,20 @@ export function ManualPoints({ curve, top, filters, onFilters, selected, select 
     const db = dy ? clamp(+(f.gain + dy * active.dbPerPixel).toFixed(1), gain.min, gain.max) : f.gain
     if (hz !== last.freq || db !== last.gain) {
       active.last = replace(original, active.i, { freq: hz, gain: db })
-      if (!commit) onFilters(active.last, true)
+      if (!commit) {
+        active.pending = active.last
+        if (active.frame === undefined) {
+          active.frame = requestAnimationFrame(() => {
+            if (drag.current !== active) return
+            active.frame = undefined
+            const next = active.pending
+            active.pending = undefined
+            if (next) emit.current(next, true)
+          })
+        }
+      }
     }
-    if (commit && active.last) onFilters(active.last)
+    if (commit && active.last) emit.current(active.last)
   }
   function key(e: KeyboardEvent, i: number) {
     if (e.key === 'Escape' && drag.current) { e.preventDefault(); e.stopPropagation(); cancel(); return }

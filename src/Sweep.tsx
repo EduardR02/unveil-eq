@@ -212,7 +212,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   // A drag temporarily owns audio. Retain the transport state so release can
   // resume a running pass or leave a paused cursor exactly where it was dropped.
   function scrub(hz: number) {
-    if (gesture.current || pending || !active) return
+    if (gesture.current || pending || !active) return false
     if (!manual.current) {
       manual.current = { hz, ready: false }
       setError('')
@@ -221,6 +221,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
       manual.current.hz = hz
       if (manual.current.ready) audition(hz)
     }
+    return !!manual.current
   }
   function endScrub(target: number | null) {
     const drag = manual.current

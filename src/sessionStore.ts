@@ -1,4 +1,4 @@
-import { decodeSession, fresh, key, load } from './session'
+import { decodeSession, fresh, key, load, type Session } from './session'
 import { initialLibrary, type Entry, type Library } from './sessions'
 
 export type SessionStore = {
@@ -15,6 +15,99 @@ export const stale = 'Another tab changed your sessions. Download your changes i
 // One structured clone per calibration, not one large serialized collection.
 // Key 0 is the revision and the ordered list of keys, active session first.
 type Index = { revision: number; ids: number[] }
+
+// Store large curve arrays as Float64Array in IndexedDB so structured clone
+// copies contiguous buffers instead of boxing/unboxing hundreds of thousands of
+// JS array elements on every edit. WeakMap reuses the packed view for unchanged
+// immutable curves across edits while keeping in-memory Session types plain number[].
+const packedCurves = new WeakMap<number[], Float64Array>()
+
+function packCurve(values: number[]): Float64Array | number[] {
+  if (!values.length) return values
+  let packed = packedCurves.get(values)
+  if (!packed) {
+    packed = Float64Array.from(values)
+    packedCurves.set(values, packed)
+  }
+  return packed
+}
+
+function packSession(session: Session) {
+  const base = packCurve(session.base)
+  const originalEQ = session.originalEQ
+    ? { ...session.originalEQ, base: packCurve(session.originalEQ.base) }
+    : undefined
+  const choices = session.choices.map(choice => ({ ...choice, direction: packCurve(choice.direction) }))
+  return { ...session, base, ...(originalEQ ? { originalEQ } : {}), choices }
+}
+
+function packEntry(entry: Entry) {
+  return { ...entry, session: packSession(entry.session) }
+}
+
+function unpackSession(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object') return raw
+  const session = raw as Record<string, unknown>
+  let changed = false
+  let base = session.base
+  if (base instanceof Float64Array) {
+    base = Array.from(base)
+    changed = true
+  }
+  let originalEQ = session.originalEQ
+  if (originalEQ && typeof originalEQ === 'object' && (originalEQ as Record<string, unknown>).base instanceof Float64Array) {
+    const eq = originalEQ as Record<string, unknown>
+    originalEQ = { ...eq, base: Array.from(eq.base as Float64Array) }
+    changed = true
+  }
+  let choices = session.choices
+  if (Array.isArray(choices) && choices.some(c => c && typeof c === 'object' && (c as Record<string, unknown>).direction instanceof Float64Array)) {
+    choices = choices.map(c => c && typeof c === 'object' && (c as Record<string, unknown>).direction instanceof Float64Array
+      ? { ...c, direction: Array.from((c as Record<string, unknown>).direction as Float64Array) }
+      : c)
+    changed = true
+  }
+  return changed ? { ...session, base, originalEQ, choices } : raw
+}
+
+const ok = Symbol()
+
+// Coalesce rapid updates (e.g. dual synchronous edits or held arrow keys) into
+// one queued slot flushed once after any in-flight save settles.
+export function coalesceSave<T>(save: (value: T) => Promise<void>) {
+  let active = false
+  let queued: { value: T; settle: ((saved: T, error: unknown) => void)[] } | null = null
+
+  async function flush() {
+    active = true
+    try {
+      while (queued) {
+        const batch = queued
+        queued = null
+        let error: unknown = ok
+        try {
+          await save(batch.value)
+        } catch (caught) {
+          error = caught
+        }
+        for (const settle of batch.settle) settle(batch.value, error)
+      }
+    } finally {
+      active = false
+    }
+  }
+
+  return (value: T) => new Promise<T>((resolve, reject) => {
+    const settle = (saved: T, error: unknown) => error === ok ? resolve(saved) : reject(error)
+    if (queued) {
+      queued.value = value
+      queued.settle.push(settle)
+    } else {
+      queued = { value, settle: [settle] }
+      if (!active) queueMicrotask(() => { if (!active && queued) void flush() })
+    }
+  })
+}
 
 function connect() {
   return new Promise<IDBDatabase>((resolve, reject) => {
@@ -58,7 +151,7 @@ export function writer(db: IDBDatabase, revision: number, saved: Entry[]) {
         }
         const existing = new Map(saved.map(entry => [entry.id, entry]))
         for (const entry of entries) {
-          if (existing.get(entry.id) !== entry) store.put(entry, entry.id)
+          if (existing.get(entry.id) !== entry) store.put(packEntry(entry), entry.id)
           existing.delete(entry.id)
         }
         for (const id of existing.keys()) store.delete(id)
@@ -80,10 +173,19 @@ function restore(db: IDBDatabase, [index, ...rows]: [Index, ...Entry[]]): Sessio
     if (!Number.isSafeInteger(id) || id <= 0 || !entry || typeof entry.title !== 'string' || !entry.title.trim()) {
       throw new Error('Invalid session record')
     }
-    entry.session = decodeSession(entry.session)
-    return entry
+    return { ...entry, session: decodeSession(unpackSession(entry.session)) }
   })
   return { library: { active: entries[0], others: entries.slice(1) }, save: writer(db, revision, entries) }
+}
+
+async function readStore(db: IDBDatabase): Promise<SessionStore | null> {
+  const records = await new Promise<unknown[]>((resolve, reject) => {
+    const tx = db.transaction('sessions')
+    const request = tx.objectStore('sessions').getAll()
+    tx.oncomplete = () => resolve(request.result)
+    tx.onabort = () => reject(tx.error)
+  })
+  return records.length ? restore(db, records as [Index, ...Entry[]]) : null
 }
 
 export async function openSessions(): Promise<SessionStore> {
@@ -91,13 +193,8 @@ export async function openSessions(): Promise<SessionStore> {
   let warning: string | undefined
   try {
     db = await connect()
-    const records = await new Promise<unknown[]>((resolve, reject) => {
-      const tx = db!.transaction('sessions')
-      const request = tx.objectStore('sessions').getAll()
-      tx.oncomplete = () => resolve(request.result)
-      tx.onabort = () => reject(tx.error)
-    })
-    if (records.length) return restore(db, records as [Index, ...Entry[]])
+    const existing = await readStore(db)
+    if (existing) return existing
   } catch {
     warning = db ? 'Couldn’t read saved sessions. They haven’t been changed. This tab can’t save.' : unavailable
     db?.close()
@@ -118,7 +215,20 @@ export async function openSessions(): Promise<SessionStore> {
   }
   if (!db) return { library, warning }
   const save = writer(db, 0, [])
-  try { await save(library) }
-  catch (error) { warning = error instanceof Error && error.message === stale ? stale : writeFailed }
+  try {
+    await save(library)
+  } catch (error) {
+    if (error instanceof Error && error.message === stale) {
+      // Two tabs opening an empty database simultaneously race on revision 0.
+      // Adopt the winning tab's initialized database once before warning.
+      try {
+        const adopted = await readStore(db)
+        if (adopted) return adopted
+      } catch { /* Fall through to stale warning. */ }
+      warning = stale
+    } else {
+      warning = writeFailed
+    }
+  }
   return { library, save, warning }
 }

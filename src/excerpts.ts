@@ -72,14 +72,22 @@ export function analyze(sampleRate: number, channels: Float32Array[]): Analysis 
       // A stereo pair shares one complex FFT. Summing powers at +k and -k
       // cancels the cross terms, preserving out-of-phase and hard-panned music.
       const left = channels[c], right = channels[c + 1]
-      for (let i = 0; i < size; i++) {
-        real[i] = left[start + i] * window[i]
-        imag[i] = right ? right[start + i] * window[i] : 0
-      }
-      fft.transform()
-      for (let i = 1; i <= top; i++) {
-        const j = size - i
-        powers[offset + bands[i]] += real[i] ** 2 + imag[i] ** 2 + real[j] ** 2 + imag[j] ** 2
+      if (right) {
+        for (let i = 0; i < size; i++) {
+          real[i] = left[start + i] * window[i]
+          imag[i] = right[start + i] * window[i]
+        }
+        fft.transform()
+        for (let i = 1; i <= top; i++) {
+          const j = size - i
+          powers[offset + bands[i]] += real[i] ** 2 + imag[i] ** 2 + real[j] ** 2 + imag[j] ** 2
+        }
+      } else {
+        for (let i = 0; i < size; i++) real[i] = left[start + i] * window[i]
+        fft.transformReal()
+        for (let i = 1; i <= top; i++) {
+          powers[offset + bands[i]] += 2 * (real[i] * real[i] + imag[i] * imag[i])
+        }
       }
     }
     for (let b = 0; b < count; b++) levels[f] += powers[offset + b]

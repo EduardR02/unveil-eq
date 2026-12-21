@@ -1,8 +1,15 @@
 import { flat, index, N } from './grid'
 import type { Curve } from './grid'
 
-async function asset(path: string) {
-  const res = await fetch(`./autoeq.${path}`)
+declare const AUTOEQ_TXT_URL: string | undefined
+declare const AUTOEQ_BIN_URL: string | undefined
+const autoeqUrls = {
+  txt: typeof AUTOEQ_TXT_URL !== 'undefined' ? AUTOEQ_TXT_URL : './autoeq.txt',
+  bin: typeof AUTOEQ_BIN_URL !== 'undefined' ? AUTOEQ_BIN_URL : './autoeq.bin',
+}
+
+async function asset(kind: keyof typeof autoeqUrls) {
+  const res = await fetch(autoeqUrls[kind])
   if (!res.ok) throw new Error(`Could not load the AutoEq library (HTTP ${res.status}).`)
   return res
 }
@@ -13,6 +20,7 @@ let presets: Promise<Int8Array> | undefined
 function catalog() {
   // Row order is part of the binary format, even if a caller sorts the model list.
   names ??= asset('txt').then(res => res.text()).then(text => text.trim().split(/\r?\n/))
+    .catch(err => { names = undefined; throw err })
   return names
 }
 
@@ -25,6 +33,7 @@ export async function baseline(name: string): Promise<Curve> {
   const model = list.indexOf(name)
   if (model < 0) throw new Error(`Unknown AutoEq model: ${name}`)
   presets ??= asset('bin').then(res => res.arrayBuffer()).then(buf => new Int8Array(buf))
+    .catch(err => { presets = undefined; throw err })
   const data = await presets
   const bins = 121 // scripts/autoeq.ts: tenths of a dB, logarithmic from 20 to 20480 Hz
   if (data.length !== list.length * bins) throw new Error('Incomplete AutoEq library.')

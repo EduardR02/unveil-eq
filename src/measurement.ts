@@ -23,7 +23,7 @@ async function fixtureFor(name: string) {
     if (names.length !== codes.length || catalogFingerprint(names) !== fingerprint)
       throw new Error('AutoEq measurement index and catalog differ.')
     return names
-  })
+  }).catch(err => { catalog = undefined; throw err })
   const row = (await catalog).indexOf(name)
   if (row < 0 || codes[row] === '.') return null
   return fixtures[alphabet.indexOf(codes[row])]

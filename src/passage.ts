@@ -36,14 +36,20 @@ export function passageBins(rate: number, size: number, hop: number): PassageBin
   }
 
   return ({ real, imag }, stereo, sums, row) => {
+    if (!stereo) {
+      for (let i = 1; i < bin.length; i++) {
+        const k = row + bin[i]
+        const l = 4 * (real[i] * real[i] + imag[i] * imag[i])
+        sums[k] += l * lo[i]; sums[k + 1] += l * hi[i]
+      }
+      return
+    }
     for (let i = 1; i < bin.length; i++) {
       const j = size - i, k = row + bin[i]
       const l = (real[i] + real[j]) ** 2 + (imag[i] - imag[j]) ** 2
       sums[k] += l * lo[i]; sums[k + 1] += l * hi[i]
-      if (stereo) {
-        const r = (real[i] - real[j]) ** 2 + (imag[i] + imag[j]) ** 2
-        sums[k + N] += r * lo[i]; sums[k + N + 1] += r * hi[i]
-      }
+      const r = (real[i] - real[j]) ** 2 + (imag[i] + imag[j]) ** 2
+      sums[k + N] += r * lo[i]; sums[k + N + 1] += r * hi[i]
     }
   }
 }
@@ -80,19 +86,31 @@ export function buildPassages(rate: number, left: Float32Array, right?: Float32A
     const offset = f * (parts + 1), stop = Math.min(size, left.length - start)
     if (stop < size) {
       real.fill(0, stop)
-      imag.fill(0, stop)
+      if (right) imag.fill(0, stop)
     }
     let total = 0
-    for (let p = 1, i = Math.max(0, -start); p <= parts; p++) {
-      for (const end = Math.min(stop, p * size / parts); i < end; i++) {
-        const j = start + i
-        real[i] = left[j] * window[i]
-        imag[i] = right ? right[j] * window[i] : 0
-        if (energy.length) total += real[i] ** 2 + imag[i] ** 2
+    if (right) {
+      for (let p = 1, i = Math.max(0, -start); p <= parts; p++) {
+        for (const end = Math.min(stop, p * size / parts); i < end; i++) {
+          const j = start + i
+          real[i] = left[j] * window[i]
+          imag[i] = right[j] * window[i]
+          if (energy.length) total += real[i] ** 2 + imag[i] ** 2
+        }
+        if (energy.length) energy[offset + p] = total
       }
-      if (energy.length) energy[offset + p] = total
+      fft.transform()
+    } else {
+      for (let p = 1, i = Math.max(0, -start); p <= parts; p++) {
+        for (const end = Math.min(stop, p * size / parts); i < end; i++) {
+          const sample = left[start + i] * window[i]
+          real[i] = sample
+          if (energy.length) total += sample * sample
+        }
+        if (energy.length) energy[offset + p] = total
+      }
+      fft.transformReal()
     }
-    fft.transform()
     const row = (f + 1) * columns
     sums.copyWithin(row, row - columns, row)
     project(fft, !!right, sums, row)

@@ -36,12 +36,13 @@ export function sweepEnvelope(from: number, to: number, seconds: number, linear:
   const release = seconds - sweepFade
   point(Math.min(0, release), toneGain(curve, from, level), false)
   const direction = from < to ? 1 : -1
-  const first = direction * (Math.floor(direction * index(from)) + 1)
-  const last = index(to)
+  const rawFirst = direction * (Math.floor(direction * index(from)) + 1)
+  const first = direction > 0 ? Math.max(0, rawFirst) : Math.min(N - 1, rawFirst)
+  const last = direction > 0 ? Math.min(N, index(to)) : Math.max(-1, index(to))
   const taper = () => point(release, toneGain(curve, pitch(from, to, release / seconds, linear), level), false)
   let fading = release <= 0
   for (let i = first; direction * (last - i) > 0; i += direction) {
-    if (curve[i] === curve[i - 1] && curve[i] === curve[i + 1]) continue
+    if (i > 0 && i < N - 1 && curve[i] === curve[i - 1] && curve[i] === curve[i + 1]) continue
     const time = seconds * fraction(from, to, hz(i), linear)
     if (time <= 0 || time >= seconds) continue
     if (!fading && time >= release) {
@@ -165,20 +166,34 @@ export function measureSpectrum(rate: number, sourceRate: number, left: Float32A
     // snapshots within their strata to avoid locking onto a repeated beat.
     let j = frames === full ? Math.floor(frame * left.length / frames)
       : clamp(Math.floor((frame + frame * 0.618034 % 1) * left.length / frames) - size / 2, 0, left.length - size)
-    for (let i = 0; i < size; i++) {
-      real[i] = left[j] * window[i]
-      imag[i] = right ? right[j] * window[i] : 0
-      if (++j === left.length) j = 0
-    }
-    fft.transform()
-    for (let i = 0; i <= size / 2; i++) {
-      const bin = Math.round(i * binScale)
-      if (bin >= leftPower.length) break
-      const mirror = i ? size - i : 0
-      // Half-amplitude sums/differences, counting DC and Nyquist only once.
-      const factor = i === mirror ? 0.25 : 0.5
-      leftPower[bin] += factor * ((real[i] + real[mirror]) ** 2 + (imag[i] - imag[mirror]) ** 2)
-      if (right) rightPower[bin] += factor * ((real[i] - real[mirror]) ** 2 + (imag[i] + imag[mirror]) ** 2)
+    if (right) {
+      for (let i = 0; i < size; i++) {
+        real[i] = left[j] * window[i]
+        imag[i] = right[j] * window[i]
+        if (++j === left.length) j = 0
+      }
+      fft.transform()
+      for (let i = 0; i <= size / 2; i++) {
+        const bin = Math.round(i * binScale)
+        if (bin >= leftPower.length) break
+        const mirror = i ? size - i : 0
+        // Half-amplitude sums/differences, counting DC and Nyquist only once.
+        const factor = i === mirror ? 0.25 : 0.5
+        leftPower[bin] += factor * ((real[i] + real[mirror]) ** 2 + (imag[i] - imag[mirror]) ** 2)
+        rightPower[bin] += factor * ((real[i] - real[mirror]) ** 2 + (imag[i] + imag[mirror]) ** 2)
+      }
+    } else {
+      for (let i = 0; i < size; i++) {
+        real[i] = left[j] * window[i]
+        if (++j === left.length) j = 0
+      }
+      fft.transformReal()
+      for (let i = 0; i <= size / 2; i++) {
+        const bin = Math.round(i * binScale)
+        if (bin >= leftPower.length) break
+        const factor = i === 0 || i === size / 2 ? 1 : 2
+        leftPower[bin] += factor * (real[i] * real[i] + imag[i] * imag[i])
+      }
     }
   }
   // Average the two ears. Mono shares one spectrum but plays on both sides.
@@ -266,50 +281,67 @@ export class MusicFilter {
     const { fft, size } = this
     const { binHz } = this.power
     const { real, imag } = fft
+    const half = size / 2
     const peak = commonPeak(curve, right?.curve)
     const grid = spectrumGrid(this.power)
-    for (let i = 0; i <= size / 2; i++) {
+    const rendered = passage && 'binHz' in passage && passage.binHz === binHz ? fft : undefined
+    if (!right) {
+      for (let i = 0; i <= half; i++) real[i] = logGain(curve, i, grid, peak)
+      const trim = passage ? trimForPeak(passage, curve, undefined, peak, rendered) : 0
+      imag.fill(0, 0, half + 1)
+      fft.inverseReal()
+      for (let i = 1; i < half; i++) real[i] *= 2
+      real.fill(0, half + 1)
+      fft.transformReal()
+      const scale = this.master * Math.exp(DB * trim)
+      for (let i = 0; i <= half; i++) {
+        const gain = scale * Math.exp(real[i])
+        const phase = imag[i]
+        real[i] = gain * Math.cos(phase)
+        imag[i] = gain * Math.sin(phase)
+      }
+      fft.inverseReal()
+      out.set(real)
+      return trim
+    }
+
+    for (let i = 0; i <= half; i++) {
       const mirror = i ? size - i : 0
       real[i] = real[mirror] = logGain(curve, i, grid, peak)
-      if (right) imag[i] = imag[mirror] = logGain(right.curve, i, grid, peak)
+      imag[i] = imag[mirror] = logGain(right.curve, i, grid, peak)
     }
-    const rendered = passage && 'binHz' in passage && passage.binHz === binHz ? fft : undefined
-    const trim = passage ? trimForPeak(passage, curve, right?.curve, peak, rendered) : 0
+    const trim = passage ? trimForPeak(passage, curve, right.curve, peak, rendered) : 0
 
     // Both log spectra are real and even, so their two real cepstra can
     // share one complex transform through the entire linear part.
-    if (!right) imag.fill(0)
     fft.transform(true)
-    for (let i = 1; i < size / 2; i++) {
+    for (let i = 1; i < half; i++) {
       real[i] *= 2
-      if (right) imag[i] *= 2
+      imag[i] *= 2
     }
-    real.fill(0, size / 2 + 1)
-    imag.fill(0, right ? size / 2 + 1 : 0)
+    real.fill(0, half + 1)
+    imag.fill(0, half + 1)
     fft.transform()
-    this.exponentiate(this.master * Math.exp(DB * trim), !!right)
+    this.exponentiate(this.master * Math.exp(DB * trim))
     fft.transform(true)
     out.set(real)
-    if (right) right.out.set(imag)
+    right.out.set(imag)
     return trim
   }
 
-  private exponentiate(scale: number, stereo: boolean) {
+  private exponentiate(scale: number) {
     const { real, imag } = this.fft
     for (let i = 0; i <= this.size / 2; i++) {
       const j = i ? this.size - i : 0
       // Unpack the complex log responses before the nonlinear exponential,
       // then repack H_L + i H_R using conjugate symmetry at the mirror bin.
-      const gain = scale * Math.exp(stereo ? (real[i] + real[j]) / 2 : real[i])
-      const phase = stereo ? (imag[i] - imag[j]) / 2 : imag[i]
+      const gain = scale * Math.exp((real[i] + real[j]) / 2)
+      const phase = (imag[i] - imag[j]) / 2
       const x = gain * Math.cos(phase), y = gain * Math.sin(phase)
-      let rx = 0, ry = 0
-      if (stereo) {
-        const rGain = scale * Math.exp((imag[i] + imag[j]) / 2)
-        const rPhase = (real[j] - real[i]) / 2
-        rx = rGain * Math.cos(rPhase)
-        ry = rGain * Math.sin(rPhase)
-      }
+      const rGain = scale * Math.exp((imag[i] + imag[j]) / 2)
+      const rPhase = (real[j] - real[i]) / 2
+      const rx = rGain * Math.cos(rPhase)
+      const ry = rGain * Math.sin(rPhase)
       real[i] = x - ry; imag[i] = y + rx
       real[j] = x + ry; imag[j] = rx - y
     }

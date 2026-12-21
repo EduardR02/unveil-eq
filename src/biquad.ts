@@ -1,6 +1,6 @@
 import type { Filter } from './grid'
 
-const DB = 10 / Math.LN10
+export const DB = 10 / Math.LN10
 
 // The coefficients that survive serialization to the APO file.
 export function quantize(f: Filter): Filter {
@@ -13,48 +13,64 @@ export const warp = (f: number, rate: number) => f >= rate / 2 ? Infinity : Math
 
 export class Band {
   readonly center: number
-  private readonly a: number
-  private readonly v: number
-  private readonly b: number
-  private readonly shelfQ: number
-  private readonly direction: number
+  readonly invCenter: number
+  readonly a: number
+  readonly v: number
+  readonly va: number
+  readonly via: number
+  readonly b: number
+  readonly shelfQ: number
+  readonly direction: number
+  readonly gain: number
+  readonly halfGain: number
+  readonly sign: number
+  readonly constantSign: boolean
 
-  constructor(private readonly filter: Filter, rate: number) {
+  constructor(filter: Filter, rate: number) {
+    this.gain = filter.gain
+    this.halfGain = filter.gain * 0.5
     this.center = warp(filter.freq, rate)
+    this.invCenter = 1 / this.center
     this.a = 10 ** (filter.gain / 20)
     this.direction = filter.type === 'PK' ? 0 : filter.type === 'LSC' ? 1 : -1
     this.v = 1 / (filter.q * filter.q)
+    this.va = this.v * this.a
+    this.via = this.v / this.a
     const root = Math.sqrt(this.a)
     this.b = (this.v - 2) * root
     this.shelfQ = this.direction * 2 * DB * this.v * root
+    this.sign = filter.gain > 0 ? 1 : filter.gain < 0 ? -1 : 0
+    this.constantSign = !this.direction || this.b >= 0 || !filter.gain
   }
 
   // RBJ peaking and Q-controlled shelving sections (APO PK, LSC, HSC).
   // Optional Jacobian columns: dB gain, log prewarped frequency, log Q.
   db(x: number, j?: Float64Array, offset = 0): number {
-    const { a, direction, center, v } = this
-    if (x === 0) return direction === 1 ? this.filter.gain : 0
-    if (x === Infinity) return direction === -1 ? this.filter.gain : 0
-    const y = x / center
+    const { a, direction, invCenter, va, via } = this
+    if (x === 0) return direction === 1 ? this.gain : 0
+    if (x === Infinity) return direction === -1 ? this.gain : 0
+    const y = x * invCenter
     if (!direction) {
-      const c = (1 - y) * (1 - y), d = v * y
-      const n = c + a * d, m = c + d / a
+      const d1 = 1 - y, c = d1 * d1
+      const n = c + va * y, m = c + via * y
       if (j) {
-        const u = a * d / n, w = d / (a * m)
+        const invN = 1 / n, invM = 1 / m
+        const u = va * y * invN, w = via * y * invM
         j[offset] = 0.5 * (u + w)
-        j[offset + 1] = 2 * DB * (1 - y * y) * (1 / n - 1 / m)
+        j[offset + 1] = 2 * DB * (1 - y * y) * (invN - invM)
         j[offset + 2] = 2 * DB * (w - u)
       }
       return DB * Math.log(n / m)
     }
-    const t = this.b * y, n = y * y + t + a, m = a * y * y + t + 1
+    const y2 = y * y, t = this.b * y, n = y2 + t + a, m = a * y2 + t + 1
     if (j) {
-      const u = (a + 0.5 * t) / n, w = (1 + 0.5 * t) / m
+      const invN = 1 / n, invM = 1 / m
+      const u = (a + 0.5 * t) * invN, w = (1 + 0.5 * t) * invM
       j[offset] = 0.5 + direction * (0.5 * (u + w) - 0.5)
       j[offset + 1] = direction * 4 * DB * (u - w)
-      j[offset + 2] = this.shelfQ * y * (1 / m - 1 / n)
+      j[offset + 2] = this.shelfQ * y * (invM - invN)
     }
-    return this.filter.gain / 2 + direction * DB * Math.log(n / m)
+    return this.halfGain + direction * DB * Math.log(n / m)
   }
 
   // Use x/(1+x) here so the Nyquist endpoint is finite. A high-Q shelf

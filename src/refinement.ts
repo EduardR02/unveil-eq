@@ -93,15 +93,20 @@ export function refinement(session: Session, axes: Axes, levels: number[], total
       for (const i of [0, 1]) labels[i] += ` (#${axes[i][0] + 1})`
     }
   }
+  const silent = (c?: Curve) => !c || c.every(db => Math.abs(db) < 1e-6)
+  const inaudible = silent(h.full) && silent(h.saved) && silent(v.full) && silent(v.saved)
   function curve({ x, y }: Point) {
-    if (x === start.x && y === start.y) return total
+    if (inaudible || (x === start.x && y === start.y)) return total
     const dx = x === null ? 0 : x - (start.x ?? 0), dy = y === null ? 0 : y - (start.y ?? 0)
     const removeX = x === null ? undefined : h.saved, removeY = y === null ? undefined : v.saved
     const result = flat()
+    let changed = false
     for (let i = 0; i < total.length; i++) {
-      result[i] = total[i] + dx * h.full[i] + dy * v.full[i] - (removeX?.[i] ?? 0) - (removeY?.[i] ?? 0)
+      const delta = dx * h.full[i] + dy * v.full[i] - (removeX?.[i] ?? 0) - (removeY?.[i] ?? 0)
+      if (Math.abs(delta) >= 1e-6) changed = true
+      result[i] = total[i] + delta
     }
-    return result
+    return changed ? result : total
   }
   // Bound both the square and the extra edges where one group stays mixed.
   const a = { curve: curve({ x: 0, y: 0 }) }, b = { curve: curve({ x: 1, y: 1 }) }
@@ -111,7 +116,7 @@ export function refinement(session: Session, axes: Axes, levels: number[], total
   const saved = { curve: total }
   const ceiling = graphCeiling([a, b, ...corners, saved])
   const midpoint = curve({ x: 0.5, y: 0.5 })
-  return { start, labels, members, ceiling, curve, horizontal: h.full, vertical: v.full, midpoint, endpoints: { a, b, corners, center: saved } }
+  return { start, labels, members, ceiling, curve, horizontal: h.full, vertical: v.full, midpoint, inaudible, endpoints: { a, b, corners, center: saved } }
 }
 
 export function padReview([first, second]: Axes, { x, y }: Point, after: number): SweepReview {

@@ -32,13 +32,21 @@ export function Icon({name, size=18}: {name: keyof typeof paths; size?: number})
 }
 export function Modal({title, close, children}: {title:string; close:()=>void; children:ReactNode}) {
   const ref = useRef<HTMLDialogElement>(null)
+  const backdrop = useRef(false)
   useLayoutEffect(() => {
     const dialog = ref.current!
     dialog.showModal()
     dialog.querySelector<HTMLInputElement>('input[type=search]')?.focus()
     return () => dialog.close()
   }, [])
-  return <dialog aria-label={title} ref={ref} onCancel={event => { event.preventDefault(); close() }} onClick={e=>{if(e.target === ref.current) close()}}><div className="dialogBody stack">
+  return <dialog aria-label={title} ref={ref}
+    onCancel={event => { event.preventDefault(); close() }}
+    onPointerDown={e => { backdrop.current = e.target === ref.current }}
+    onClick={e => {
+      const fromBackdrop = backdrop.current
+      backdrop.current = false
+      if (fromBackdrop && e.target === ref.current) close()
+    }}><div className="dialogBody stack">
     <div className="row"><h2>{title}</h2><button className="icon" aria-label="Close" onClick={close}><Icon name="close" /></button></div>{children}
   </div></dialog>
 }

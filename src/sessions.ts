@@ -99,7 +99,8 @@ export function editSession(library: Library, changes: Partial<Session>): Librar
     }
     if (session.sweepUndo === before.sweepUndo) session.sweepUndo = []
   }
-  if (!sameBase(session.base, before.base)) {
+  const baseChanged = !sameBase(session.base, before.base)
+  if (baseChanged) {
     session.reviews = undefined
     session.sweepUndo = trimReviewUndo(session.sweepUndo)
   } else if (session.sweepUndo?.length) {
@@ -107,7 +108,7 @@ export function editSession(library: Library, changes: Partial<Session>): Librar
     const choices = firstReplacement(before.choices, session.choices)
     if (reviews !== Infinity || choices !== Infinity) session.sweepUndo = trimReviewUndo(session.sweepUndo, choices, reviews)
   }
-  if (changes.base && hasWork(before)) {
+  if (baseChanged && hasWork(before)) {
     // Save the previous version under its own name. Keep the active session
     // and deck in place. Immutable edits can share the untouched history.
     const backup = entry(library, before, `${active.title} · ${startingLabel(before)}`, active.legacyModel)

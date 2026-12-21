@@ -40,7 +40,7 @@ type Props = {
   settings: Settings; view: Bounds; pass: number; reverse: boolean; playing: boolean; cursor: number
   marks: Mark[]; selection?: Mark; holding: number; ended: () => void
   seek: (frequency: number) => void; place: (mark: Mark) => void
-  scrubbing: boolean; scrub: (frequency: number) => void; endScrub: (frequency: number | null) => void
+  scrubbing: boolean; scrub: (frequency: number) => boolean; endScrub: (frequency: number | null) => void
 }
 
 function ticks(low: number, high: number, span: number) {
@@ -261,19 +261,21 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, m
     const handle = (e.target as HTMLElement).closest<HTMLElement>('[data-grip]')
     const { left, right, width } = node.getBoundingClientRect()
     const scale = span / width
-    e.preventDefault()
-    node.setPointerCapture(id)
     if (selection && handle) {
+      e.preventDefault()
+      node.setPointerCapture(id)
       handle.focus({ preventScroll: true })
       drag.current = { node, id, grip: handle.dataset.grip as Grip, original: selection, start: e.clientX, scale }
       setPreview(selection)
     } else {
-      (selection ? head.current : node)?.focus({ preventScroll: true })
       const at = (x: number) => x <= left ? low : x >= right ? high : low * 2 ** ((x - left) * scale)
-      drag.current = { node, id, at }
       const target = at(e.clientX)
+      if (!scrub(target)) return
+      e.preventDefault()
+      node.setPointerCapture(id)
+      ;(selection ? head.current : node)?.focus({ preventScroll: true })
       live.current = target
-      scrub(target)
+      drag.current = { node, id, at }
     }
   }
   function pointer(e: PointerEvent<HTMLDivElement>, done: boolean) {
@@ -281,11 +283,10 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, m
     if (current?.id !== e.pointerId) return
     if (done) release()
     if ('at' in current) {
-      if (!scrubbing) return
       const target = current.at(e.clientX)
       paint(target)
       if (done) endScrub(target)
-      else scrub(target)
+      else if (!scrub(target)) release()
     } else {
       const { original, grip, start, scale } = current
       const delta = e.clientX - start
@@ -298,7 +299,7 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, m
     const current = drag.current
     if (current?.id !== e.pointerId) return
     release()
-    if ('at' in current && scrubbing) endScrub(null)
+    if ('at' in current) endScrub(null)
   }
 
   const slider = {

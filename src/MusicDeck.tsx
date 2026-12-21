@@ -106,10 +106,13 @@ function releaseStream(stream: MediaStream) {
 const contain = (loop: Loop, position: number) => position >= loop.start && position < loop.end ? position : loop.start
 const time = (seconds: string) => `${clock(Number(seconds))}${seconds.slice(seconds.indexOf('.'))}`
 
+declare const TRACK_WORKER_URL: string | undefined
+const trackWorkerUrl = typeof TRACK_WORKER_URL !== 'undefined' ? TRACK_WORKER_URL : './track.worker.js'
+
 async function preparePcm(sampleRate: number, channels: Samples['channels'], signal: AbortSignal, tail?: Samples['tail']): Promise<Track> {
   signal.throwIfAborted()
   const length = channels[0].length + (tail?.[0].length ?? 0)
-  const worker = new Worker('./track.worker.js?v=2', { type: 'module' })
+  const worker = new Worker(trackWorkerUrl, { type: 'module' })
   try {
     const { channels: out, analysis, power, passages } = await new Promise<Prepared>((resolve, reject) => {
       signal.addEventListener('abort', () => reject(signal.reason), { once: true })

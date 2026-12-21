@@ -132,7 +132,7 @@ test('reject free text, invalid ranges, unwanted properties, cross-site and over
       expect(await send('tuning', { ...data, ...invalid })).toBe(400)
     }
     expect(await send('tuning', data, 'https://other.invalid')).toBe(403)
-    expect(await send('tuning', 'a'.repeat(65536))).toBe(413)
+    expect(await send('tuning', 'a'.repeat(131072))).toBe(413)
     expect(db.query('SELECT * FROM tunings').all()).toEqual([])
   } finally { db.close() }
 })

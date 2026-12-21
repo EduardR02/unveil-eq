@@ -92,12 +92,19 @@ export class LiveSpectrum {
   get power(): LoopPower {
     if (!this.count) return this.base
     if (this.snapshot) return this.snapshot
-    // Never mutate a playing bank's reference between rematches. Normalize
-    // the whole passage once, not every quiet fill as if it were a chorus.
+    // Never mutate a playing bank's reference between rematches. Sum active rows
+    // directly so incremental subtraction can never drift or cancel to zero.
+    const { history, sum, times } = this
+    sum.fill(0)
+    for (let k = 0; k < this.count; k++) {
+      const row = ((this.first + k) % times.length) * columns
+      for (let i = 0; i < columns; i++) sum[i] += history[row + i]
+    }
     let total = 0
-    for (const value of this.sum) total += value
+    for (let i = 0; i < columns; i++) total += sum[i]
+    if (!(total > 0)) return this.base
     const scale = TARGET_REFERENCE / total
-    const power = this.sum.map(value => value * scale)
+    const power = sum.map(value => value * scale)
     return this.snapshot = { leftPower: power.subarray(0, N), rightPower: power.subarray(N), reference: TARGET_REFERENCE }
   }
 
@@ -121,39 +128,57 @@ export class LiveSpectrum {
     const n = Math.min(length, hop + edge)
     const { real, imag } = fft
     let sumSq = 0
-    for (let i = 0, j = length - n; i < n; i++, j++) {
-      let w = i < edge ? taper[i] : 1
-      if (i >= n - edge) {
-        // A late timer can be followed by a very short hop. Where the
-        // two ramps overlap, count only the advance in cumulative power.
-        w = i < edge ? Math.sqrt(w * w - taper[i - hop] ** 2) : taper[n - 1 - i]
+    if (right) {
+      for (let i = 0, j = length - n; i < n; i++, j++) {
+        let w = i < edge ? taper[i] : 1
+        if (i >= n - edge) {
+          // A late timer can be followed by a very short hop. Where the
+          // two ramps overlap, count only the advance in cumulative power.
+          w = i < edge ? Math.sqrt(w * w - taper[i - hop] ** 2) : taper[n - 1 - i]
+        }
+        const l = left[j], r = right[j]
+        real[i] = l * w
+        imag[i] = r * w
+        sumSq += l * l + r * r
       }
-      const l = left[j], r = right ? right[j] : l
-      real[i] = l * w
-      imag[i] = r * w
-      sumSq += l * l + r * r
+    } else {
+      for (let i = 0, j = length - n; i < n; i++, j++) {
+        let w = i < edge ? taper[i] : 1
+        if (i >= n - edge) {
+          w = i < edge ? Math.sqrt(w * w - taper[i - hop] ** 2) : taper[n - 1 - i]
+        }
+        const l = left[j]
+        real[i] = l * w
+        sumSq += 2 * l * l
+      }
     }
     const rms = Math.sqrt(sumSq / (2 * n))
     if (!Number.isFinite(rms) || rms < LIVE_SILENCE_RMS) {
       return { rms: Number.isFinite(rms) ? rms : 0, updated: false }
     }
     real.fill(0, n)
-    imag.fill(0, n)
-    fft.transform()
+    if (right) {
+      imag.fill(0, n)
+      fft.transform()
+    } else {
+      fft.transformReal()
+    }
 
     // Silence ages the window but never replaces the last useful match.
-    const { times, history, sum } = this
+    const { times, history } = this
     const cutoff = this.clock - LIVE_CLIP_SECONDS * this.rate
     while (this.count && (times[this.first] <= cutoff || this.count === times.length)) {
-      const row = this.first * columns
-      for (let i = 0; i < columns; i++) sum[i] = Math.max(0, sum[i] - history[row + i])
       this.first = (this.first + 1) % times.length
       this.count--
     }
     const next = (this.first + this.count) % times.length, row = next * columns
     history.fill(0, row, row + columns)
-    this.project(fft, true, history, row)
-    for (let i = 0; i < columns; i++) sum[i] += history[row + i]
+    if (right) {
+      this.project(fft, true, history, row)
+    } else {
+      this.project(fft, false, history, row)
+      history.copyWithin(row + N, row, row + N)
+    }
     times[next] = this.clock
     this.count++
     this.snapshot = undefined

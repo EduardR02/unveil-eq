@@ -38,7 +38,7 @@ export default {
     // Cloudflare supplies Content-Length for fixed-size bodies. Do not buffer unbounded streams.
     const size = Number(request.headers.get('Content-Length'))
     if (!Number.isSafeInteger(size) || size <= 0) return result(411)
-    if (size > (visit || music ? 64 : activity ? 160 : feedback ? 8192 : 65536)) return result(413)
+    if (size > (visit || music ? 64 : activity ? 160 : feedback ? 8192 : 131072)) return result(413)
     // This key is only used for Cloudflare's short-lived abuse limit, never written to D1.
     const limiter = visit || music || activity ? env.VISITS : env.SUBMISSIONS
     try {

@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { add, clamp, type Curve } from './grid'
 import { focusDirection, focusOf, guidedCount, preference, propose, rangeDirection, roundLimit, widen, type ChoiceRange, type Focus } from './inference'
 import { reviewableMarks, reviewedLayers, reviewStrengths } from './sweepReview'
@@ -12,8 +12,8 @@ import type { Scope } from './peq'
 import type { ManualFilter } from './manual'
 import { normalizeRange } from './fine-range'
 import { musicContrast } from './musicContrast'
-import type { Comparison as MatchComparison, MatchMode } from './loudness'
-import { center, choiceLimit, idCurve, number as formatNumber, type Session, type Stage, type Update } from './session'
+import { usesMusicMatch, type Comparison as MatchComparison, type MatchMode } from './loudness'
+import { center, choiceLimit, idCurve, number as formatNumber, player, type Session, type Stage, type Update } from './session'
 import { CompareEQ, type Comparison } from './CompareEQ'
 import { CompareResponse } from './CompareResponse'
 import { Icon } from './ui'
@@ -48,6 +48,8 @@ const sides = [0, 1] as const
 const matchKey = 'eq.musicMatchMode'
 const matchNames: Record<MatchMode, string> = { adaptive: 'Adaptive', full: 'Full', off: 'Off', manual: 'Manual' }
 const matchModes = Object.keys(matchNames) as MatchMode[]
+const flatSetting = { curve: idCurve }
+const neutralEndpoints = { center: flatSetting, a: flatSetting, b: flatSetting }
 
 function preferredMatchMode(): MatchMode {
   try {
@@ -299,16 +301,20 @@ export function Music({ session, update, correction, rawPreference, compensation
     return { a, b, ...musicContrast(a.curve, b.curve, a.right, b.right) }
   }, [compare, left.curve, right.curve, left.right, right.right])
   // The gain reference belongs to the pair, never to the blind order or the playing side.
+  // In Fine tune with adaptive/full matching, a === b so limitDb and anchorDb are 0 and center
+  // is unused; keep endpoints/match stable so manual-filter drags take the direct player.tune path.
+  const referenceTotal = exploring && usesMusicMatch(matchMode) ? null : total
   const endpoints = useMemo(() => {
     if (pad) return pad.endpoints
     if (checkedPair) return checkedPair
     if (diff) return { center: diff.a, a: diff.a, b: diff.b }
-    const center = { curve: total }
+    if (!direction && !referenceTotal) return neutralEndpoints
+    const center = { curve: referenceTotal! }
     if (!direction) return { center, a: center, b: center }
     const a = { curve: previewEQ(correction, rawPreference, direction, -1, upperHz, manual, compensation) }
     const b = { curve: previewEQ(correction, rawPreference, direction, 1, upperHz, manual, compensation) }
     return { center, a, b }
-  }, [pad, checkedPair, diff, total, correction, rawPreference, direction, upperHz, manual, compensation])
+  }, [pad, checkedPair, diff, referenceTotal, correction, rawPreference, direction, upperHz, manual, compensation])
   // Reopening a round or selecting a new pair starts fresh even if the curves are identical.
   const pairSelection = compare ? pair : choices
   const pairKey = useMemo(() => Symbol(), [resume, endpoints, pairSelection])
@@ -345,6 +351,11 @@ export function Music({ session, update, correction, rawPreference, compensation
   const focus = pad?.horizontal ?? checkedPair?.focus ?? (compare ? diff?.focus : onBalance ? direction : undefined)
   const deck = useDeck(active && !!curve && !empty, muted, resume, curve ?? idCurve, focus ?? idCurve, match, selected?.right,
     exploring ? selection : null, alternate, firstRound && !complete && !last && !manual, !!review || !!pad, pad?.vertical, blindCue)
+  const soloActive = useRef(false)
+  soloActive.current = deck.solo
+  const previewSolo = useCallback((range: ChoiceRange) => {
+    if (soloActive.current) player.setSolo(range)
+  }, [])
   const reviewLoop = review && deck.reviewLoop
   const fixed = !!deck.reviewSource
   const reviewReady = deck.ready && !!reviewLoop && !checkedPair?.same
@@ -745,7 +756,8 @@ export function Music({ session, update, correction, rawPreference, compensation
       <RefinePad {...(point ?? pad.start)} labels={pad.labels} members={pad.members} original={total} current={padCurve}
         ceiling={pad.ceiling} backdrop={spectrum} onChange={movePad}>
         <div className="row mu-decide">
-          <small role="status">{hearSaved ? 'Switch to Preview to hear and save your changes.'
+          <small role="status">{pad.inaudible ? 'These marks have no effect within your EQ limits.'
+            : hearSaved ? 'Switch to Preview to hear and save your changes.'
             : padWeak ? 'Try another passage if you can’t hear both changes.' : null}</small>
           <div className="row mu-actions">
             <button className="ghost" disabled={padCurve === total} onClick={() => { setPoint(null); setHearSaved(false) }}>Reset</button>
@@ -756,7 +768,7 @@ export function Music({ session, update, correction, rawPreference, compensation
       </RefinePad>
     </section> : exploring ? active && <>
       <FineTune curve={graphCurve} before={manualReference ? withoutManual : beforeFineTune} manualReference={manualReference}
-        backdrop={spectrum} range={selection} upperHz={upperHz} onRangeChange={setSelection}
+        backdrop={spectrum} range={selection} upperHz={upperHz} onRangeChange={setSelection} onSoloPreview={previewSolo}
         layer={layer} setLayer={hasCorrection || filters.length ? setGraphLayer : undefined} hasBase={!!session.base.length}
         {...{ filters, onFilters, manualOpen, setManualOpen, hasCorrection }}
         solo={deck.solo} onSoloChange={deck.setSolo} ready={deck.ready} onTry={() => tryRange(selection)}

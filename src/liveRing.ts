@@ -125,12 +125,15 @@ export function trimLiveClip(left: Channel, right: Channel, sampleRate: number, 
   }
 }
 
+declare const LIVE_RING_WORKLET_URL: string | undefined
+const liveRingWorkletUrl = typeof LIVE_RING_WORKLET_URL !== 'undefined' ? LIVE_RING_WORKLET_URL : './live-ring.worklet.js'
+
 const loadedModules = new WeakMap<AudioContext, Promise<void>>()
 
 function loadWorklet(ctx: AudioContext): Promise<void> {
   let pending = loadedModules.get(ctx)
   if (!pending) {
-    pending = ctx.audioWorklet.addModule('./live-ring.worklet.js?v=2').catch(err => {
+    pending = ctx.audioWorklet.addModule(liveRingWorkletUrl).catch(err => {
       loadedModules.delete(ctx)
       throw err
     })

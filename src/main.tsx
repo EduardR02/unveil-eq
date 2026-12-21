@@ -15,13 +15,16 @@ import { reviewedLayers } from './sweepReview'
 import { Sessions } from './SessionManager'
 import { changeModel, changeStartingEQ, editSession, hasWork, newSession, sameBase, type Library } from './sessions'
 import type { StartingPreset } from './startingEQ'
-import { openSessions, stale, writeFailed, type SessionStore } from './sessionStore'
+import { coalesceSave, openSessions, stale, writeFailed, type SessionStore } from './sessionStore'
 import { preference } from './inference'
 import { limitEQ } from './upperEQ'
 import { initialVolume } from './audio'
 import { add, clamp } from './grid'
 import { emptyLayer, exportPlan, rememberFit, type FitLookup, type FitRequest, type FitResult, type Scope } from './peq'
 import { createManualLayer, type ManualFilter } from './manual'
+
+declare const FIT_WORKER_URL: string | undefined
+const fitWorkerUrl = typeof FIT_WORKER_URL !== 'undefined' ? FIT_WORKER_URL : './fit.worker.js'
 
 const titles = { guide: 'What to listen for', headphones: 'Starting sound', settings: 'Settings', sessions: 'Sessions' }
 type Dialog = keyof typeof titles
@@ -45,7 +48,7 @@ function useLayer(request: FitRequest | null, enabled: boolean) {
     let cancelled = false
     function fail() { if (!cancelled) setFailure(request) }
     try {
-      worker = new Worker('./fit.worker.js', { type: 'module' })
+      worker = new Worker(fitWorkerUrl, { type: 'module' })
       worker.onmessage = ({ data }: MessageEvent<FitResult>) => {
         if (cancelled) return
         const lookup = rememberFit(request, data)
@@ -112,7 +115,7 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   const failed = first.failed || second.failed
   function retry() { first.retry(); second.retry() }
   const curves = { correction: corrected, preference: preferred, manual, compiled }
-  const comparison = useComparison(corrected, preferred, manual.gain, compiled, baseline, shown ? go : null, scope, !!session.reviews?.length)
+  const comparison = useComparison(corrected, preferred, manual.gain, compiled, baseline, shown ? go : null, scope, !!session.reviews?.length, compare)
   useEffect(() => {
     if (!compare && !exporting) setScope('both')
   }, [compare, exporting])
@@ -156,19 +159,20 @@ function App({ store }: { store: SessionStore }) {
   const main = useRef<HTMLElement>(null)
   const previous = useRef(stage)
 
+  const enqueue = useMemo(() => store.save ? coalesceSave(store.save) : null, [store.save])
   const persist = useCallback(async (next: Library) => {
     setUnsaved(true)
-    if (!store.save) return true // Explicitly temporary; keep downloads available.
+    if (!enqueue) return true // Explicitly temporary; keep downloads available.
     try {
-      await store.save(next)
+      const saved = await enqueue(next)
       setWarning(undefined)
-      if (current.current === next) setUnsaved(false)
+      if (current.current === saved) setUnsaved(false)
       return true
     } catch (error) {
       setWarning(error instanceof Error && error.message === stale ? stale : writeFailed)
       return false
     }
-  }, [store])
+  }, [enqueue])
   const update = useCallback<Update>(changes => {
     if (device !== generation.current) return
     // Two edits in one event (for example accepting a mark and moving on)

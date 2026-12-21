@@ -26,19 +26,19 @@ function distinct(curve: Curve | null, ...others: (Curve | null)[]) {
 
 // Keep comparison files and the selected pair in the studio, not in the saved tuning.
 export function useComparison(correction: Curve, preference: Curve, manual: Curve | null, compiled: Compiled | null, baseline: Curve | null,
-  go: ((stage: Stage) => void) | null, scope: Scope, reviewed: boolean): Comparison {
+  go: ((stage: Stage) => void) | null, scope: Scope, reviewed: boolean, compare = true): Comparison {
   const [imports, setImports] = useState<(Imported & { file: string; description: string })[]>([])
   const [requested, select] = useState<Selection | null>(null)
   const withoutManual = useMemo(() => add(correction, preference), [correction, preference])
   const total = useMemo(() => manual ? add(withoutManual, manual) : withoutManual, [withoutManual, manual])
   const tuning = useMemo(() => distinct(total), [total])
   const headphones = useMemo(() => distinct(baseline, total), [baseline, total])
-  const before = useMemo(() => distinct(correction, total, headphones), [correction, total, headphones])
-  const automatic = useMemo(() => manual && distinct(withoutManual, total, before, headphones),
-    [manual, withoutManual, total, before, headphones])
-  const withoutSweep = useMemo(() => distinct(withoutSweepGain(correction, preference, baseline, manual),
-    total, headphones, before, automatic), [correction, preference, baseline, manual, total, headphones, before, automatic])
-  const fitted = compiled?.[scope].gain ?? null
+  const before = useMemo(() => compare ? distinct(correction, total, headphones) : null, [compare, correction, total, headphones])
+  const automatic = useMemo(() => compare && manual ? distinct(withoutManual, total, before, headphones) : null,
+    [compare, manual, withoutManual, total, before, headphones])
+  const withoutSweep = useMemo(() => compare ? distinct(withoutSweepGain(correction, preference, baseline, manual),
+    total, headphones, before, automatic) : null, [compare, correction, preference, baseline, manual, total, headphones, before, automatic])
+  const fitted = compare ? compiled?.[scope].gain ?? null : null
   const profiles: Profile[] = [
     { name: 'Original', description: 'No EQ', curve: idCurve },
     { name: 'Your tuning', description: 'All saved adjustments', curve: tuning },
@@ -66,7 +66,7 @@ export function useComparison(correction: Curve, preference: Curve, manual: Curv
   })
   // Keep the requested pair while a preview refits, but never render a hidden selection.
   const selection = requested ?? (headphones ? starting : original)
-  const fallback = selection.pair.some(i => !profiles[i].curve)
+  const fallback = compare && selection.pair.some(i => !profiles[i].curve)
     ? Math.max(0, profiles.findIndex((profile, i) => i > 0 && profile.curve)) : null
   const current = useMemo<Selection>(() => fallback === null ? selection : { pair: [0, fallback], uploaded: false },
     [fallback, selection])

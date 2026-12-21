@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { focusDirection, preference } from '../src/inference'
 import { fresh, key, load, type Session } from '../src/session'
 import { changeModel, changeStartingEQ, deleteActive, duplicate, editSession, hasWork, importSession, initialLibrary, newSession, nextSessionTitle, recover, sessionJSON, switchSession } from '../src/sessions'
-import { stale, writer } from '../src/sessionStore'
+import { coalesceSave, openSessions, stale, writer } from '../src/sessionStore'
 import { modelPreset, replaceStartingEQ } from '../src/startingEQ'
 import { remember, undo } from '../src/sweep-history'
 import { reviewedLayers } from '../src/sweepReview'
@@ -393,4 +393,216 @@ test('malformed, incomplete and future-version imports cannot replace a calibrat
     expect(() => load({ getItem: () => json })).toThrow()
   }
   expect(source.active.session).toEqual(tuned())
+})
+
+test('assigning a headphone name without changing the starting curve does not create a duplicate backup session', () => {
+  const source: Session = { ...tuned(), name: '', base: [] }
+  const library = initialLibrary(source)
+  const renamed = editSession(library, modelPreset('Sennheiser HD 600'))
+  expect(renamed.others).toEqual([])
+  expect(renamed.active.session.name).toBe('Sennheiser HD 600')
+  expect(renamed.active.session.base).toEqual([])
+  expect(renamed.active.session.marks).toEqual(source.marks)
+  expect(renamed.active.session.choices).toEqual(source.choices)
+
+  // Replacing a non-empty base with an identical curve also avoids a backup.
+  const withBase = initialLibrary(tuned())
+  const sameCurve = editSession(withBase, { name: 'Renamed', base: [...tuned().base] })
+  expect(sameCurve.others).toEqual([])
+  expect(sameCurve.active.session.name).toBe('Renamed')
+})
+
+function mockIndexedDB(initial = new Map<number, unknown>(), options: { onInitialWrite?: () => void; onRead?: (call: number) => void } = {}) {
+  const data = new Map<number, unknown>(initial)
+  let readCount = 0
+  let writeCount = 0
+  const db = {
+    close() {},
+    transaction(_name: string, mode?: string) {
+      const tx: {
+        onabort?: () => void
+        oncomplete?: () => void
+        error?: Error
+        aborted: boolean
+        abort: () => void
+        objectStore: () => {
+          get: (k: number) => { result?: unknown; onsuccess?: () => void }
+          getAll: () => { result?: unknown[] }
+          put: (v: unknown, k: number) => void
+          delete: (k: number) => void
+        }
+      } = {
+        aborted: false,
+        abort() { this.aborted = true; queueMicrotask(() => this.onabort?.()) },
+        objectStore() {
+          return {
+            get(k: number) {
+              const req: { result?: unknown; onsuccess?: () => void } = {}
+              queueMicrotask(() => {
+                if (mode === 'readwrite' && ++writeCount === 1) options.onInitialWrite?.()
+                req.result = data.get(k)
+                req.onsuccess?.()
+                if (!tx.aborted) setTimeout(() => tx.oncomplete?.(), 0)
+              })
+              return req
+            },
+            getAll() {
+              const req: { result?: unknown[] } = {}
+              queueMicrotask(() => {
+                options.onRead?.(++readCount)
+                const keys = [...data.keys()].sort((a, b) => a - b)
+                req.result = keys.map(k => data.get(k))
+                if (!tx.aborted) setTimeout(() => tx.oncomplete?.(), 0)
+              })
+              return req
+            },
+            put(v: unknown, k: number) { data.set(k, v) },
+            delete(k: number) { data.delete(k) },
+          }
+        },
+      }
+      return tx
+    },
+  } as unknown as IDBDatabase
+  const factory = {
+    open() {
+      const req: { result?: IDBDatabase; onupgradeneeded?: () => void; onsuccess?: () => void } = {}
+      queueMicrotask(() => {
+        req.result = db
+        req.onsuccess?.()
+      })
+      return req
+    },
+  } as unknown as IDBFactory
+  return { data, db, factory }
+}
+
+async function withMockBrowserStorage<T>(factory: IDBFactory, storedV1: string | null, run: () => Promise<T>) {
+  const prevIDB = globalThis.indexedDB
+  const prevLocal = globalThis.localStorage
+  Object.defineProperty(globalThis, 'indexedDB', { value: factory, configurable: true, writable: true })
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: { getItem: (candidate: string) => candidate === key ? storedV1 : null },
+    configurable: true,
+    writable: true,
+  })
+  try {
+    return await run()
+  } finally {
+    Object.defineProperty(globalThis, 'indexedDB', { value: prevIDB, configurable: true, writable: true })
+    Object.defineProperty(globalThis, 'localStorage', { value: prevLocal, configurable: true, writable: true })
+  }
+}
+
+test('simultaneous first-open multi-tab stale race adopts the winning tab cleanly without warning', async () => {
+  const firstTab = initialLibrary(tuned())
+  const { data, factory } = mockIndexedDB(new Map(), {
+    onInitialWrite() {
+      // Another tab committed revision 1 between our empty getAll() and our initial save.
+      data.set(0, { revision: 1, ids: [firstTab.active.id] })
+      data.set(firstTab.active.id, structuredClone(firstTab.active))
+    },
+  })
+  const store = await withMockBrowserStorage(factory, null, () => openSessions())
+  expect(store.warning).toBeUndefined()
+  expect(store.library.active.session).toEqual(firstTab.active.session)
+  expect(store.save).toBeDefined()
+  // Adopted tab is synchronized with revision 1 and can save cleanly.
+  const next = editSession(store.library, { upperHz: 14000 })
+  await store.save!(next)
+  expect((data.get(0) as { revision: number }).revision).toBe(2)
+
+  // If the retry after stale finds an empty DB, stale warning is still reported.
+  let reads = 0
+  const emptyRetry = mockIndexedDB(new Map(), {
+    onInitialWrite() {
+      data.clear()
+      emptyRetry.data.set(0, { revision: 1, ids: [firstTab.active.id] })
+    },
+    onRead(call) {
+      reads = call
+      if (call === 2) emptyRetry.data.clear()
+    },
+  })
+  const failed = await withMockBrowserStorage(emptyRetry.factory, null, () => openSessions())
+  expect(reads).toBe(2)
+  expect(failed.warning).toBe(stale)
+})
+
+test('IndexedDB packs curve arrays as Float64Array, reuses them across edits, and restores both packed and legacy plain records', async () => {
+  const originalEQ = { name: 'old.txt', base: focusDirection('mid', 2) }
+  const source: Session = { ...tuned(), originalEQ }
+  const initial = initialLibrary(source)
+  const { data, db, factory } = mockIndexedDB()
+  const save = writer(db, 0, [])
+  await save(initial)
+
+  const stored = data.get(initial.active.id) as { session: { base: unknown; originalEQ: { base: unknown }; choices: { direction: unknown }[] } }
+  expect(stored.session.base).toBeInstanceOf(Float64Array)
+  expect(stored.session.originalEQ.base).toBeInstanceOf(Float64Array)
+  expect(stored.session.choices[0].direction).toBeInstanceOf(Float64Array)
+  // In-memory Session keeps plain number[].
+  expect(Array.isArray(initial.active.session.base)).toBe(true)
+  expect(Array.isArray(initial.active.session.choices[0].direction)).toBe(true)
+
+  // Unchanged curves reuse the same Float64Array reference across subsequent saves.
+  const packedBase = stored.session.base
+  const packedDir = stored.session.choices[0].direction
+  await save(editSession(initial, { upperHz: 12000 }))
+  const updated = data.get(initial.active.id) as typeof stored
+  expect(updated.session.base).toBe(packedBase)
+  expect(updated.session.choices[0].direction).toBe(packedDir)
+
+  // Loading packed records unpacks back to plain number[] matching the session.
+  const reopened = await withMockBrowserStorage(factory, null, () => openSessions())
+  expect(reopened.warning).toBeUndefined()
+  expect(reopened.library.active.session).toEqual({ ...source, upperHz: 12000 })
+  expect(Array.isArray(reopened.library.active.session.base)).toBe(true)
+  expect(Array.isArray(reopened.library.active.session.originalEQ?.base)).toBe(true)
+  expect(Array.isArray(reopened.library.active.session.choices[0].direction)).toBe(true)
+
+  // Legacy plain number[] records already in IndexedDB still load identically.
+  const legacyData = new Map<number, unknown>([
+    [0, { revision: 1, ids: [initial.active.id] }],
+    [initial.active.id, structuredClone(initial.active)],
+  ])
+  const legacy = mockIndexedDB(legacyData)
+  const loadedLegacy = await withMockBrowserStorage(legacy.factory, null, () => openSessions())
+  expect(loadedLegacy.warning).toBeUndefined()
+  expect(loadedLegacy.library.active.session).toEqual(source)
+})
+
+test('coalesceSave merges synchronous and in-flight rapid updates into minimal saves', async () => {
+  const saved: number[] = []
+  let releaseFirst!: () => void
+  const firstInFlight = new Promise<void>(resolve => { releaseFirst = resolve })
+  const enqueue = coalesceSave<number>(async value => {
+    saved.push(value)
+    if (saved.length === 1) await firstInFlight
+  })
+
+  // Dual synchronous edits collapse into a single save of the second value.
+  const p1 = enqueue(1)
+  const p2 = enqueue(2)
+  await Promise.resolve()
+  expect(saved).toEqual([2])
+
+  // Rapid edits while save(2) is in flight overwrite one queued slot (3, 4 skipped; 5 flushed once).
+  const p3 = enqueue(3)
+  const p4 = enqueue(4)
+  const p5 = enqueue(5)
+  releaseFirst()
+  expect(await Promise.all([p1, p2])).toEqual([2, 2])
+  expect(await Promise.all([p3, p4, p5])).toEqual([5, 5, 5])
+  expect(saved).toEqual([2, 5])
+
+  // Errors reject the coalesced batch callers without poisoning later saves.
+  let failOnce = true
+  const flaky = coalesceSave<string>(async value => {
+    if (failOnce) { failOnce = false; throw new Error(stale) }
+    void value
+  })
+  const results = await Promise.allSettled([flaky('a'), flaky('b')])
+  expect(results.map(r => r.status === 'rejected' && r.reason instanceof Error ? r.reason.message : null)).toEqual([stale, stale])
+  expect(await flaky('c')).toBe('c')
 })

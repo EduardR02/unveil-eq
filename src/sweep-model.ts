@@ -59,8 +59,20 @@ export function capture(press: number, release: number, settings: Settings, reve
 // Drag on the chart's log frequency axis. Edge drags keep the opposite edge fixed.
 export function move(mark: Mark, grip: Grip, octaves: number, settings: Settings): Mark {
   const ratio = 2 ** octaves
-  if (grip === 'lo') return { ...mark, lo: clamp(mark.lo * ratio, Math.max(mark.hi / 2, settings.low), mark.hi / 2 ** (1 / 32)) }
-  if (grip === 'hi') return { ...mark, hi: clamp(mark.hi * ratio, mark.lo * 2 ** (1 / 32), Math.min(mark.lo * 2, settings.high)) }
+  if (grip === 'lo') {
+    const hi = Math.min(mark.hi / 2 ** (1 / 32), mark.hi)
+    const lo = Math.max(mark.hi / 2, settings.low)
+    const max = Math.min(mark.hi, Math.max(hi, Math.min(lo, mark.lo)))
+    const min = Math.min(lo, max)
+    return { ...mark, lo: clamp(mark.lo * ratio, min, max) }
+  }
+  if (grip === 'hi') {
+    const lo = mark.lo * 2 ** (1 / 32)
+    const hi = Math.min(mark.lo * 2, settings.high)
+    const min = Math.max(mark.lo, Math.min(lo, mark.hi, hi))
+    const max = Math.max(min, hi)
+    return { ...mark, hi: clamp(mark.hi * ratio, min, max) }
+  }
   return { ...mark, ...region(center(mark) * ratio, width(mark), settings) }
 }
 

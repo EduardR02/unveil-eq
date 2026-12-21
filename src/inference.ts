@@ -465,7 +465,7 @@ function contrast(axis: Curve) {
     squares += axis[i] ** 2
   }
   const count = hi - lo + 1
-  return Math.sqrt(squares / count - (sum / count) ** 2)
+  return Math.sqrt(Math.max(0, squares / count - (sum / count) ** 2))
 }
 
 type Proposal = {

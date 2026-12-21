@@ -2,6 +2,7 @@ import { FFT } from './fft'
 import { at, clamp, hz, index, N } from './grid'
 import type { Curve } from './grid'
 import { fraction, pitch } from './sweep-time'
+import { pinkKnee, pinkRate } from './pink'
 
 const DB = Math.LN10 / 20
 const TAU = 2 * Math.PI
@@ -89,6 +90,27 @@ export function renderSweep(out: Float32Array, rate: number, from: number, to: n
     phase += advance
     if (phase >= TAU) phase -= TAU
     advance *= multiplier
+  }
+}
+
+// Render only short reviews. The table phase is independent of gain, so
+// aligned Before/Preview edits compare identical noise, even on wrap. Use
+// the cursor's EQ (as in the guide), not a new random average for each band.
+export function renderPink(out: Float32Array, table: Float32Array, rate: number, from: number, to: number,
+  curve: Curve, ceilingPeak?: number, linear = false) {
+  const n = out.length, level = sweepLevel(curve, ceilingPeak), knee = pinkKnee(rate)
+  const fade = Math.max(1, Math.min(n / 2, rate * sweepFade))
+  const step = (to - from) / n, ratio = linear ? 1 : (to / from) ** (1 / n)
+  let phase = 0, hz = from
+  for (let i = 0; i < n; i++) {
+    const j = phase | 0, next = j + 1 === table.length ? 0 : j + 1
+    const sample = table[j] + (phase - j) * (table[next] - table[j])
+    const envelope = Math.min(1, i / fade, (n - 1 - i) / fade)
+    out[i] = sample * toneGain(curve, hz, level) * envelope
+    const end = linear ? hz + step : hz * ratio
+    phase += pinkRate((hz + end) / 2, rate, knee)
+    if (phase >= table.length) phase -= table.length
+    hz = end
   }
 }
 

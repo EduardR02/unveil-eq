@@ -89,17 +89,19 @@
 .sw-cue strong { color: var(--fg) }
 .sw-direction-controls { grid-column: 3; gap: 4px; justify-self: end }
 .sw-options {
-  justify-content: space-between; flex-wrap: wrap; gap: 8px 24px;
-  padding-block: 12px; border-top: 1px solid var(--line);
+  min-width: 0; flex-wrap: wrap; gap: 8px 28px;
+  padding: 12px 0; border: 0; border-top: 1px solid var(--line);
 }
 .sw-options button { padding-inline: 8px }
+.sw-options .sw-next { margin-left: auto }
+.sw-signal { flex: none; white-space: nowrap }
 .sw-history-actions { flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--line) }
 .sw-history-actions button:first-child { padding-left: 0; margin-right: auto }
 .sw-history-actions button:last-child, .sw-options .sw-next, .sw-reverse { padding-right: 0 }
 .sw-controls, .sw-bounds, .sw-speed {
   display: flex; gap: 8px; align-items: center; white-space: nowrap; color: var(--muted); font-size: 14px;
 }
-.sw-controls { border: 0; padding: 0; flex-wrap: wrap; min-width: 0; gap: 8px 28px }
+.sw-controls { flex-wrap: wrap; min-width: 0; gap: 8px 28px }
 .sw-controls input[type=number] {
   width: 7ch; font: 400 15px var(--mono); appearance: textfield; padding: 6px; min-height: 36px;
   background: transparent; border-color: var(--line); text-align: center; border-radius: 6px;
@@ -108,7 +110,7 @@
 .sw-controls .sw-speed input { width: 6ch }
 .sw-controls input:hover { border-color: var(--muted) }
 .sw-controls .sw-mode { margin-right: 4px }
-.sw-controls .sw-mode button { min-height: 30px }
+.sw-options .seg button { min-height: 30px }
 .sw-controls small { width: 100%; white-space: normal }
 .sw-more[aria-expanded=true] svg, .sw-history-actions [aria-expanded=true] svg { transform: rotate(180deg) }
 
@@ -171,9 +173,7 @@
 @media (max-width: 700px) {
   .sw-transport { padding-block: 16px }
   .sw-history-actions { width: 100% }
-  .sw-options { gap: 8px }
-  .sw-options .sw-next { margin-left: auto }
-  .sw-controls { gap: 10px 20px }
+  .sw-options, .sw-controls { gap: 10px 20px }
   .sw-controls input[type=number] { font-size: 16px }
   .sw-options button { padding-inline: 4px }
   .sw-next span span { display: none }
@@ -236,7 +236,7 @@
   .sw-cue { font-size: 13px }
   .sw-bounds, .sw-speed { gap: 6px; font-size: 13px }
   .sw-controls .sw-mode { margin-right: 0 }
-  .sw-controls .sw-mode button, .sw-history-actions button { padding-inline: 6px }
+  .sw-options .seg button, .sw-history-actions button { padding-inline: 6px }
   .sw-controls .sw-speed input { padding-inline: 3px; width: 5ch }
   .sw-accept { gap: 4px }
   .sw-history-mark { grid-template-columns: 1fr auto }

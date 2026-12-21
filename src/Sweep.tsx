@@ -8,7 +8,7 @@ import { remember, undo, type Observations } from './sweep-history'
 import { SweepDisplay } from './SweepDisplay'
 import { limitEQ } from './upperEQ'
 import { countAction } from './traffic'
-import { Icon, Modal, SweepMode } from './ui'
+import { Icon, Modal, SweepMode, useSweepSignal } from './ui'
 import './sweep.css'
 
 type Props = {
@@ -43,8 +43,8 @@ function limit(f: number) {
   return f % 1000 === 0 ? `${f / 1000} kHz` : `${number(f)} Hz`
 }
 
-function SweepControls({ settings, change, disabled }: {
-  settings: Settings; change: (next: Settings) => void; disabled: boolean
+function SweepControls({ settings, change }: {
+  settings: Settings; change: (next: Settings) => void
 }) {
   const { low, high, pace, linearSeconds } = settings
   const [warning, setWarning] = useState('')
@@ -67,7 +67,7 @@ function SweepControls({ settings, change, disabled }: {
         } else change({ ...settings, [key]: input.valueAsNumber })
       }} />
   }
-  return <fieldset className="sw-controls" aria-label="Sweep controls" disabled={disabled}>
+  return <div className="sw-controls">
     <span className="sw-bounds">
       From {field('low', 'Low frequency in Hz', low, 20, Math.floor(high / Math.SQRT2))}
       to {field('high', 'High frequency in Hz', high, Math.ceil(low * Math.SQRT2), 20000)} Hz
@@ -79,7 +79,7 @@ function SweepControls({ settings, change, disabled }: {
         : <>{field('linearSeconds', 'Seconds per pass', linearSeconds, 2, 200)} s/pass</>}
     </span>
     {warning && <small role="alert">{warning}</small>}
-  </fieldset>
+  </div>
 }
 
 function markButtonRef(button: HTMLButtonElement | null) {
@@ -92,6 +92,8 @@ function markButtonRef(button: HTMLButtonElement | null) {
 
 export const Sweep = memo(function Sweep({ session, update, base, go, open, active }: Props) {
   const { settings, marks, pass, sweepUndo, upperHz } = session
+  const [signal, setSignal] = useSweepSignal()
+  const pink = signal === 'pink'
   const [historyOpen, setHistoryOpen] = useState(true)
   const canUndo = !!sweepUndo?.length
   const atCapacity = marks.length >= markLimit
@@ -128,14 +130,16 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   const cursor = clamp(position, low, high)
   const complete = cursor === end
   const editing = review && marks[review.index]
-  // Old observations can be edited even after narrowing the sweep limits.
-  const focus = editing ?? review?.mark
+  // Narrowing the sweep mid-edit must leave both the saved and draft spots reachable.
   const bounds = useMemo(() => {
-    if (!focus || (focus.lo >= low && focus.hi <= high)) return settings
-    const expanded = { ...settings, low: Math.min(low, focus.lo), high: Math.max(high, focus.hi) }
-    if (linear) expanded.linearSeconds = duration(expanded.low, expanded.high, settings)
+    if (!review) return settings
+    const left = Math.min(low, review.anchor.lo, review.mark.lo)
+    const right = Math.max(high, review.anchor.hi, review.mark.hi)
+    if (left === low && right === high) return settings
+    const expanded = { ...settings, low: left, high: right }
+    if (linear) expanded.linearSeconds = duration(left, right, settings)
     return expanded
-  }, [settings, focus, low, high, linear])
+  }, [settings, review, low, high, linear])
   // Only a moving capture is shifted by reaction time. An existing mark
   // already has its final coordinates and any protection saved with it.
   const timing = useMemo(() => review?.manual || editing ? { ...bounds, delay: 0 } : bounds, [review?.manual, editing, bounds])
@@ -237,13 +241,18 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   }
   function audition(hz: number) {
     try {
-      player.scrub(hz, curve, sweepPeak)
+      player.scrub(hz, curve, sweepPeak, signal)
       return true
     } catch (error) {
       endScrub(null)
       setError(error instanceof RangeError ? error.message : failure)
       return false
     }
+  }
+  function changeSignal(next: typeof signal) {
+    if (next === signal) return
+    if (playing) setPosition(player.frequency || end)
+    setSignal(next)
   }
   function configure(next: Settings) {
     if (next.low !== low || next.high !== high) pause()
@@ -383,7 +392,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
     if (!seconds) { setRun(0); return }
     try {
       const offset = loop ? loopOffset(from, to, seconds, linear, loopPosition, looping.current) : 0
-      player.sweep(from, to, seconds, curve, loop, sweepPeak, linear, offset)
+      player.sweep(from, to, seconds, curve, loop, sweepPeak, linear, offset, signal)
       looping.current = loop
     } catch (error) {
       setRun(0)
@@ -391,7 +400,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
       return
     }
     if (!loop) countAction('sweep_play')
-  }, [run, from, to, seconds, curve, loop, sweepPeak, linear, loopPosition, scrubbing])
+  }, [run, from, to, seconds, curve, loop, sweepPeak, linear, loopPosition, scrubbing, signal])
 
   const keyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || document.querySelector('dialog[open]')) return
@@ -439,9 +448,9 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   function guidance() {
     if (review) {
       if (selected && upperHz !== undefined && selected.lo >= upperHz) return `You can save this spot, but your EQ stops at ${limit(upperHz)}.`
-      if (!sign) return 'Was this spot louder or quieter than the tones around it? If neither, skip it.'
+      if (!sign) return 'Was this spot louder or quieter than both sides? If neither, skip it.'
       if (protectedSpot) return protection
-      return 'Adjust until this spot blends evenly with the tones around it.'
+      return 'Adjust until this spot blends evenly with both sides.'
     }
     if (complete) return marks.some(m => !m.excluded && m.db) ? 'Sweep again to keep refining, or continue to Balance.' :
       'Nothing marked yet. Sweep again, or go straight to Balance.'
@@ -458,11 +467,11 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   const reverseButton = <button className="ghost sw-reverse" title={review ? 'Reverse loop direction' : 'Reverse sweep direction'}
     aria-pressed={reverse} disabled={!!holding || pending} onClick={turn}><Icon name={reverse ? 'next' : 'back'} />Reverse</button>
   return <section className="sw-stage" data-spot={protectedSpot ? 'protected' : sign < 0 ? 'peak' : sign > 0 ? 'dip' : undefined}>
-    {active && intro && <Modal title="New to tone sweeps?" close={dismissIntro}>
-      <p>Listen for a sudden jump or dip in volume. <strong>Don’t try to make every tone equally loud.</strong> If nothing stands out, you can go straight to Balance.</p>
+    {active && intro && <Modal title={pink ? 'New to pink noise sweeps?' : 'New to tone sweeps?'} close={dismissIntro}>
+      <p>Listen for a sudden jump or dip in volume. <strong>Don’t try to make every frequency equally loud.</strong> If nothing stands out, you can go straight to Balance.</p>
       <p>Hold <strong>Mark spot</strong><span className="sw-shortcut"> or <kbd>Space</kbd></span> through any jump or dip.</p>
-      <p>You’ll hear the spot again with the tones around it. Choose <strong>Louder</strong> or <strong>Quieter</strong>, then compare with and without the change.</p>
-      <p>Set a low, comfortable volume and leave it there as the highest notes fade.</p>
+      <p>You’ll hear the spot again with a little of the sweep on either side. Choose <strong>Louder</strong> or <strong>Quieter</strong>, then compare with and without the change.</p>
+      <p>Set a low, comfortable volume and leave it there as the highest frequencies fade.</p>
       <div className="row wrap">
         <button className="primary" aria-haspopup="dialog" onClick={() => { dismissIntro(); open('guide') }}>Hear examples</button>
         <button className="ghost" onClick={dismissIntro}>Go to sweep <Icon name="next" /></button>
@@ -470,7 +479,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
     </Modal>}
     <div className="stage-head" ref={heading}>
       <div>
-        <h1>{review ? 'Review spot' : 'Tone sweep'}</h1>
+        <h1>{review ? 'Review spot' : pink ? 'Pink noise sweep' : 'Tone sweep'}</h1>
         <p>{guidance()}</p>
       </div>
       {!review && <button className="ghost sw-examples" disabled={!!holding} aria-haspopup="dialog" aria-label="Hear examples" onClick={() => open('guide')}>
@@ -479,7 +488,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
     </div>
     <div className="sw-instrument" ref={instrument}>
       <SweepDisplay key={loop ? 'review' : 'sweep'} settings={bounds} view={view} pass={selected?.pass ?? pass} reverse={reverse}
-        playing={playing && !scrubbing} cursor={playhead} marks={others} selection={selected ?? undefined}
+        playing={playing && !scrubbing} disabled={!active || pending} cursor={playhead} marks={others} selection={selected ?? undefined}
         holding={holding} ended={ended} seek={seek} {...{ scrub, endScrub, scrubbing }} place={range => {
           if (review) change({ ...review, mark: resize(review, range) })
         }} />
@@ -532,7 +541,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
             </>}
         </div>
         {(protectedSpot || suspect(selected)) && <div className="sw-warning">
-          {(fadingOut || suspect(selected)) && <span role="status">{fadingOut ? 'The highest tones can fade out naturally, so Sweep won’t boost them here.' : sign > 0 ? trebleDip : treblePeak}</span>}
+          {(fadingOut || suspect(selected)) && <span role="status">{fadingOut ? 'The highest frequencies can fade out naturally, so Sweep won’t boost them here.' : sign > 0 ? trebleDip : treblePeak}</span>}
           {!fadingOut && <button onClick={() => change({ ...review, override: !!protectedSpot, mark: { ...review.mark, excluded: false } })}>{protectedSpot ? suspect(selected) ? 'Adjust anyway' : 'Remove protection' : 'Protect instead'}</button>}
         </div>}
         {!!sign && <div className="sw-accept">
@@ -587,7 +596,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
           </div>
           {!complete && <div className="sw-cue" id="sw-cue">
             {atCapacity ? `This session has ${markLimit} marks. Delete one below to mark a new spot.`
-              : holding ? 'Release when the change ends to replay it with the tones around it.' : !playing && cursor !== start
+              : holding ? 'Release when the change ends to hear it again in context.' : !playing && cursor !== start
               ? 'Drag across the graph to listen, then mark the exact spot.'
               : playing ? 'Hold through any jump or dip.'
               : <>Hold <strong>Mark spot</strong><span className="sw-shortcut"> or <strong>Space</strong></span> through any jump or dip.</>}
@@ -604,10 +613,14 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
       {!!session.reviews?.length && ' Changing a mark resets only its own music adjustment.'}
     </p>}
     {!review && <div inert={scrubbing}>
-      <div className="sw-options">
-        <SweepControls settings={settings} change={configure} disabled={!!holding || pending} />
+      <fieldset className="sw-options" aria-label="Sweep controls" disabled={!!holding || pending}>
+        <SweepControls settings={settings} change={configure} />
+        <div className="seg sw-signal" role="group" aria-label="Sweep sound">
+          <button type="button" aria-pressed={!pink} onClick={() => changeSignal('sine')} title="A single tone at the cursor frequency">Sine</button>
+          <button type="button" aria-pressed={pink} onClick={() => changeSignal('pink')} title="Pink noise in a one-third-octave band around the cursor frequency">Pink noise</button>
+        </div>
         {!complete && nextStage}
-      </div>
+      </fieldset>
       {(!!marks.length || canUndo) && <div className="sw-history-actions" role="group" aria-label="Sweep marks">
         {!!marks.length && <button className="ghost" disabled={!!holding} aria-expanded={historyOpen}
           aria-controls="sw-marks" onClick={() => setHistoryOpen(!historyOpen)}>

@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import type { SweepSignal } from './audio'
 import { StartingSound } from './StartingSound'
 import type { StartingPreset } from './startingEQ'
 import { clock, defaults, number, player, validRange, type Session, type Settings, type Update } from './session'
@@ -57,6 +58,26 @@ export function Headphones({ session, update, changeDevice, switchStartingEQ, cl
   return <StartingSound session={session} update={update} dialog={{ changeDevice, switchStartingEQ, close }} />
 }
 
+const signalKey = 'eq.sweepSignal'
+// The guide opens over a paused sweep. Use the same choice even if storage
+// is unavailable or another tab has changed its own sweep in the meantime.
+let pageSignal: SweepSignal | undefined
+function preferredSignal(): SweepSignal {
+  if (pageSignal) return pageSignal
+  try { pageSignal = localStorage.getItem(signalKey) === 'pink' ? 'pink' : 'sine' } catch { pageSignal = 'sine' }
+  return pageSignal
+}
+
+export function useSweepSignal() {
+  const [signal, setSignal] = useState(preferredSignal)
+  function change(next: SweepSignal) {
+    pageSignal = next
+    setSignal(next)
+    try { localStorage.setItem(signalKey, next) } catch { /* Remember for this page only. */ }
+  }
+  return [signal, change] as const
+}
+
 const guidePeak = 6
 const guideExamples = [
   ['Reference', 0],
@@ -65,6 +86,7 @@ const guideExamples = [
 ] as const
 
 export function Guide() {
+  const [signal] = useState(preferredSignal)
   const [playing, setPlaying] = useState<number | null>(null)
   const [error, setError] = useState('')
   const token = useRef(0)
@@ -87,7 +109,7 @@ export function Guide() {
         }
       }
       // 800 Hz is halfway through this log sweep. Keep the same headroom for every loop.
-      player.sweep(640, 1000, 4.5, curve, true, guidePeak, false, 0)
+      player.sweep(640, 1000, 4.5, curve, true, guidePeak, false, 0, signal)
     } catch {
       if (id !== token.current) return
       setPlaying(null)
@@ -96,7 +118,7 @@ export function Guide() {
   }
 
   return <>
-    <p>Play the unchanged reference first. Keep the volume low and comfortable. Listen for a jump or dip halfway through each example.</p>
+    <p>Play the unchanged {signal === 'pink' ? 'pink noise ' : ''}reference first. Keep the volume low and comfortable. Listen for a jump or dip halfway through each example.</p>
     <div className="guideExamples">
       {guideExamples.map(([label, gain]) => <button key={label} aria-pressed={playing === gain} onClick={() => example(gain)}>
         <Icon name={playing === gain ? 'pause' : 'play'} size={14} />{label}
@@ -105,8 +127,8 @@ export function Guide() {
     </div>
     {error && <p role="alert">{error}</p>}
     <h3>What to mark</h3>
-    <p>You’re listening for a sudden change that stands out from <em>both</em> sides. A gradual rise near 2–3 kHz is normal. There’s no need to make every pitch equally loud.</p>
-    <p>Hold <strong>Mark spot</strong><span className="sw-shortcut"> or <kbd>Space</kbd></span> through any jump or dip. Drag on the chart to hear the pitch at any point.</p>
+    <p>You’re listening for a sudden change that stands out from <em>both</em> sides. A gradual rise near 2–3 kHz is normal. There’s no need to make every frequency equally loud.</p>
+    <p>Hold <strong>Mark spot</strong><span className="sw-shortcut"> or <kbd>Space</kbd></span> through any jump or dip. Drag on the chart to listen at any point.</p>
     <p>Switch between <strong>Without this mark</strong> and <strong>Preview</strong> to hear what changes. If you’re unsure, skip the spot, especially if a dip moves when you reposition your headphones.</p>
     <small className="sw-shortcut">Use the left and right arrows to move a mark. Esc pauses the sweep.</small>
   </>

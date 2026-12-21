@@ -1,4 +1,5 @@
 import { useCallback, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { clamp } from './grid'
 import type { Mark } from './inference'
 import { clock, number, player, short, type Settings } from './session'
@@ -37,7 +38,7 @@ const grips = ['lo', 'center', 'hi'] as const
 const labels = { lo: 'Lower edge', center: 'Center', hi: 'Upper edge' }
 type Bounds = { low: number; high: number }
 type Props = {
-  settings: Settings; view: Bounds; pass: number; reverse: boolean; playing: boolean; cursor: number
+  settings: Settings; view: Bounds; pass: number; reverse: boolean; playing: boolean; disabled: boolean; cursor: number
   marks: Mark[]; selection?: Mark; holding: number; ended: () => void
   seek: (frequency: number) => void; place: (mark: Mark) => void
   scrubbing: boolean; scrub: (frequency: number) => boolean; endScrub: (frequency: number | null) => void
@@ -96,7 +97,7 @@ type Drag = { id: number; node: HTMLDivElement } & (
   { grip: Grip; original: Mark; start: number; scale: number }
 )
 
-export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, marks, selection, holding, ended,
+export function SweepDisplay({ settings, view, pass, reverse, playing, disabled, cursor, marks, selection, holding, ended,
   seek, place, scrubbing, scrub, endScrub }: Props) {
   const live = useRef(cursor)
   const chartNode = useRef<HTMLDivElement>(null)
@@ -124,7 +125,7 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, m
     if ('grip' in current) setPreview(null)
   }, [])
 
-  // Escape, blur and dialogs can stop the tone before pointer-up.
+  // Escape, blur and dialogs can stop playback before pointer-up.
   useLayoutEffect(() => {
     if (scrubbing) return release
   }, [scrubbing, release])
@@ -226,12 +227,12 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, m
     const handles = selection && grips.map(grip => {
       const f = grip === 'center' ? Math.sqrt(mark.lo * mark.hi) : mark[grip]
       return <div key={grip} role="slider" tabIndex={0} data-grip={grip} className="sw-grip" aria-label={labels[grip]}
-        title={grip === 'center' ? 'Drag to move the spot' : 'Drag to resize the spot'} aria-disabled={scrubbing}
+        title={grip === 'center' ? 'Drag to move the spot' : 'Drag to resize the spot'} aria-disabled={disabled || scrubbing}
         aria-valuemin={Math.round(settings.low)} aria-valuemax={Math.round(settings.high)} aria-valuenow={Math.round(f)} aria-valuetext={`${number(f)} hertz`}
         style={{ left: percent(f) }}><i /></div>
     })
     return { range, band, handles }
-  }, [mark, selection, adjusting, position, scrubbing, settings.low, settings.high])
+  }, [mark, selection, adjusting, position, disabled, scrubbing, settings.low, settings.high])
   function status() {
     if (holding) return 'Marking'
     if (scrubbing) return 'Scrubbing'
@@ -241,13 +242,16 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, m
     return extent >= 1 ? 'Complete' : extent > 0 ? 'Paused' : 'Ready'
   }
 
+  function canStart(e?: PointerEvent<HTMLDivElement>) {
+    return !disabled && !holding && !scrubbing && !drag.current && (!e || e.button === 0 && e.isPrimary)
+  }
   function key(e: KeyboardEvent) {
     if (e.altKey || e.ctrlKey || e.metaKey) return
     const step = (e.shiftKey ? 8 : 1) / 96
     const delta = ({ ArrowLeft: -step, ArrowDown: -step, ArrowRight: step, ArrowUp: step, Home: -12, End: 12 } as Record<string, number>)[e.key]
     if (!delta) return
     e.preventDefault()
-    if (holding || scrubbing || drag.current) return
+    if (!canStart()) return
     const grip = (e.target as HTMLElement).dataset.grip as Grip | undefined
     if (selection && grip) place(move(selection, grip, delta, settings))
     else {
@@ -255,8 +259,15 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, m
       seek(clamp(freq * 2 ** delta, low, high))
     }
   }
+  function commitField(e: PointerEvent<HTMLDivElement>) {
+    const field = document.activeElement
+    if (!canStart(e) || !(field instanceof HTMLInputElement) || !field.closest('.sw-controls')) return
+    // Commit in capture so the bubbling handler freezes the new ruler, not
+    // the old one, and any range-change pause precedes the new gesture.
+    flushSync(() => field.blur())
+  }
   function down(e: PointerEvent<HTMLDivElement>) {
-    if (holding || scrubbing || drag.current || e.button !== 0 || !e.isPrimary) return
+    if (!canStart(e)) return
     const node = e.currentTarget, id = e.pointerId
     const handle = (e.target as HTMLElement).closest<HTMLElement>('[data-grip]')
     const { left, right, width } = node.getBoundingClientRect()
@@ -304,7 +315,7 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, m
 
   const slider = {
     role: 'slider', tabIndex: 0, 'aria-label': selection ? 'Seek loop' : 'Seek sweep',
-    'aria-valuemin': Math.round(low), 'aria-valuemax': Math.round(high), 'aria-disabled': !!holding || adjusting || scrubbing,
+    'aria-valuemin': Math.round(low), 'aria-valuemax': Math.round(high), 'aria-disabled': disabled || !!holding || adjusting || scrubbing,
   }
   return <div className={'sw-display' + (selection ? ' is-loop' : '') + (playing || scrubbing ? ' is-moving' : '')}>
     <div className="sw-readouts">
@@ -316,7 +327,7 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, cursor, m
     </div>
     <div className="sw-chart" ref={chartNode}
       {...selection ? { role: 'group', 'aria-label': 'Adjust marked frequencies' } : slider}
-      title="Click or drag to hear a tone" onKeyDown={key} onPointerDown={down}
+      title="Click or drag to listen" onKeyDown={key} onPointerDownCapture={commitField} onPointerDown={down}
       onPointerMove={e => pointer(e, false)} onPointerUp={e => pointer(e, true)} onPointerCancel={cancel}
       onLostPointerCapture={e => { if (e.target === e.currentTarget) cancel(e) }}>
       <div className="sw-axis" aria-hidden>{axis}</div>

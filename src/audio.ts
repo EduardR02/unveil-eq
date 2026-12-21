@@ -1,6 +1,7 @@
 import { clamp } from './grid'
 import type { Curve } from './grid'
-import { MusicFilter, outputGain, renderSweep, soloSections, spliceLoop, sweepEnvelope, sweepFade, sweepLevel, toneGain, type Spectrum } from './playback-dsp'
+import { MusicFilter, outputGain, renderPink, renderSweep, soloSections, spliceLoop, sweepEnvelope, sweepFade, sweepLevel, toneGain, type Spectrum } from './playback-dsp'
+import { pinkKnee, pinkRate, pinkTable } from './pink'
 import { fraction, pitch } from './sweep-time'
 import { passagePower, type PassageIndex } from './passage'
 import { matchLoop, playbackTrim, usesMusicMatch, type Comparison, type Match, type Setting } from './loudness'
@@ -11,17 +12,19 @@ const FADE = 0.009
 const GLIDE = 0.003
 const EQ_FADE = 0.022
 export const initialVolume = 40
+export type SweepSignal = 'sine' | 'pink'
 
 type Voice<T extends AudioScheduledSourceNode = AudioBufferSourceNode> = {
   source: T; gate: GainNode; started: number; fadeEnd: number
 }
 type SweepClock = { from: number; to: number; linear: boolean; length: number; started: number; offset: number }
 type Sweep = Voice<AudioScheduledSourceNode> & {
-  kind: 'sweep'; clock: SweepClock; repeat: boolean
-  tail?: { oscillator: OscillatorNode; amplitude: AudioParam; until: number }
+  kind: 'sweep'; signal: SweepSignal; clock: SweepClock; repeat: boolean
+  tail?: { source: AudioScheduledSourceNode; amplitude: AudioParam; until: number }
 }
-type Scrub = Voice<OscillatorNode> & {
-  kind: 'scrub'; amplitude: AudioParam; curve: Curve; ceilingPeak: number; level: number
+type Scrub = Voice<AudioScheduledSourceNode> & {
+  kind: 'scrub'; signal: SweepSignal; frequency: AudioParam
+  amplitude: AudioParam; curve: Curve; ceilingPeak: number; level: number
 }
 type Solo = { lowHz: number; highHz: number }
 type Frames = { first: number; last: number }
@@ -154,13 +157,13 @@ function sameCurve(a?: Curve, b?: Curve) {
 // Only PCM is shared: each seek or edit still gets a fresh source and gate.
 export class SweepBuffers<T extends Pick<AudioBuffer, 'sampleRate' | 'length' | 'getChannelData'>> {
   private readonly recent: {
-    buffer: T; from: number; to: number; curve: Curve; ceilingPeak: number; linear: boolean
+    buffer: T; from: number; to: number; curve: Curve; ceilingPeak: number; linear: boolean; pink?: Float32Array
   }[] = []
 
   constructor(private readonly allocate: (length: number, rate: number) => T) {}
 
   render(length: number, rate: number, from: number, to: number, curve: Curve,
-    repeat: boolean, ceilingPeak = 0, linear = false) {
+    repeat: boolean, ceilingPeak = 0, linear = false, pink?: Float32Array) {
     const cache = repeat && length <= 8 * 192000
     const { recent } = this
     if (cache) {
@@ -168,7 +171,7 @@ export class SweepBuffers<T extends Pick<AudioBuffer, 'sampleRate' | 'length' | 
         const entry = recent[i]
         if (entry.buffer.length !== length || entry.buffer.sampleRate !== rate ||
             entry.from !== from || entry.to !== to || entry.linear !== linear ||
-            entry.ceilingPeak !== ceilingPeak || !sameCurve(entry.curve, curve)) continue
+            entry.pink !== pink || entry.ceilingPeak !== ceilingPeak || !sameCurve(entry.curve, curve)) continue
         if (i) {
           recent[i] = recent[0]
           recent[0] = entry
@@ -178,10 +181,11 @@ export class SweepBuffers<T extends Pick<AudioBuffer, 'sampleRate' | 'length' | 
     }
 
     const buffer = this.allocate(length, rate)
-    renderSweep(buffer.getChannelData(0), rate, from, to, curve, ceilingPeak, linear)
+    if (pink) renderPink(buffer.getChannelData(0), pink, rate, from, to, curve, ceilingPeak, linear)
+    else renderSweep(buffer.getChannelData(0), rate, from, to, curve, ceilingPeak, linear)
     if (cache) {
       if (recent.length === 2) recent.pop()
-      recent.unshift({ buffer, from, to, curve: curve.slice(), ceilingPeak, linear })
+      recent.unshift({ buffer, from, to, curve: curve.slice(), ceilingPeak, linear, pink })
     }
     return buffer
   }
@@ -477,6 +481,8 @@ export class Player {
   private pausedAt = 0
   private clock = 0
   private readonly sweepBuffers = new SweepBuffers((length, rate) => this.context.createBuffer(1, length, rate))
+  private pink?: Float32Array<ArrayBuffer>
+  private carrier?: AudioBuffer
   private excerpts = new WeakMap<Recording, Excerpt>()
   private solo: Solo | null = null
   private liveTap?: {
@@ -672,7 +678,7 @@ export class Player {
       } else gain.setValueAtTime(when <= voice.started ? 0 : 1, when)
       gain.linearRampToValueAtTime(0, end)
     }
-    if (voice.kind === 'sweep' && voice.tail && end < voice.tail.until) voice.tail.oscillator.stop(end)
+    if (voice.kind === 'sweep' && voice.tail && end < voice.tail.until) voice.tail.source.stop(end)
     voice.source.stop(end)
   }
 
@@ -686,11 +692,14 @@ export class Player {
   }
 
   sweep(fromHz: number, toHz: number, seconds: number, curve: Curve, repeat: boolean,
-    ceilingPeak?: number, linear = false, offsetSeconds?: number): void {
-    const old = repeat && offsetSeconds === undefined && this.current?.kind === 'sweep' && this.current.repeat
-      ? this.current : undefined
-    const tone = this.current?.kind === 'scrub' ? this.current : undefined
-    if (!old && !tone) this.stop()
+    ceilingPeak = 0, linear = false, offsetSeconds?: number, signal: SweepSignal = 'sine'): void {
+    const previous = this.current?.kind === 'scrub' || this.current?.kind === 'sweep' ? this.current : undefined
+    const old = repeat && offsetSeconds === undefined && previous?.kind === 'sweep' && previous.repeat
+      ? previous : undefined
+    let tone = previous?.kind === 'scrub' && previous.signal === signal ? previous : undefined
+    // Keep an outgoing signal audible while preparing the other carrier.
+    const outgoing = old ?? (signal === 'pink' || previous?.signal === 'pink' ? previous : undefined)
+    if (!outgoing && !tone) this.stop()
     const ctx = this.context, rate = ctx.sampleRate
     const from = sweepEndpoint(fromHz, rate), to = sweepEndpoint(toHz, rate)
     const length = Math.max(1, Math.round(seconds * rate))
@@ -698,11 +707,18 @@ export class Player {
     const seek = sweepFrame(offsetSeconds ?? 0, rate, length, repeat && !tone)
     if (!repeat && seek === length) { this.stop(); return }
 
-    // Only the *next* full review needs PCM. Keep the oscillator audible
+    // A long pink pass uses the same native looping carrier as a drag.
+    // No PCM proportional to the pass duration and no JS playback timer.
+    if (!repeat && signal === 'pink' && !tone) {
+      tone = this.startScrub(pitch(from, to, seek / length, linear), curve, ceilingPeak, signal, outgoing)
+    }
+
+    // Only the *next* full review needs PCM. Keep the current sound audible
     // while it renders, then schedule both sides of the wrap on the same frame.
     const prepare = () => {
       const source = ctx.createBufferSource()
-      source.buffer = this.sweepBuffers.render(length, rate, from, to, curve, repeat, ceilingPeak, linear)
+      const pink = signal === 'pink' ? this.pink ??= pinkTable() : undefined
+      source.buffer = this.sweepBuffers.render(length, rate, from, to, curve, repeat, ceilingPeak, linear, pink)
       source.loop = repeat
       return source
     }
@@ -710,22 +726,32 @@ export class Player {
       const source = repeat ? prepare() : undefined
       const { clock, start, remaining, until } = sweepResume(ctx, from, to, linear, length, seek)
       const when = clock.started
-      const { source: oscillator, amplitude, gate, started, fadeEnd } = tone
+      const { source: held, frequency, amplitude, gate, started, fadeEnd } = tone
       const now = ctx.currentTime
-      hold(oscillator.frequency, now)
-      oscillator.frequency.linearRampToValueAtTime(start, when)
+      hold(frequency, now)
+      frequency.linearRampToValueAtTime(signal === 'pink' ? pinkRate(start, rate) : start, when)
       if (remaining) {
-        if (linear) oscillator.frequency.linearRampToValueAtTime(to, until)
-        else oscillator.frequency.exponentialRampToValueAtTime(to, until)
+        const ramp = (hz: number, time: number) => {
+          const value = signal === 'pink' ? pinkRate(hz, rate) : hz
+          if (linear) frequency.linearRampToValueAtTime(value, time)
+          else frequency.exponentialRampToValueAtTime(value, time)
+        }
+        if (signal === 'pink') {
+          const knee = pinkKnee(rate)
+          if (knee > Math.min(start, to) && knee < Math.max(start, to)) {
+            ramp(knee, when + remaining * fraction(start, to, knee, linear))
+          }
+        }
+        ramp(to, until)
       }
       automateLevel(amplitude, now, when, remaining, start, to, linear, curve, ceilingPeak)
       if (source) {
         startLoop(source, gate, until)
-        oscillator.onended = () => oscillator.disconnect()
+        held.onended = () => held.disconnect()
       }
-      oscillator.stop(until)
-      this.current = { kind: 'sweep', source: source ?? oscillator, gate, started, fadeEnd, clock, repeat,
-        tail: source && { oscillator, amplitude, until } }
+      held.stop(until)
+      this.current = { kind: 'sweep', signal, source: source ?? held, gate, started, fadeEnd, clock, repeat,
+        tail: source && { source: held, amplitude, until } }
       return
     }
 
@@ -734,8 +760,8 @@ export class Player {
     const { clock, frame } = old ? sweepHandoff(old.clock, from, to, linear, length, when, rate)
       : { clock: { from, to, linear, length, started: when, offset: seek / rate }, frame: seek }
     // Before/Preview during the first partial review must also share phase.
-    // Replace the not-yet-started loop and retune only the running sine's gain.
-    if (old?.tail && clock === old.clock && when < old.tail.until) {
+    // Replace the not-yet-started loop and retune only the running carrier's gain.
+    if (old?.tail && old.signal === signal && clock === old.clock && when < old.tail.until) {
       const { amplitude, until } = old.tail
       const remaining = until - when
       if (remaining > sweepFade) {
@@ -751,14 +777,14 @@ export class Player {
     }
     const gate = ctx.createGain()
     source.connect(gate)
-    const end = old && old.fadeEnd > when ? old.fadeEnd : when + FADE
+    const end = outgoing && outgoing.fadeEnd > when ? outgoing.fadeEnd : when + FADE
     const voice = this.fadeIn(source, gate, when, this.master, end)
     source.start(when, frame / rate)
-    if (old) this.fadeOut(old, when, undefined, end)
-    this.current = { ...voice, kind: 'sweep', clock, repeat }
+    if (outgoing) this.fadeOut(outgoing, when, undefined, end)
+    this.current = { ...voice, kind: 'sweep', signal, clock, repeat }
   }
 
-  scrub(hz: number, curve: Curve, ceilingPeak: number): void {
+  scrub(hz: number, curve: Curve, ceilingPeak: number, signal: SweepSignal = 'sine'): void {
     const ctx = this.context
     try {
       hz = sweepEndpoint(hz, ctx.sampleRate)
@@ -767,24 +793,48 @@ export class Player {
       throw error
     }
     const voice = this.current
-    if (voice?.kind === 'scrub') {
+    if (voice?.kind === 'scrub' && voice.signal === signal) {
       if (voice.curve !== curve || voice.ceilingPeak !== ceilingPeak) {
         voice.curve = curve
         voice.ceilingPeak = ceilingPeak
         voice.level = sweepLevel(curve, ceilingPeak)
       }
       const now = ctx.currentTime
-      voice.source.frequency.setTargetAtTime(hz, now, GLIDE)
+      voice.frequency.setTargetAtTime(signal === 'pink' ? pinkRate(hz, ctx.sampleRate) : hz, now, GLIDE)
       voice.amplitude.setTargetAtTime(toneGain(curve, hz, voice.level), now, GLIDE)
       return
     }
 
-    const previous = voice?.kind === 'sweep' ? voice : undefined
+    const previous = voice?.kind === 'sweep' || voice?.kind === 'scrub' ? voice : undefined
     if (!previous) this.stop()
+    this.current = this.startScrub(hz, curve, ceilingPeak, signal, previous)
+  }
+
+  private startScrub(hz: number, curve: Curve, ceilingPeak: number, signal: SweepSignal,
+    previous?: Sweep | Scrub): Scrub {
+    const ctx = this.context
+    let source: AudioScheduledSourceNode, frequency: AudioParam
+    if (signal === 'pink') {
+      if (!this.carrier) {
+        const table = this.pink ??= pinkTable()
+        this.carrier = ctx.createBuffer(1, table.length, ctx.sampleRate)
+        this.carrier.copyToChannel(table, 0)
+      }
+      const noise = ctx.createBufferSource()
+      noise.buffer = this.carrier
+      noise.loop = true
+      noise.playbackRate.value = pinkRate(hz, ctx.sampleRate)
+      source = noise
+      frequency = noise.playbackRate
+    } else {
+      const oscillator = ctx.createOscillator()
+      oscillator.frequency.value = hz
+      source = oscillator
+      frequency = oscillator.frequency
+    }
     // EQ follows pitch independently of the gate, even during attack or release.
-    const source = ctx.createOscillator(), gain = ctx.createGain(), gate = ctx.createGain()
+    const gain = ctx.createGain(), gate = ctx.createGain()
     const level = sweepLevel(curve, ceilingPeak)
-    source.frequency.value = hz
     gain.gain.value = toneGain(curve, hz, level)
     source.connect(gain).connect(gate)
     const when = previous ? playbackStart(ctx) : ctx.currentTime
@@ -792,7 +842,7 @@ export class Player {
     const tone = this.fadeIn(source, gate, when, this.master, end)
     source.start(when)
     if (previous) this.fadeOut(previous, when, undefined, end)
-    this.current = { ...tone, kind: 'scrub', amplitude: gain.gain, curve, ceilingPeak, level }
+    return { ...tone, kind: 'scrub', signal, frequency, amplitude: gain.gain, curve, ceilingPeak, level }
   }
 
   private excerpt(buffer: Recording, start: number, end: number): Excerpt {

@@ -413,14 +413,14 @@ export function Music({ session, update, correction, rawPreference, compensation
   }, [fine, exploring])
   useEffect(() => {
     setTrial(null); setChannel(0); setHeard(0)
-  }, [compare, choices, session.base, marks, sweepMode, direction, upperHz, review, reviewLoop])
+  }, [compare, choices, reviews, session.base, marks, sweepMode, direction, upperHz, review, reviewLoop])
   useEffect(() => {
     roundMusic.clear()
-  }, [roundMusic, sharing, choices, session.base, session.marks, sweepMode, direction, upperHz])
+  }, [roundMusic, sharing, choices, reviews, session.base, session.marks, sweepMode, direction, upperHz])
   const audition = sharing && !compare && direction && value !== 0 ? deck.heardTrack : null
   useEffect(() => {
     if (audition !== null) roundMusic.add(audition instanceof File ? fileNumber(audition) : audition)
-  }, [audition, roundMusic, fileNumber, choices, session.base, session.marks, sweepMode, direction, upperHz])
+  }, [audition, roundMusic, fileNumber, choices, reviews, session.base, session.marks, sweepMode, direction, upperHz])
   // A new passage needs a fresh listen, not a new draw or a reveal.
   const blindPassage = trial && !answered ? deck.reviewLoop : null
   useLayoutEffect(() => {
@@ -947,7 +947,7 @@ export function Music({ session, update, correction, rawPreference, compensation
           </div>
         </div>}
       </details>
-      {direction && fine && fineControls && <div className="row">{fineControls}</div>}
+      {direction && fine && fineControls && <div className="row mu-undo">{fineControls}</div>}
     </div>}
     {compare && !empty && !trial && diff && <CompareResponse session={session} a={diff.a.curve} b={diff.b.curve}
       rightA={diff.a.right} rightB={diff.b.right} />}

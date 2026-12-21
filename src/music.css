@@ -103,10 +103,10 @@
 .mu-check button { border-color: color-mix(in srgb, var(--mint) 48%, var(--line)) }
 .mu-check-play { margin-block: 24px }
 .mu-history .ghost:first-child { margin-left: -8px }
-.mu-history .ghost:last-child:not(:first-child), .mu-extras > .ghost { margin-right: -8px }
+.mu-history .ghost:last-child:not(:first-child), .mu-undo { margin-right: -8px }
 .mu-extras { display: grid; align-items: start; grid-template-columns: minmax(0, 1fr) auto }
 .mu-extras .mu-more { grid-area: 1 / 1 / 2 / -1 }
-.mu-extras > .ghost { grid-area: 1 / 2; justify-self: end }
+.mu-undo { grid-area: 1 / 2; justify-self: end; gap: 4px }
 .mu-more summary {
   display: flex; align-items: center; gap: 8px; width: fit-content; min-height: 42px; cursor: pointer;
   list-style: none; color: var(--muted); font-size: 14px; font-weight: 650;
@@ -115,7 +115,8 @@
 .mu-more summary:hover, .mu-more[open] > summary, .mu-settings button[aria-pressed='true'] { color: var(--step) }
 .mu-more[open] > summary svg { transform: rotate(180deg) }
 .mu-extras summary { flex-wrap: wrap; row-gap: 0 }
-.mu-extras:has(> .ghost) summary { max-width: calc(100% - 140px) }
+.mu-extras:has(.mu-undo) summary { max-width: calc(100% - 90px) }
+.mu-extras:has(.mu-undo button + button) summary { max-width: calc(100% - 168px) }
 .mu-extras summary span { display: inline-flex; align-items: center; gap: 4px }
 .mu-extras summary small { font-weight: 500 }
 .mu-match, .mu-settings { display: flex; gap: 16px 24px; margin-top: 12px }
@@ -196,5 +197,6 @@
   .mu-slide[data-strength] button[data-side] { width: 56px; flex-direction: column; gap: 0 }
   .mu-pair button[data-side] { width: 50px }
   .mu-actions button { padding-inline: 10px }
-  .mu-extras > .ghost, .mu-extras summary { column-gap: 4px; font-size: 13px }
+  .mu-undo .ghost, .mu-extras summary { column-gap: 4px; font-size: 13px }
+  .mu-extras:has(.mu-undo button + button) summary { max-width: calc(100% - 146px) }
 }

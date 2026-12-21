@@ -54,9 +54,9 @@ export async function matchesAutoEq(name: string, base: number[]) {
 }
 
 // Undo removing a saved file, but never offer it as a correction for a selected model.
-export function restorablePreset({ originalEQ, base }: Session, model: string | null) {
+export function restorablePreset({ originalEQ, base, startingTarget }: Session, model: string | null) {
   if (!originalEQ?.base.length) return
-  if (!model && !base.length) return originalEQ
+  if (model === '' && (!base.length || startingTarget === 'Imported')) return originalEQ
   if (model && originalEQ.name === model && originalEQ.startingTarget) return originalEQ
 }
 

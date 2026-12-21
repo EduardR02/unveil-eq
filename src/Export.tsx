@@ -333,7 +333,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
             <button aria-pressed={raw} onClick={() => setRaw(true)}>APO text</button>
           </div>}
           {graphic && !raw && count > 0
-            ? <p>{mode === 'split' ? 'The starting EQ' : 'The left/right difference'} is in the APO text.</p>
+            ? <p>{mode === 'split' ? 'The starting EQ' : 'The left/right difference'} is in the APO text.{scope !== 'both' && ' Use the full preset instead of combining files.'}</p>
             : scope !== 'both' && <p>Use the full preset instead of combining files.</p>}
         </div>}
         {raw || !count ? <>

@@ -137,3 +137,26 @@ test('a saved file is not a model preset, even if its name matches the chosen he
   expect(restorablePreset(session, name)).toBeUndefined()
   expect(session.originalEQ?.base[0]).toBe(3)
 })
+
+test('overlapping protected spots match between Sweep and Music for an imported EQ', () => {
+  const preset = importedPreset('Filter: ON PK Fc 2000 Hz Gain -3 dB Q 1', '')
+  const marks = [
+    { lo: 1000, hi: 4000, db: -6, excluded: false, pass: 1 },
+    { lo: 1500, hi: 2200, db: 0, excluded: true, pass: 1 },
+    { lo: 2200, hi: 3000, db: 0, excluded: true, pass: 1 },
+  ]
+  const session = reopen({ ...fresh(), ...preset, sweepMode: 'full', marks })
+  const base = new Float64Array(session.base)
+  const sweep = sweepCurve(session, base, session.marks)
+  const music = reviewedLayers(session, base, session.upperHz).correction
+  expect(Array.from(sweep)).toEqual(Array.from(music))
+})
+
+test('replacing one unnamed imported EQ with another still offers Restore for the original', () => {
+  const first = importedPreset('Filter: ON PK Fc 200 Hz Gain 2 dB Q 1', '')
+  const second = importedPreset('Filter: ON PK Fc 1000 Hz Gain -2 dB Q 1', '')
+  const a = reopen({ ...fresh(), ...first })
+  const b = reopen({ ...a, ...replaceStartingEQ(a, second) })
+  expect(restorablePreset(b, '')).toEqual(first)
+  expect(restorablePreset(b, null)).toBeUndefined()
+})

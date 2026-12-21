@@ -316,7 +316,7 @@ export function correction(base: Curve, marks: Mark[], innovations?: Curve[]) {
 export function sweepCurve(session: Session, base: Curve, marks: Mark[]) {
   if (session.startingTarget !== 'Imported') return limitEQ(correction(base, marks), session.upperHz)
   if (!marks.length) return base
-  const sweep = limitEQ(correct(marks), session.upperHz)
+  const sweep = limitEQ(correction(idCurve, marks), session.upperHz)
   for (let i = 0; i < N; i++) sweep[i] += base[i]
   return sweep
 }

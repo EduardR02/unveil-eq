@@ -24,11 +24,12 @@ type Track = {
 }
 type ClipTarget = {
   track: Track; stage: Session['resume']; focus: ArrayLike<number>; frozen: boolean
-  reviewA: Curve | null; reviewB: Curve | null; secondFocus?: Curve
+  reviewA: MusicProfile | null; reviewB: MusicProfile | null; secondFocus?: Curve
 }
 function suggestClip({ track, focus, frozen, reviewA, reviewB, secondFocus }: ClipTarget): Loop {
   if (reviewA && reviewB) {
-    const midpoint = reviewA.map((db, i) => (db + reviewB[i]) / 2)
+    const aR = reviewA.right ?? reviewA.curve, bR = reviewB.right ?? reviewB.curve
+    const midpoint = reviewA.curve.map((db, i) => (db + aR[i] + reviewB.curve[i] + bR[i]) / 4)
     const phrase = track.review(focus, midpoint, null, secondFocus)
     if (phrase) return phrase
   }
@@ -361,7 +362,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   const seek = useCallback((at: number) => setCursor({ at }), [])
   const activeTrack = frozen?.track ?? (source && track)
   // Follow the endpoints, not the current side, slider position or trim.
-  const reviewA = reviewing ? comparison.a.curve : null, reviewB = reviewing ? comparison.b.curve : null
+  const reviewA = reviewing ? comparison.a : null, reviewB = reviewing ? comparison.b : null
   const target = useMemo<ClipTarget | null>(() => activeTrack && !manual
     ? { track: activeTrack, stage, focus, frozen: !!frozen, reviewA, reviewB, secondFocus } : null,
     [activeTrack, manual, stage, focus, frozen, reviewA, reviewB, secondFocus])

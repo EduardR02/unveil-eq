@@ -53,7 +53,7 @@ export function musicProfile(text: string): MusicProfile {
     if (!line || /^Filter(?:\s*\d+)?\s*:\s*OFF\b/i.test(line)) continue
     if (/^Channel\s*:/i.test(line)) {
       const match = /^Channel\s*:\s*(all|L|R|L\s+R|R\s+L)$/i.exec(line)
-      if (!match) throw Error('Use Channel: all, L or R for a stereo comparison.')
+      if (!match) throw Error('Use Channel: all, L or R for a stereo EQ.')
       const channels = match[1].toUpperCase()
       section = channels === 'L' ? left : channels === 'R' ? right : all
       continue

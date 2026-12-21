@@ -1,6 +1,9 @@
 import { FFT } from './fft'
 
 const edge = 2 ** (1 / 6)
+const q = 1 / (edge - 1 / edge)
+// Leave room for the shoulders while still reaching 20 kHz at 48 kHz.
+const limit = 1.2
 const stride = 32
 const cycles = 16384
 
@@ -10,39 +13,26 @@ const cycles = 16384
 export function pinkTable() {
   const size = 2 * cycles, mask = size - 1
   const fft = new FFT(size), { real, imag } = fft
-  const low = Math.ceil(cycles / edge), high = Math.floor(cycles * edge)
+  const low = Math.ceil(cycles / limit), high = Math.floor(cycles * limit)
   let seed = 0x37a36b19
   for (let k = low; k <= high; k++) {
+    // Two cascaded third-octave bandpasses would divide pink power by
+    // (1 + offset²)². Keep the center curvature but omit the fourth-order
+    // term to put some of the truncated tails back into the shoulders.
+    const r = k / cycles, offset = q * (r - 1 / r)
+    // Taper the outer edges symmetrically in log frequency before Nyquist.
+    const t = Math.min(1, (limit - Math.max(r, 1 / r)) / 0.015)
+    const amplitude = t * t * (3 - 2 * t) / Math.sqrt(k * (1 + 2 * offset * offset))
     seed ^= seed << 13
     seed ^= seed >>> 17
     seed ^= seed << 5
     const phase = seed * Math.PI / 0x80000000, i = (k - cycles) & mask
-    real[i] = Math.cos(phase)
-    imag[i] = Math.sin(phase)
+    real[i] = amplitude * Math.cos(phase)
+    imag[i] = amplitude * Math.sin(phase)
   }
-
-  // Reduce random swells that would sound like EQ errors, especially in
-  // the bass. Alternate a unit envelope with exact 1/f power and zero
-  // out-of-band bins. Finish in the frequency domain, never clip the PCM.
-  for (let pass = 0; pass <= 6; pass++) {
-    if (pass) {
-      for (let i = 0; i < size; i++) {
-        const scale = 1 / Math.sqrt(real[i] * real[i] + imag[i] * imag[i])
-        real[i] *= scale
-        imag[i] *= scale
-      }
-      fft.transform()
-      real.fill(0, high - cycles + 1, size + low - cycles)
-      imag.fill(0, high - cycles + 1, size + low - cycles)
-    }
-    for (let k = low; k <= high; k++) {
-      const i = (k - cycles) & mask
-      const scale = 1 / Math.sqrt(k * (real[i] * real[i] + imag[i] * imag[i]))
-      real[i] *= scale
-      imag[i] *= scale
-    }
-    fft.transform(true)
-  }
+  // Keep the natural amplitude fluctuations: a constant envelope turns
+  // the band into a single tone with random frequency modulation.
+  fft.transform(true)
 
   // Interpolate the slow envelope, then modulate it onto the carrier.
   // 32 samples/cycle keeps Web Audio's linear resampler flat even when
@@ -73,7 +63,7 @@ export function pinkTable() {
 // On outputs where the top of the band would cross Nyquist, compress the
 // last part of the travel rather than aliasing or parking at a fixed pitch.
 export function pinkKnee(rate: number) {
-  return rate / edge - Math.min(20000, rate / 2)
+  return rate / limit - Math.min(20000, rate / 2)
 }
 
 export function pinkRate(hz: number, rate: number, knee = pinkKnee(rate)) {

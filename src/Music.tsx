@@ -7,6 +7,7 @@ import { restoreMarks, reviewCurve, reviewDue, reviewPair, selectReview, strengt
 import { limitEQ, previewEQ } from './upperEQ'
 import { FineTune } from './FineTune'
 import { SweepStrength } from './SweepStrength'
+import { playlistLink } from './SongChoice'
 import { RefineGraph, RefinePad } from './RefinePad'
 import { graphCeiling, padReview, refinement, splitMarks, suggestAxes, type Axes, type Point } from './refinement'
 import type { Scope } from './peq'
@@ -746,6 +747,8 @@ export function Music({ session, update, correction, rawPreference, compensation
   </div>
   const keys = deck.hasSource && <span className="mu-keys"><kbd>Space</kbd> {deck.live ? 'Mute' : 'Play'} <kbd data-side="A">A</kbd><kbd data-side="B">B</kbd>{abx && <kbd>X</kbd>} Switch</span>
   const heardAll = heard === (abx ? 7 : 3)
+  const listenFirst = abx ? 'Listen to A, B and X first' : 'Listen to A and B first'
+  const playlist = <a className="button ghost mu-exit" {...playlistLink} title="Open the Unveil EQ playlist on YouTube"><Icon name="music" size={17} /> Playlist</a>
   // Space controls playback after a pointer click, but activates a button reached by Tab.
   return <div className="mu" data-fine={fine || undefined} onBlurCapture={() => { pointerButton.current = null }}
     onClickCapture={e => { pointerButton.current = e.detail ? (e.target as Element).closest('button') : null }}>
@@ -770,11 +773,17 @@ export function Music({ session, update, correction, rawPreference, compensation
         {direction && <button className="ghost mu-exit" title="Keep saved choices and skip this round. You can resume later."
           onClick={finishEarly}>Finish early <Icon name="next" size={16} /></button>}
       </div>}
-      {exploring && <button className="ghost mu-exit" onClick={compareSaved}>
-        {manual || reviews?.some(r => !r.guided) || choices.some(choice => choice.fineTune && choice.value) ? 'Finish fine tuning' : 'Skip fine tuning'} <Icon name="next" size={16} />
-      </button>}
+      {exploring && <div className="mu-exits">
+        {playlist}
+        <button className="ghost mu-exit" onClick={compareSaved}>
+          {manual || reviews?.some(r => !r.guided) || choices.some(choice => choice.fineTune && choice.value) ? 'Finish fine tuning' : 'Skip fine tuning'} <Icon name="next" size={16} />
+        </button>
+      </div>}
       {fine && !exploring && <span className="mu-progress">{review || pad ? 'Sweep check' : adjustmentLabel} <small>Full mix</small></span>}
-      {compare && !unchanged && <button onClick={() => go('Export')}>Export tuning <Icon name="next" /></button>}
+      {compare && <div className="mu-exits is-key">
+        {playlist}
+        {!unchanged && <button onClick={() => go('Export')}>Export tuning <Icon name="next" /></button>}
+      </div>}
     </header>
     {atCapacity && !compare && !review && !pad && <p role="status">This session has reached the limit of {choiceLimit} listening choices. Undo a choice or use Sessions → Retry Balance to start a copy with your sweep marks.</p>}
     {empty ? <p>Your tuning matches the original.</p> : deck.panel}
@@ -861,8 +870,7 @@ export function Music({ session, update, correction, rawPreference, compensation
           <small role="status">{checkedPair?.same ? 'These marks have no effect within your EQ limits.'
             : weakPassage ? 'The difference may be hard to hear here. Try another passage or song.'
             : !review.guided ? null
-            : !heardAll ? deck.live ? 'Try both versions while the same voice or instrument is playing.' : 'Listen to both versions before choosing.'
-            : 'No preference keeps your current tuning.'}</small>
+            : deck.live ? 'Try both versions while the same voice or instrument is playing.' : 'Listen to both versions, then choose.'}</small>
         </div>
         <div className="row mu-actions">
           {review.guided ? <>
@@ -932,8 +940,7 @@ export function Music({ session, update, correction, rawPreference, compensation
       </> : <>
         <div className="row mu-question">
           <h2 aria-live="polite">{answered ? abx ? `X was ${letters[trial.x]}` : trial.vote === 'tie' ? 'No preference' : `You chose ${letters[trial.vote!]}`
-            : abx ? heardAll ? 'Which sound matches X?' : 'Listen to A, B and X. X matches either A or B.'
-            : heardAll ? 'Which sound do you prefer?' : 'Listen to A and B. Their order is random.'}</h2>
+            : abx ? 'Which sound matches X?' : 'Which sound do you prefer?'}</h2>
         </div>
         <div className="mu-switch">{letters.map((letter, i) => i === 2 && !abx ? null : <button key={letter} data-side={letter}
           aria-label={`Play ${letter}`} aria-pressed={channel === i} disabled={!deck.ready} onClick={() => listen(i as Channel)}>{letter}</button>)}</div>
@@ -945,10 +952,10 @@ export function Music({ session, update, correction, rawPreference, compensation
           </div>
           <button className="primary" onClick={() => changeTest(shuffle(trial.mode, pairKey, trial))}>Next trial <Icon name="next" /></button>
         </div> : <div className="row wrap mu-vote">
-          <small>Doesn’t affect your saved EQ.</small>
+          <small>{abx ? 'X is either A or B.' : 'The order is random.'} Your answer doesn’t change your EQ.</small>
           <div className="row mu-actions">
-            {sides.map(side => <button key={side} disabled={!heardAll} onClick={() => vote(side)}>{abx ? 'X is' : 'Prefer'} {letters[side]}</button>)}
-            {!abx && <button className="ghost" disabled={!heardAll} onClick={() => vote('tie')}>Tie</button>}
+            {sides.map(side => <button key={side} disabled={!heardAll} title={heardAll ? undefined : listenFirst} onClick={() => vote(side)}>{abx ? 'X is' : 'Prefer'} {letters[side]}</button>)}
+            {!abx && <button className="ghost" disabled={!heardAll} title={heardAll ? undefined : listenFirst} onClick={() => vote('tie')}>Tie</button>}
           </div>
         </div>}
         {keys}

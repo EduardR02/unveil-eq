@@ -6,19 +6,11 @@ export function SweepStrength({ session, update, compact, onReset }: {
   session: Session; update: Update; compact?: boolean; onReset?: () => void
 }) {
   const [open, setOpen] = useState(false)
-  // At full strength music plays what Sweep did, so Balance has nothing to
-  // explain. Stay in place if the listener has just switched to it here.
-  const [switched, setSwitched] = useState(false)
   const partial = session.sweepMode === 'partial'
   const edited = session.reviews?.some(r => r.strength !== null)
-  if (!compact && !partial && !session.base.length && !switched) return null
-  function choose(sweepMode: Session['sweepMode']) {
-    setSwitched(true)
-    update({ sweepMode })
-  }
   const modes = <div className="seg" role="group" aria-label="Default strength for sweep marks">
-    <button aria-pressed={partial} onClick={() => !partial && choose('partial')}>Estimated</button>
-    <button aria-pressed={!partial} onClick={() => partial && choose('full')}>Full · 100%</button>
+    <button aria-pressed={partial} onClick={() => !partial && update({ sweepMode: 'partial' })}>Estimated</button>
+    <button aria-pressed={!partial} onClick={() => partial && update({ sweepMode: 'full' })}>Full · 100%</button>
   </div>
   return <div className="mu-strength" data-compact={compact || undefined}>
     <button className="ghost" aria-haspopup="dialog" onClick={() => setOpen(true)}>

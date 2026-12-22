@@ -97,5 +97,5 @@
   .rp-layout .eq-gain::before { width: 100% }
 }
 @container refine (width >= 1000px) {
-  .rp-layout { --side-length: clamp(220px, 100svh - 562px, 620px) }
+  .rp-layout { --side-length: clamp(220px, 100svh - 491px - var(--deck, 71px), 760px) }
 }

@@ -19,8 +19,10 @@ function trackLink(key: string) {
   return { onClick: count, onAuxClick: (event: React.MouseEvent) => { if (event.button === 1) count() } }
 }
 
+export const playlistLink = { ...trackLink('playlist'), href: `https://www.youtube.com/playlist?list=${playlist}`, target: '_blank', rel: 'noopener noreferrer' }
+
 function PlaylistLink({ compact = false }: { compact?: boolean }) {
-  return <a className="song-playlist" {...trackLink('playlist')} href={`https://www.youtube.com/playlist?list=${playlist}`} target="_blank" rel="noopener noreferrer">
+  return <a className="song-playlist" {...playlistLink}>
     {!compact && <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path d="M2 5h19M2 11h10M2 17h7" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
       <path d="M15 10.5v10l8-5z" fill="currentColor" stroke="currentColor" strokeLinejoin="round" />

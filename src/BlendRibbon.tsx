@@ -6,7 +6,7 @@ import { Strands, type Sheet } from './Strands'
 // other, and the handle only says how much of each is in the mix. The picture must
 // not suggest anything about the sound itself, so both ribbons carry the same
 // strands, the same rhythm and the same area, and their total never changes.
-const turn = 2 * Math.PI, count = 25, from = -0.62, step = 0.01, samples = 225
+const turn = 2 * Math.PI, count = 25, from = -1.3, step = 0.01, samples = 361
 type Shape = (t: number, u: number) => number
 
 function settle(t: number) {

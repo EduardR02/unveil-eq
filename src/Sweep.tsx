@@ -474,7 +474,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
       if (selected && upperHz !== undefined && selected.lo >= upperHz) return imported
         ? `You can save this spot. Above ${limit(upperHz)}, you’ll hear only your imported EQ.`
         : `You can save this spot, but your EQ stops at ${limit(upperHz)}.`
-      if (!sign) return 'What did you hear at this spot? If it wasn’t louder or quieter, skip it.'
+      if (!sign) return 'Was this spot louder or quieter than both sides? If neither, skip it.'
       if (protectedSpot) return protection
       return 'Adjust until this spot blends evenly with both sides.'
     }
@@ -497,7 +497,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   function nudgeButton(left: boolean) {
     const label = left !== reverse ? 'Earlier' : 'Later'
     const key = left ? 'ArrowLeft' : 'ArrowRight'
-    return <button className="ghost" aria-keyshortcuts={key} title={`Move the spot 100 ms ${label.toLowerCase()} (${left ? 'left' : 'right'} arrow)`}
+    return <button className="ghost" aria-keyshortcuts={key} title={`Move 100 ms ${label.toLowerCase()} (${left ? 'left' : 'right'} arrow)`}
       disabled={left ? atLow : atHigh} onClick={() => shift(left)}>
       {left && <Icon name="back" />}{label}{!left && <Icon name="next" />}
     </button>
@@ -535,12 +535,12 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
         </div>
         <div className="sw-questions" data-open={!sign || undefined}>
           <div role="group" aria-labelledby="sw-sound">
-            <h3 id="sw-sound">{sign ? 'You heard' : 'You heard a spot that was…'}</h3>
+            <h3 id="sw-sound">You heard</h3>
             <div className="seg">
               {[-1, 1].map(choice => <button key={choice} aria-pressed={sign === choice} onClick={() => {
                 if (choice !== sign) change({ ...review, ...describe(review, choice) })
               }}>
-                <Icon name={choice < 0 ? 'peak' : 'dip'} />{choice < 0 ? 'Louder' : 'Quieter'}{!sign && <small> than both sides</small>}
+                <Icon name={choice < 0 ? 'peak' : 'dip'} />{choice < 0 ? 'Louder' : 'Quieter'}
               </button>)}
             </div>
           </div>
@@ -659,7 +659,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
       <ol className="sw-history" id="sw-marks" hidden={!historyOpen || !marks.length}>
         {historyOpen && marks.map((m, i) => ({ m, i })).sort((a, b) => center(a.m) - center(b.m)).map(({ m, i }) => <li key={i}>
           <button className="ghost sw-history-mark" data-kind={m.excluded ? 'protected' : m.db < 0 ? 'cut' : 'boost'} disabled={!!holding || pending}
-            title={`You heard this spot ${m.db < 0 ? 'louder' : 'quieter'} than both sides. Click to edit and loop it.`} onClick={() => {
+            title="Edit and loop this spot" onClick={() => {
             if (playing) setPosition(player.frequency || end)
             change(spot(m, i))
             if (!playing) void play()

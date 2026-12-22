@@ -747,8 +747,7 @@ export function Music({ session, update, correction, rawPreference, compensation
   </div>
   const keys = deck.hasSource && <span className="mu-keys"><kbd>Space</kbd> {deck.live ? 'Mute' : 'Play'} <kbd data-side="A">A</kbd><kbd data-side="B">B</kbd>{abx && <kbd>X</kbd>} Switch</span>
   const heardAll = heard === (abx ? 7 : 3)
-  const listenFirst = abx ? 'Listen to A, B and X first' : 'Listen to A and B first'
-  const playlist = <a className="button ghost mu-exit" {...playlistLink} title="Open the Unveil EQ playlist on YouTube"><Icon name="music" size={17} /> Playlist</a>
+  const playlist = <a className="button ghost mu-exit" {...playlistLink}><Icon name="music" size={17} /> Playlist</a>
   // Space controls playback after a pointer click, but activates a button reached by Tab.
   return <div className="mu" data-fine={fine || undefined} onBlurCapture={() => { pointerButton.current = null }}
     onClickCapture={e => { pointerButton.current = e.detail ? (e.target as Element).closest('button') : null }}>
@@ -871,7 +870,8 @@ export function Music({ session, update, correction, rawPreference, compensation
           <small role="status">{checkedPair?.same ? 'These marks have no effect within your EQ limits.'
             : weakPassage ? 'The difference may be hard to hear here. Try another passage or song.'
             : !review.guided ? null
-            : `${deck.live ? 'Try both while the same voice or instrument is playing.' : 'Listen to both, then choose.'} No preference keeps your current tuning.`}</small>
+            : !heardAll ? deck.live ? 'Try both versions while the same voice or instrument is playing.' : 'Listen to both versions before choosing.'
+            : 'No preference keeps your current tuning.'}</small>
         </div>
         <div className="row mu-actions">
           {review.guided ? <>
@@ -953,10 +953,10 @@ export function Music({ session, update, correction, rawPreference, compensation
           </div>
           <button className="primary" onClick={() => changeTest(shuffle(trial.mode, pairKey, trial))}>Next trial <Icon name="next" /></button>
         </div> : <div className="row wrap mu-vote">
-          <small>{abx ? 'Listen to all three first. X is either A or B.' : 'Listen to both first. The order is random.'} Your answer doesn’t change your EQ.</small>
+          <small>Doesn’t affect your saved EQ.</small>
           <div className="row mu-actions">
-            {sides.map(side => <button key={side} disabled={!heardAll} title={heardAll ? undefined : listenFirst} onClick={() => vote(side)}>{abx ? 'X is' : 'Prefer'} {letters[side]}</button>)}
-            {!abx && <button className="ghost" disabled={!heardAll} title={heardAll ? undefined : listenFirst} onClick={() => vote('tie')}>Tie</button>}
+            {sides.map(side => <button key={side} disabled={!heardAll} onClick={() => vote(side)}>{abx ? 'X is' : 'Prefer'} {letters[side]}</button>)}
+            {!abx && <button className="ghost" disabled={!heardAll} onClick={() => vote('tie')}>Tie</button>}
           </div>
         </div>}
         {keys}

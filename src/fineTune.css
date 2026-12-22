@@ -91,7 +91,6 @@
 .ft > .ft-modes { grid-area: 2 / 2 }
 .ft-side { grid-area: 2 / 1; display: flex; align-items: center; gap: 4px 14px; min-width: 0; padding-right: 20px }
 .ft-side small { flex: 1; min-width: 0; text-wrap: pretty; line-height: 1.4 }
-.ft-short { display: none }
 .ft-info { grid-area: 2 / 3; justify-self: end; padding-left: 20px; display: grid; justify-items: end; gap: 2px }
 .ft-readout { display: flex; align-items: center; justify-content: space-between; gap: 12px }
 .ft-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 13px }
@@ -232,9 +231,9 @@
 }
 @container editor (760px <= width < 1000px) {
   .ft-side { flex-wrap: wrap }
-  .ft-side small { flex-basis: 100% }
-  .ft-long, .ft-side small:not(:has(.ft-short)) { display: none }
-  .ft-side .ft-short { display: inline }
+  /* Two lines, so the hint shown while dragging doesn't move the graph. */
+  .ft-side small { flex-basis: 100%; min-height: 2.8em; font-size: 13px }
+  .ft-side small:not([data-layer]) { display: none }
 }
 @container editor (width < 1000px) {
   .ft > .ft-modes button { padding-inline: 13px }

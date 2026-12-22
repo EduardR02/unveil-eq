@@ -202,7 +202,7 @@ export function ManualFilters({ filters, onFilters, manualOpen, setManualOpen, s
   const full = filters.length >= maxManualFilters
   return <>
     <div className="mu-preset-bar">
-      <button className="mu-preset-toggle" aria-expanded={manualOpen} aria-controls={`${panel}-add ${panel}`} title="Not recommended. Adjust a range by ear instead for better results." onClick={() => {
+      <button className="mu-preset-toggle" aria-expanded={manualOpen} aria-controls={`${panel}-add ${panel}`} title="Not recommended. Use Adjust a range instead." onClick={() => {
         setManualOpen(!manualOpen)
         if (!manualOpen) reveal(filters.length ? panel : `${panel}-add`)
       }}>

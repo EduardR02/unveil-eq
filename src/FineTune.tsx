@@ -237,16 +237,11 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, 
   const caption = <div className="ft-caption">
     <div className="ft-side">
       {left}
-      {/* Where the full hint doesn't fit, a layer keeps a short one that stays put while dragging. */}
-      {!sweep && <small id={hint}>
-        <span className="ft-long">{solo ? 'Release to hear the full mix again.'
+      {!sweep && <small id={hint} data-layer={layer !== 'both' || undefined}>{solo ? 'Release to hear the full mix again.'
           : layer === 'preference' ? 'Showing Balance and Fine tune only (playback is still the full EQ).'
           : layer === 'manual' ? 'Adjusting a range doesn’t change your manual filters.'
           : layer === 'correction' ? `Range adjustments don’t alter your ${hasBase ? 'starting EQ' : 'sweep corrections'}.`
-          : 'Drag the top handle to shift the range.'}</span>
-        {layer !== 'both' && <span className="ft-short">{layer === 'preference' ? 'You still hear the full EQ.'
-          : `Your ${layer === 'manual' ? 'manual filters' : hasBase ? 'starting EQ' : 'sweep corrections'} won’t change.`}</span>}
-      </small>}
+          : 'Drag the top handle to shift the range.'}</small>}
     </div>
     <div className="ft-info">
       {before && <div className="ft-legend">

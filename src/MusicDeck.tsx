@@ -911,7 +911,6 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
               <select aria-label="Choose track" value={index} onChange={e => choose(Number(e.target.value))}>{options}</select>
             </>}
           </div>
-          <span className="dk-live-status">{songs.length > 1 ? `Track ${index + 1} of ${songs.length}` : 'Your file'} · stays on this device</span>
         </div>
       </div>
       <div className="dk-tools dk-file-tools">

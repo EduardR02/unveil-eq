@@ -118,6 +118,21 @@ export function guarded({ mark, override }: Review, settings: Settings): Mark {
   return excluded === mark.excluded ? mark : { ...mark, excluded }
 }
 
+// A last-moment Mark can land on the buttons that replace it when a pass ends.
+// Judge a click by when it was pressed, so holding it past the pause is still late.
+export function passEndGuard(pause = 600) {
+  let quietUntil = 0, late = false
+  return {
+    finish(now: number) { quietUntil = now + pause },
+    press(now: number, repeat = false) { late = now < quietUntil || repeat && late },
+    blocks(now: number) {
+      const blocked = late || now < quietUntil
+      late = false
+      return blocked
+    },
+  }
+}
+
 export function observe(marks: Mark[], index: number, mark: Mark): Mark[] {
   const next = marks.slice()
   next[index] = mark

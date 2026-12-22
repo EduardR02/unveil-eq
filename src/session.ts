@@ -58,9 +58,14 @@ export function newResearchId(): string {
 }
 export const defaults: Settings = { low: 1000, high: 20000, pace: 6, delay: 190 }
 export const exportRates = [44100, 48000, 88200, 96000, 192000]
+// A starting EQ already corrects part of what the sweep picks up. Without
+// one, play the amounts the listener settled on.
+export function defaultSweepMode(base: ArrayLike<number>): Session['sweepMode'] {
+  return base.length ? 'partial' : 'full'
+}
 const defaultFit: ExportFit = { rate: 48000, mode: 'balanced' }
 export function fresh(): Session {
-  return { version: 2, researchId: newResearchId(), sweepMode: 'partial', name: '', base: [], marks: [], choices: [], pass: 1, seed: Math.floor(Math.random() * 1e8),
+  return { version: 2, researchId: newResearchId(), sweepMode: defaultSweepMode([]), name: '', base: [], marks: [], choices: [], pass: 1, seed: Math.floor(Math.random() * 1e8),
     settings: { ...defaults }, fit: { ...defaultFit }, sweepUndo: [], balanceEnd: undefined,
     startingTarget: undefined, originalEQ: undefined, resume: undefined }
 }
@@ -257,10 +262,11 @@ export function decodeSession(value: unknown): Session {
     sweepUndo,
     ...(upperHz !== undefined ? { upperHz } : {}),
   }
-  // A saved tuning from before estimates existed was heard at full strength.
   if (isUuidV4(session.researchId)) clean.researchId = session.researchId
-  if (session.sweepMode === 'partial' || session.sweepMode === 'full') clean.sweepMode = session.sweepMode
-  else if (!marks.length && !sweepUndo.length && !choices.length && !session.reviews?.length) clean.sweepMode = 'partial'
+  // Without marks there's no sweep to preserve, so follow the current default.
+  // A saved tuning from before estimates existed was heard at full strength.
+  if (!marks.length && !sweepUndo.length) clean.sweepMode = defaultSweepMode(clean.base)
+  else if (session.sweepMode === 'partial' || session.sweepMode === 'full') clean.sweepMode = session.sweepMode
   if (balanceEnd !== undefined && session.finishedEarly === true) clean.finishedEarly = true
   if (session.manual !== undefined) clean.manual = decodeManual(session.manual)
   if (session.reviews !== undefined) clean.reviews = decodeReviews(session.reviews, marks, choices.length)

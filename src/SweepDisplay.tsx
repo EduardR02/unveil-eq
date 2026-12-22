@@ -93,7 +93,7 @@ function markBands(marks: Mark[], low: number, high: number, span: number, chart
 // Freeze the chart at pointer-down. Audition pitch continuously, but commit a
 // grip edit only on release so the loop doesn't move under the pointer.
 type Drag = { id: number; node: HTMLDivElement } & (
-  { at: (x: number) => number } |
+  { at: (x: number) => number; from: number } |
   { grip: Grip; original: Mark; start: number; scale: number }
 )
 
@@ -280,13 +280,13 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, disabled,
       setPreview(selection)
     } else {
       const at = (x: number) => x <= left ? low : x >= right ? high : low * 2 ** ((x - left) * scale)
-      const target = at(e.clientX)
+      const target = at(e.clientX), from = playing ? live.current : cursor
       if (!scrub(target)) return
       e.preventDefault()
       node.setPointerCapture(id)
       ;(selection ? head.current : node)?.focus({ preventScroll: true })
       live.current = target
-      drag.current = { node, id, at }
+      drag.current = { node, id, at, from }
     }
   }
   function pointer(e: PointerEvent<HTMLDivElement>, done: boolean) {
@@ -310,7 +310,11 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, disabled,
     const current = drag.current
     if (current?.id !== e.pointerId) return
     release()
-    if ('at' in current) endScrub(null)
+    if (!('at' in current)) return
+    if (e.type !== 'pointercancel') return endScrub(null)
+    // The browser took this touch over to scroll the page. Carry on as before.
+    paint(current.from)
+    endScrub(current.from)
   }
 
   const slider = {

@@ -127,14 +127,14 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   }, [compare, exporting])
   return <>
     {(compare || exporting) && failed && <div role="alert" className="notice row wrap">
-      <span>Couldn’t fit the EQ. Make sure your browser allows site workers.</span>
+      <span>Couldn’t prepare the EQ. If it keeps failing, reload the page.</span>
       <button onClick={retry}>Try again</button>
     </div>}
     <div hidden={!sweeping}>
       <Sweep active={active && sweeping} {...{ session, update, base, go, open }} />
     </div>
     <div hidden={!listening}>
-      <Music active={active && listening} {...{ session, update, compare, comparison, go, rawPreference, compensation, preferred, muted }}
+      <Music active={active && listening} {...{ shown, session, update, compare, comparison, go, rawPreference, compensation, preferred, muted }}
         correction={corrected} filters={filters} onFilters={onFilters} manual={manual.gain} />
     </div>
     {exporting && <Export {...curves} {...{ session, title, upperHz, scope, setScope, go, failed, blocked, saved }} onImport={comparison.onImport}
@@ -220,8 +220,10 @@ function App({ store }: { store: SessionStore }) {
     if (!stageChanged) return
     previous.current = stage
     document.title = `${stage} · Unveil EQ`
-    // Preserve focus if the new stage moved it to an editor.
-    if (!main.current?.contains(document.activeElement) || document.activeElement?.closest('[hidden]')) {
+    // Preserve focus if the new stage moved it to an editor. Safari doesn't
+    // focus a tapped button, so focus can still be on main from the last stage.
+    const focused = document.activeElement
+    if (focused === main.current || !main.current?.contains(focused) || focused?.closest('[hidden]')) {
       main.current?.focus({ preventScroll: true })
       window.scrollTo(0, 0)
     }
@@ -341,7 +343,7 @@ function App({ store }: { store: SessionStore }) {
     <header className="topBar">
       <div className="masthead">
         <div className="wordmark"><img src="./mark.svg" width="33" height="33" alt="" /><span>Unveil EQ</span></div>
-        <nav aria-label="Calibration steps">{stages.map(name =>
+        <nav aria-label="Tuning steps">{stages.map(name =>
           <button key={name} data-step={name} aria-current={stage === name ? 'step' : undefined} onClick={() => go(name)}>
             {name}
           </button>)}</nav>
@@ -374,7 +376,8 @@ function App({ store }: { store: SessionStore }) {
         <div className="siteStats">
           {stats.privacySignal ? <p>Site statistics are off because of your browser’s privacy settings.</p>
             : <label><input type="checkbox" checked={stats.enabled} onChange={stats.toggle} />Include my activity in site statistics</label>}
-          <p>We count visits, steps opened and time on screen by day and country, along with coarse device type (desktop or mobile), whether tab audio capture is available, and the referring site’s domain (without page paths). We also count which starting sound you use (no EQ, Diamond, imported or saved EQ), feature actions (such as pink noise sweeps, manual filters, blind tests or export mode) and technical errors (such as audio or file decode failures). These counts are batched periodically and don’t include your EQ, even when research sharing is on.</p>
+          <p>We count visits, steps opened and time on screen by day and country, along with coarse device type (desktop or mobile), whether tab audio capture is available, and the referring site’s domain (without page paths).</p>
+          <p>We also count which starting sound you use (no EQ, Diamond, imported or saved EQ), feature actions (such as pink noise sweeps, manual filters, blind tests or export mode) and technical errors (such as audio or file decode failures). These counts are batched periodically and don’t include your EQ, even when research sharing is on.</p>
           <p>To avoid counting you twice, this browser remembers the last day you used each feature. Turning statistics off clears those dates and discards any unsent counts. We don’t store user IDs or IP addresses in the statistics.</p>
           <p>Music counts cover files, tab playback, captured loops and clicks on featured tracks and the playlist. We don’t collect file names, tab titles or browsing history.</p>
           <p>Loading a headphone measurement requests it from GitHub.</p>

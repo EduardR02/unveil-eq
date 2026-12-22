@@ -43,8 +43,7 @@ export const CompareResponse = memo(function CompareResponse({ session, a, b, ri
     return lines
   }, [projectedA, projectedB, measured, diamond])
 
-  // The graph and its controls have their own keyboard interactions, not the listening shortcuts.
-  return <section className="cr-response" aria-label="A/B frequency response" onKeyDown={e => e.stopPropagation()}>
+  return <section className="cr-response" aria-label="A/B frequency response">
     <div className="row wrap cr-toolbar">
       <div className="cr-key" aria-hidden>{traces.map(t => t.tone !== 'compare-diamond' &&
         <span className={`eq-${t.tone}`} key={t.tone}>{t.label}</span>)}</div>

@@ -1,4 +1,4 @@
-import { decodeSession, fresh, newResearchId, startingFit, type Session } from './session'
+import { decodeSession, defaultSweepMode, fresh, newResearchId, startingFit, type Session } from './session'
 import { modelPreset, sameBase, startingLabel, type StartingPreset } from './startingEQ'
 import { retainedReviews, trimReviewUndo } from './sweep-history'
 
@@ -72,7 +72,7 @@ export function changeStartingEQ(library: Library, preset: StartingPreset, sweep
   const { settings, fit, upperHz } = library.active.session
   const baseTitle = preset.name.trim() || library.active.title
   const title = [baseTitle, startingLabel(preset)].filter(Boolean).join(' · ')
-  return add(library, { ...fresh(), ...preset, settings, fit: startingFit(fit, preset.startingTarget), upperHz, resume: sweeping ? 'Sweep' : undefined }, title)
+  return add(library, { ...fresh(), ...preset, sweepMode: defaultSweepMode(preset.base), settings, fit: startingFit(fit, preset.startingTarget), upperHz, resume: sweeping ? 'Sweep' : undefined }, title)
 }
 
 function firstReplacement<T>(previous?: T[], next?: T[]) {
@@ -98,6 +98,7 @@ export function editSession(library: Library, changes: Partial<Session>): Librar
   const baseChanged = !sameBase(session, before)
   if (baseChanged) {
     session.fit = startingFit(session.fit, session.startingTarget)
+    if (!hasWork(before)) session.sweepMode = defaultSweepMode(session.base)
     session.reviews = undefined
     session.sweepUndo = trimReviewUndo(session.sweepUndo)
     session.researchId = newResearchId()

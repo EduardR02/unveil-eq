@@ -35,9 +35,9 @@ const exportModeAction: Record<ExportFit['mode'], Action> = {
   split: 'export_split',
 }
 
-function CompareFile({ onImport, flat = false }: { onImport: LoadEQ; flat?: boolean }) {
+function CompareFile({ onImport }: { onImport: LoadEQ }) {
   return <details>
-    <summary>Compare an EQ file with {flat ? 'the original track' : 'your tuning'}<Icon name="chevron" /></summary>
+    <summary>Compare an EQ file with your tuning<Icon name="chevron" /></summary>
     <CompareEQ onImport={onImport} />
   </details>
 }
@@ -93,6 +93,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
     setDraft(undefined)
   }
   const [showLayers, setShowLayers] = useState(false)
+  const actions = useRef<HTMLDivElement>(null)
   const guide = useRef<HTMLDetailsElement>(null)
   const filters = useRef<HTMLDetailsElement>(null)
   const [errorView, setErrorView] = useState(false)
@@ -195,8 +196,19 @@ export function Export({ session, saved, title, correction, preference, manual, 
       output.current?.select()
     }
   }, [clipboard, text])
+  function showGuide() {
+    if (!guide.current || !actions.current) return
+    guide.current.open = true
+    // Scroll toward the guide, but stop while Copied is still visible below the sticky header.
+    const topBar = document.querySelector('.topBar')
+    const header = topBar && getComputedStyle(topBar).position === 'sticky'
+      ? Math.max(0, topBar.getBoundingClientRect().bottom) : 0
+    const top = Math.min(guide.current.getBoundingClientRect().bottom + 16 - innerHeight,
+      actions.current.getBoundingClientRect().top - header - 8)
+    if (top > 0) scrollBy({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  }
   function exported(method: 'copy' | 'download') {
-    if (guide.current) guide.current.open = true
+    showGuide()
     countAction(`${scope === 'both' ? 'full' : 'layer'}_${method}`)
     if (!manualOnly) countAction(exportModeAction[mode])
     research?.onExport(exportSummary(session, scope))
@@ -222,13 +234,12 @@ export function Export({ session, saved, title, correction, preference, manual, 
     <div className="stage-head ex-head">
       <div>
         <h1>{flat ? 'No changes to export' : scope === 'both' ? 'Export EQ' : `Export ${scopes[scope].toLowerCase()}`}</h1>
-        <p>{!flat ? stereo ? 'Equalizer APO · Your original left/right balance is preserved.'
+        {(!flat || upperHz !== undefined) && <p>{flat ? 'Try turning off the upper EQ limit or adjust your tuning.'
+          : stereo ? 'Equalizer APO · Your original left/right balance is preserved.'
           : graphic ? 'Equalizer APO · Your starting EQ is included as GraphicEQ.'
-          : 'Equalizer APO format for Peace, EasyEffects, Poweramp EQ and more' : upperHz !== undefined
-          ? 'Try turning off the upper EQ limit or adjust your tuning.'
-          : 'Use Sweep to even out loud notes or Balance to adjust the music by ear.'}</p>
+          : 'Equalizer APO format for Peace, EasyEffects, Poweramp EQ and more'}</p>}
       </div>
-      <div className="ex-actions">
+      <div className="ex-actions" ref={actions}>
         {flat ? <>
           <button className="primary" data-step="Sweep" onClick={() => go('Sweep')}><Icon name="wave" />Start Sweep</button>
           <button data-step="Balance" onClick={() => go('Balance')}><Icon name="music" />Try Balance</button>
@@ -240,11 +251,10 @@ export function Export({ session, saved, title, correction, preference, manual, 
       </div>
       {!flat && saved && <p className="ex-return">
         <Icon name="check" size={16} />
-        <span><strong>Saved in this browser.</strong> New EQs take time to get used to, so come back anytime if something still sounds off.</span>
+        <span><strong>Saved in this browser.</strong> New EQs take some getting used to, so come back if something still sounds off.</span>
       </p>}
       <aside className="ex-support" aria-label={research?.feedback ? 'Support and feedback' : 'Support Unveil EQ'}>
-        <p><strong>We spend hundreds or even thousands chasing better sound.</strong>
-          If you’re enjoying your headphones more, I’d appreciate your support.</p>
+        <p><strong>If your headphones sound better now, I’d&nbsp;appreciate your support.</strong></p>
         <div className="ex-support-actions">
           {research?.feedback}
           <a className="button" href="https://ko-fi.com/eduardsstudio" target="_blank" rel="noopener noreferrer">
@@ -269,7 +279,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
       </>}
     </div>}
 
-    <section className="ex-response" aria-label="Frequency response">
+    {!flat && <section className="ex-response" aria-label="Frequency response">
       <div className="ex-toolbar row wrap">
         <div className="ex-key row wrap">
           <div className="ex-legend">{traces.map(t => <span className={`eq-${t.tone}`} key={t.tone}>{t.label}</span>)}</div>
@@ -289,9 +299,9 @@ export function Export({ session, saved, title, correction, preference, manual, 
         </div>}
       </div>
       <ResponsePlot traces={traces} precise={!!errors} className="ex-plot" />
-    </section>
+    </section>}
 
-    <details className="ex-options">
+    {(!flat || upperHz !== undefined) && <details className="ex-options">
       <summary>
         <span className="ex-options-title"><Icon name="settings" size={17} />{flat ? 'EQ settings' : 'EQ & file settings'}</span>
         <small className="ex-settings-summary">
@@ -337,14 +347,13 @@ export function Export({ session, saved, title, correction, preference, manual, 
           </select></label>
         </div>
         <small id={hint}>{invalid ? <span role="alert">Enter a whole number from 1 to {maxCustomFilters}.</span> : <>
-          {mode === 'custom' && `Set a limit from 1 to ${maxCustomFilters}. `}
           {layerHint}
           {hasManual && !manualOnly && scope === 'both' && (Number.isFinite(limit)
             ? ' Manual filters count toward the limit.' : ' Manual filters stay separate.')}
         </>}</small>
       </div>}
       <LimitForm key={upperHz} upperHz={upperHz} setUpperHz={setUpperHz} hasManual={hasManual} imported={imported} />
-    </details>
+    </details>}
 
     {preset && <details ref={filters} hidden={pending}>
       <summary>Filter details<small>
@@ -386,6 +395,6 @@ export function Export({ session, saved, title, correction, preference, manual, 
       </ol>
       <p>The file includes a preamp. Turn off other EQs and apply this file only once. Restore your backup to undo.</p>
     </details>}
-    {onImport && <CompareFile onImport={onImport} flat={flat} />}
+    {!flat && onImport && <CompareFile onImport={onImport} />}
   </div>
 }

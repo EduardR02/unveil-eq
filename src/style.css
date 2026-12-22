@@ -150,12 +150,9 @@ dialog::backdrop { background: #000a }
   .guideExamples button { font-size: 13px }
 }
 
-.settingsRange { display: grid; gap: 8px }
 .settingsForm small { font-weight: 500; line-height: 1.5 }
 .settingsValue { display: inline-flex; align-items: baseline; gap: 6px; color: var(--muted); font-size: 13px; font-weight: 500 }
 .settingsValue span { color: var(--fg); font: 400 15px var(--mono) }
-.settingsLimits label { flex: 1; color: var(--muted); font-size: 13px; font-weight: 660; gap: 5px }
-.settingsLimits input { width: 100%; font: 400 16px var(--mono) }
 .settingsForm input[type='number'] { background: var(--bg); border-color: #505659 }
 .settingsForm input[type='number'][aria-invalid='true'] { border-color: var(--amber) }
 .settingsSlider { display: grid; font-size: 15px; font-weight: 680 }
@@ -205,7 +202,9 @@ dialog::backdrop { background: #000a }
 }
 .stats input, .research input { flex: none; margin-top: 2px }
 .stats p, .research { font-size: 14px }
-.stats p + p, .research p + p { margin-top: 8px }
+.stats p + p, .research p + p, .research ul, .research ul + p { margin-top: 8px }
+.research ul { margin-bottom: 0; padding-left: 18px }
+.research li + li { margin-top: 3px }
 .research label { font-size: 15px; margin-bottom: 4px }
 .research > p, .research > div { margin-left: 27px }
 .research > div { max-width: 80ch; margin-top: 8px }

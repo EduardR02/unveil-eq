@@ -9,6 +9,7 @@ import { dt770 } from './DT770'
 import { airPodsMax } from './AirPodsMax'
 import { hd800 } from './HD800'
 import { Icon } from './ui'
+import { canCaptureTab } from './liveMatch'
 import { cloud } from './traffic'
 import './Welcome.css'
 
@@ -54,14 +55,14 @@ export function Welcome({ session, title, go, choose, startOver, privacy }: {
         {!!adjustments && <span data-step="Fine tune"><strong>{adjustments}</strong> fine {adjustments === 1 ? 'adjustment' : 'adjustments'}</span>}
         {!!filters && <span data-step="Fine tune"><strong>{filters}</strong> manual {filters === 1 ? 'filter' : 'filters'}</span>}
       </p> : <>
-        <p className="start-intro">Even a preset for your exact model can miss peaks and dips in the treble. The shape of your ears and how your headphones fit both matter. We’ll help you correct those differences and find the tuning you enjoy most.</p>
+        <p className="start-intro">Even a preset for your exact model can miss peaks and dips in the treble, because they depend on your ears and how your headphones fit. Here you find them by listening and correct them yourself.</p>
         <dl className="start-steps">
           <dt data-step="Sweep">Sweep</dt>
-          <dd>Mark any sudden jumps or dips that bother you. Unveil EQ works out the adjustments.</dd>
+          <dd>Mark sudden jumps or dips. Unveil EQ works out the corrections.</dd>
           <dt data-step="Balance">Balance</dt>
-          <dd>Play a song you know and move the slider until it sounds right. Each comparison helps Unveil EQ learn your preferences.</dd>
+          <dd>Play {canCaptureTab() ? 'a song' : 'a music file'} you know and move the slider until it sounds right.</dd>
           <dt data-step="Fine tune">Fine tune</dt>
-          <dd>Listen as you adjust specific ranges, review Sweep marks or edit the EQ by hand. Compare the results before you export.</dd>
+          <dd>Adjust specific ranges by ear, then compare before you export.</dd>
         </dl>
       </>}
       <button className="start-model" onClick={choose} aria-haspopup="dialog">
@@ -78,10 +79,10 @@ export function Welcome({ session, title, go, choose, startOver, privacy }: {
       </button>
       <p>Put on your headphones in a quiet room and turn off any other EQ. Set the volume so you can hear details comfortably.</p>
       <div className="start-action">
-        <button className="start-next" onClick={() => go(resume ?? 'Sweep')}>
-          {resume ? `Resume ${resume}` : 'Start tuning'}<Icon name="next" size={22} />
+        <button className="start-next" onClick={() => go(hasProgress ? resume : 'Sweep')}>
+          {hasProgress ? `Resume ${resume}` : 'Start tuning'}<Icon name="next" size={22} />
         </button>
-        {resume || selected ? <div className="start-secondary">
+        {hasProgress || selected ? <div className="start-secondary">
           <button className="ghost" onClick={startOver} title="Keep this tuning in Sessions and start a new one">
             <Icon name="rewind" size={17} />Start over
           </button>

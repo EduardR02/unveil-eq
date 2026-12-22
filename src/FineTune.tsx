@@ -13,7 +13,7 @@ import './fineTune.css'
 type PlotProps = {
   layer: Scope; backdrop: React.ReactNode; manualReference: boolean
   curve: Curve; before?: Curve; range: ChoiceRange; onRangeChange: (range: ChoiceRange) => void
-  solo: boolean; onSoloChange: (solo: boolean) => void; ready: boolean
+  enabled: boolean; solo: boolean; onSoloChange: (solo: boolean) => void; ready: boolean
 }
 type Review = {
   marks: Mark[]; strengths: number[]; audibleMarks: boolean[]; fixed: boolean
@@ -78,7 +78,7 @@ function useSweepMarks({ marks, strengths, fixed, picked, setPicked, pairSuggest
   const guidance = !count ? <>A smoother sweep can sound less natural in music. <strong>Select a dot or a mark below</strong> to hear how much to keep.</>
     : !ready ? 'Choose music above to hear your changes in the full mix.'
     : off ? <>Choose <strong>Turn on</strong> to restore saved strengths, or adjust them while you listen.</>
-    : 'Adjust one mark with a slider or several on a pad.'
+    : <>Choose <strong>Adjust strength</strong> to compare amounts in the full mix.</>
   const suggestionHint = fixed ? 'Two changes you can compare in the same passage.'
     : 'Two of the most pronounced changes in your sweep. They may already sound right.'
 
@@ -117,7 +117,7 @@ function useSweepMarks({ marks, strengths, fixed, picked, setPicked, pairSuggest
   return { points, actions, list, guidance, frequency: count ? center(marks[selected[0]]) : spots[0]?.hz ?? 1000 }
 }
 
-function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, onRangeChange, onRangePreview, onPreviewEnd, solo, onSoloChange, ready,
+function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, onRangeChange, onRangePreview, onPreviewEnd, enabled, solo, onSoloChange, ready,
   editor, manualReference, minTop, sweep, layers, hasBase }: PlotProps & {
   committedRange: ChoiceRange; onRangePreview: (range: ChoiceRange) => void; onPreviewEnd: () => void
   minTop: number; editor?: Editor; sweep?: SweepPlot; layers?: React.ReactNode; hasBase: boolean
@@ -145,9 +145,10 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, 
     onSoloChange(false)
   }, [onSoloChange, onPreviewEnd])
   useLayoutEffect(() => {
+    if (!enabled) return
     window.addEventListener('blur', finish)
     return () => { window.removeEventListener('blur', finish); finish() }
-  }, [finish])
+  }, [enabled, finish])
 
   function select(next: ChoiceRange) {
     if (next.lowHz !== committedRange.lowHz || next.highHz !== committedRange.highHz) onRangeChange(next)
@@ -222,6 +223,8 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, 
     const finalRange = e.type === 'pointerup' ? dragRange(active, e.clientX) : null
     finish()
     if (finalRange) select(finalRange)
+    // The browser took this touch over to scroll the page. Undo the new range.
+    else if (e.type === 'pointercancel' && !active.grip) onRangeChange(active.range)
   }
   function slider(grip: Grip, label: string, value: number, min: number, max: number) {
     return <div role="slider" tabIndex={0} data-grip={grip} aria-label={label} title={label} aria-describedby={`${hint} ${readout}`}
@@ -233,7 +236,7 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, 
 
   return <>
     <EQPlot traces={traces} minTop={minTop} backdrop={backdrop} className="ft-track" role="group"
-      aria-label={sweep ? 'Correction: select Sweep marks' : `${layerNames[layer]}: select a frequency range`}
+      aria-label={sweep ? 'Correction: select sweep marks' : `${layerNames[layer]}: select a frequency range`}
       tabIndex={-1} aria-describedby={sweep ? undefined : hint} onPointerDown={sweep ? inspect : start} onPointerMove={pointer}
       onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
       onPointerLeave={e => { if (!sweep || e.pointerType !== 'touch') setCursor(null) }}
@@ -252,7 +255,7 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, 
         {!solo && (!sweep || cursor !== null) && <div className="ft-guide" aria-hidden data-inspecting={cursor !== null || undefined}
           style={{ left: position(index(frequency)) }}><i style={{ top: `${50 - gain / top * 50}%` }} /></div>}
         {sweep?.points(curve, top)}
-        {editor && <ManualPoints {...editor} curve={curve} top={top} />}
+        {editor && <ManualPoints {...editor} {...{ enabled, curve, top }} />}
       </>}
     </EQPlot>
     <div className="ft-caption">
@@ -260,7 +263,7 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, 
         {layers}
         <small id={hint}>{solo ? 'Release to hear the full mix again.'
           : layer === 'preference' ? 'Showing Balance and Fine tune only (playback is still the full EQ).'
-          : layer === 'manual' ? 'Range adjustments edit Preference, leaving manual filters untouched.'
+          : layer === 'manual' ? 'Adjusting a range doesn’t change your manual filters.'
           : layer === 'correction' ? `Range adjustments don’t alter your ${hasBase ? 'starting EQ' : 'sweep corrections'}.`
           : 'Drag the top handle to shift the range.'}</small>
       </>}

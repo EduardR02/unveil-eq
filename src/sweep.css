@@ -97,7 +97,7 @@
 .sw-signal { flex: none; white-space: nowrap }
 .sw-history-actions { flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--line) }
 .sw-history-actions button:first-child { padding-left: 0; margin-right: auto }
-.sw-history-actions button:last-child, .sw-options .sw-next, .sw-reverse { padding-right: 0 }
+.sw-history-actions button:last-child, .sw-options .sw-next, .sw-reverse, .sw-examples { padding-right: 0 }
 .sw-controls, .sw-bounds, .sw-speed {
   display: flex; gap: 8px; align-items: center; white-space: nowrap; color: var(--muted); font-size: 14px;
 }
@@ -203,7 +203,7 @@
   }
   .sw-stage .stage-head:has(.sw-examples) > div { display: contents }
   .sw-stage .stage-head p { grid-column: 1/-1; grid-row: 2 }
-  .sw-examples { padding-inline: 4px; gap: 5px }
+  .sw-examples { padding-inline: 4px 0; gap: 5px }
   .sw-transport { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding-block: 12px }
   .sw-actions .sw-play { min-width: 0; flex: 0 0 min(100%, 38vw) }
   .sw-actions:has(button + button) { grid-column: 1/-1 }

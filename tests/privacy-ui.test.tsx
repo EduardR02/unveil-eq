@@ -26,10 +26,23 @@ test('Welcome shows ~15 min on fresh start and omits the cloud-only Privacy link
   expect(start).not.toContain('About 15 minutes')
   expect(start).not.toContain('start-privacy')
 
-  const resuming = renderToStaticMarkup(<Welcome session={{ ...fresh(), resume: 'Sweep' }} title="Session 1" go={noop} choose={noop} startOver={noop} privacy={noop} />)
+  const marks = [{ lo: 3000, hi: 3200, db: -2, excluded: false, pass: 1 }]
+  const resuming = renderToStaticMarkup(<Welcome session={{ ...fresh(), marks, resume: 'Sweep' }} title="Session 1" go={noop} choose={noop} startOver={noop} privacy={noop} />)
   expect(resuming).toContain('Resume Sweep')
   expect(resuming).toContain('Start over')
   expect(resuming).toContain('start-secondary')
   expect(resuming).not.toContain('~15 min')
   expect(resuming).not.toContain('start-privacy')
+})
+
+test('Welcome offers to start, not resume, after only visiting a later step', () => {
+  const props = { title: 'Session 1', go: noop, choose: noop, startOver: noop, privacy: noop }
+  for (const resume of ['Compare', 'Export'] as const) {
+    const visited = renderToStaticMarkup(<Welcome session={{ ...fresh(), resume }} {...props} />)
+    expect(visited).toContain('Start tuning')
+    expect(visited).not.toContain('Resume')
+    expect(visited).not.toContain('Start over')
+    // A chosen model is still worth clearing.
+    expect(renderToStaticMarkup(<Welcome session={{ ...fresh(), name: 'HD 600', resume }} {...props} />)).toContain('Start over')
+  }
 })

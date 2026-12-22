@@ -97,7 +97,7 @@ export function CompareEQ({ onImport }: { onImport: LoadEQ }) {
   const [notice, setNotice] = useState<{ role: 'status' | 'alert'; text: string } | null>(null)
   function cancel() {
     ++request.current
-    setNotice({ role: 'status', text: 'No file selected.' })
+    setNotice(null)
   }
   useLayoutEffect(() => {
     const field = input.current!

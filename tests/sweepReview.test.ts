@@ -25,7 +25,7 @@ const peak = (curve: Curve) => Math.max(...curve.map(Math.abs))
 test('music weights the original adjustments, never the starting EQ, and old sessions retain full strength', () => {
   const base = focusDirection('low', 1)
   const marks = [mark(1300, 3, 18), mark(2700, -4, 18), mark(6300, 3), mark(8100, 5), mark(11500, -2)]
-  const session = { ...fresh(), base, marks }
+  const session: Session = { ...fresh(), sweepMode: 'partial', base, marks }
   const original = correction(new Float64Array(base), marks)
   const heard = reviewedLayers(session)
   const levels = reviewStrengths(session)
@@ -42,14 +42,14 @@ test('music weights the original adjustments, never the starting EQ, and old ses
 
 test('repeated opposite marks do not introduce a new peak when weakened for music', () => {
   const marks = [mark(6600, 3), { ...mark(6600, -3), pass: 2 }]
-  const current = reviewedLayers({ ...fresh(), marks }).correction
+  const current = reviewedLayers({ ...fresh(), sweepMode: 'partial', marks }).correction
   expect(peak(current)).toBeLessThan(0.1)
 })
 
 test('all opposing reports at one spot share a level regardless of order', () => {
   for (const gains of [[-2, -2, 4], [4, -2, -2], [-2, 4, -2]]) {
     const marks = [...gains.map((db, i) => ({ ...mark(8000, db), pass: i + 1 })), mark(8500, -3)]
-    const s = { ...fresh(), marks }
+    const s: Session = { ...fresh(), sweepMode: 'partial', marks }
     expect(reviewStrengths(s)).toEqual([0, 0, 0, 0.6])
     // The neighboring 8.5 kHz cut still has a shoulder at 8 kHz.
     const parts: Curve[] = []
@@ -59,7 +59,7 @@ test('all opposing reports at one spot share a level regardless of order', () =>
 })
 
 test('opposing taps with the same modeled width use the same estimate at different sweep speeds', () => {
-  const s = { ...fresh(), marks: [mark(8000, 5, 1.5), mark(8000, -5, 3)] }
+  const s: Session = { ...fresh(), sweepMode: 'partial', marks: [mark(8000, 5, 1.5), mark(8000, -5, 3)] }
   expect(peak(heard(s))).toBe(0)
 })
 

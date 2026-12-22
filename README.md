@@ -10,7 +10,7 @@ During the tone sweep, hold **Space** or **Mark spot** through a sudden jump or 
 
 Use your own music files, or share a tab in desktop Chrome or Edge to listen to a song from [the playlist](https://www.youtube.com/playlist?list=PLeL_TpPY9tg8) or another site. You can loop the last few seconds of tab audio. The loop stays available if you close the music tab.
 
-Sweep plays your full corrections. On music, new sessions start with smaller adjustments because a sweep alone can’t distinguish your ears’ natural response from the headphones’ sound. Choose **Full · 100%** in Balance to skip the estimate, or set individual strengths in **Fine tune → Review sweep marks**. Those settings carry through to export and stay separate from your musical preferences.
+Without a starting EQ, music plays your sweep corrections exactly as you set them. With one, they start smaller because the starting EQ already corrects part of the same response. Choose **Full · 100%** in Balance to keep the original amounts. If a correction sounds unnatural in music, turn it down in **Fine tune → Review sweep marks**.
 
 Compare the result with your previous EQ and export a parametric EQ preset in Equalizer APO format. To hear what the sweep changed, choose **Without sweep** and **Your tuning** in **Compare**. In a blind test, **Next trial** reshuffles the profiles without stopping playback. Listen to each option on the same passage before voting.
 
@@ -20,13 +20,13 @@ In **Fine tune**, drag across the graph to hear a range on its own. Choose **Adj
 
 If you already know the filter you want, open **Manual filters** below the graph. Enter the frequency, gain and Q, or drag a numbered point while you listen. These filters stay separate from your listening choices and can extend above the upper EQ limit. The export lists them under `# Manual filters` and calculates one preamp for the full preset.
 
-In **Export → EQ & file settings → Export mode**, choose **Balanced** (up to 20 filters, the default), **Compact** (up to 15) or **Super Compact** (up to 10) to match your equalizer’s slots. For a different limit, choose **Custom**, set **Max filters** to a number from 1 to 64 and press Enter or leave the field. A simple EQ may need fewer filters.
+In **Export → EQ & file settings → Export mode**, choose **Balanced** (up to 20 filters, the default), **Compact** (up to 15) or **Super Compact** (up to 10) to match your equalizer’s slots. For a different limit, choose **Custom** (1 to 64).
 
 **Precision** chooses the number of filters automatically, without a fixed limit. These modes fit correction and preference together in the full preset. Choose **Separate layers** to edit correction and preference independently in the same EQ file.
 
 Active manual filters keep their exact settings and count toward the limit. The preamp doesn’t count. If there’s no room, disable some manual filters in **Fine tune** or switch to **Precision**.
 
-Changing export mode affects the file and its preview, not your tuning. In **Export → Difference**, **Peak** shows the largest error in dB and where it occurs.
+Changing export mode affects the file and its preview, not your tuning.
 
 ## Run locally
 

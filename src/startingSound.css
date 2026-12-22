@@ -35,6 +35,8 @@
 .preset-about p + p { margin-top: 10px }
 .preset-import, .preset-import form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px }
 :not(.preset-options) + .preset-import { border-top: 1px solid var(--line); padding-top: 16px }
+/* The results list already ends in a line. */
+.preset-search:has(.preset-results) + .preset-import { border-top: 0; padding-top: 0 }
 .preset-import-title { display: flex; align-items: center; margin-block: -6px }
 .preset-import-title small { font-weight: 500; white-space: nowrap }
 .preset-import-title button[aria-expanded='true'] { color: var(--step, var(--mint)) }

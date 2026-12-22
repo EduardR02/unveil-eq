@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { SweepSignal } from './audio'
-import { clock, defaults, number, player, validRange, type Session, type Settings, type Update } from './session'
-import { duration, linearDefault } from './sweep-time'
+import { defaults, number, player, type Session, type Settings, type Update } from './session'
+import { linearDefault } from './sweep-time'
 import { flat, hz } from './grid'
 import { maxUpperHz, minUpperHz } from './upperEQ'
 import { countAction } from './traffic'
@@ -108,7 +108,7 @@ export function Guide() {
       if (id !== token.current) return
       countAction('err_audio_context')
       setPlaying(null)
-      setError('Can’t play audio. Allow sound for this site and try again.')
+      setError('Couldn’t play audio. Allow sound for this site and try again.')
     }
   }
 
@@ -118,31 +118,14 @@ export function Guide() {
       {guideExamples.map(([label, gain]) => <button key={label} aria-pressed={playing === gain} onClick={() => example(gain)}>
         <Icon name={playing === gain ? 'pause' : 'play'} size={14} />{label}
       </button>)}
-      <small>The first pair exaggerates the change. The second is closer to what you might hear. Tap again to stop the loop.</small>
+      <small>The first pair exaggerates the change. The second is closer to what you might hear.</small>
     </div>
     {error && <p role="alert">{error}</p>}
     <h3>What to mark</h3>
     <p>You’re listening for a sudden change that stands out from <em>both</em> sides. A gradual rise near 2–3 kHz is normal. There’s no need to make every frequency equally loud.</p>
-    <p>Hold <strong>Mark spot</strong><span className="sw-shortcut"> or <kbd>Space</kbd></span> through any jump or dip. Drag on the chart to listen at any point.</p>
+    <p>Hold <strong>Mark spot</strong><span className="sw-shortcut"> or <kbd>Space</kbd></span> through any jump or dip. Drag across the graph to listen at any point.</p>
     <p>Switch between <strong>Without this mark</strong> and <strong>Preview</strong> to hear what changes. If you’re unsure, skip the spot, especially if a dip moves when you reposition your headphones.</p>
     <small className="sw-shortcut">Use the left and right arrows to move a mark. Esc pauses the sweep.</small>
-  </>
-}
-
-export function RangeFields({ low, high, change }: {
-  low: number; high: number; change: (field: 'low' | 'high', value: number) => void
-}) {
-  const valid = validRange(low, high)
-  const errorId = useId()
-  return <>
-    <div className="row settingsLimits">
-      {(['low', 'high'] as const).map(field => <label className="stack" key={field}>{field === 'low' ? 'Low' : 'High'} · Hz
-        <input required type="number" inputMode="numeric" min={20} max={20000} value={(field === 'low' ? low : high) || ''}
-          aria-invalid={!valid} aria-describedby={valid ? undefined : errorId}
-          onChange={event => change(field, event.target.valueAsNumber)} />
-      </label>)}
-    </div>
-    {!valid && <small id={errorId} role="alert">Use 20–20,000 Hz with at least half an octave between limits.</small>}
   </>
 }
 
@@ -179,29 +162,10 @@ export function UpperLimit({ value, change, children, manual, imported }: {
     </div>
     <small id={hint}>{valid
       ? imported ? `New adjustments fade out here. Your starting EQ${manual ? ' and manual filters stay' : ' stays'} active.`
-        : manual ? 'Correction and Preference taper to +0 dB here. Manual filters still apply above the limit.'
-        : 'Your EQ tapers to +0 dB at this frequency and leaves higher frequencies unchanged.'
+        : manual ? 'Correction and Preference fade to 0 dB here. Manual filters still apply above the limit.'
+        : 'Your EQ fades to 0 dB here. Higher frequencies aren’t changed.'
       : <span role="alert">Enter a whole number from {number(minUpperHz)} to {number(maxUpperHz)} Hz.</span>}</small>
   </div>
-}
-
-function SettingsSlider({ label, min, max, step, value, unit, valueText, change, hint }: {
-  label: string; min: number; max: number; step: number; value: number; unit: string
-  valueText: string; change: (value: number) => void; hint?: string
-}) {
-  const hintId = useId()
-  const fill = (value - min) / (max - min) * 100
-  return <label className="settingsSlider">
-    <span className="row">{label}<span className="settingsValue" aria-hidden><span>{value}</span> {unit}</span></span>
-    <span className="settingsScale">
-      <span aria-hidden>{min}</span>
-      <input type="range" min={min} max={max} step={step} value={value} aria-label={label} aria-valuetext={valueText}
-        aria-describedby={hint ? hintId : undefined} style={{ '--fill': `${fill}%` } as React.CSSProperties}
-        onChange={event => change(event.target.valueAsNumber)} />
-      <span aria-hidden>{max}</span>
-    </span>
-    {hint && <small id={hintId}>{hint}</small>}
-  </label>
 }
 
 export function SweepMode({ settings, change }: { settings: Settings; change: (next: Settings) => void }) {
@@ -209,7 +173,7 @@ export function SweepMode({ settings, change }: { settings: Settings; change: (n
   const linear = linearSeconds !== undefined
   return <div className="seg sw-mode" role="group" aria-label="Sweep spacing">
     <button type="button" aria-pressed={!linear} onClick={() => linear && change(octave)}>Per octave</button>
-    <button type="button" aria-pressed={linear} disabled={!linear && !validRange(settings.low, settings.high)}
+    <button type="button" aria-pressed={linear}
       onClick={() => !linear && change({ ...settings, linearSeconds: linearDefault(settings) })}>Linear</button>
   </div>
 }
@@ -217,44 +181,32 @@ export function SweepMode({ settings, change }: { settings: Settings; change: (n
 export function SettingsForm({ session, update, close }: {
   session: Session; update: Update; close: () => void
 }) {
-  const [draft, setDraft] = useState(session.settings)
+  const { settings } = session
+  const [delay, setDelay] = useState(settings.delay)
   const [upperHz, setUpperHz] = useState(session.upperHz)
-  const { low, high, pace, delay, linearSeconds } = draft
-  const valid = validRange(low, high)
-  const canApply = valid && validUpperLimit(upperHz)
-  function change(field: keyof Settings, value: number) {
-    setDraft(current => ({ ...current, [field]: value }))
-  }
+  const canApply = validUpperLimit(upperHz)
+  const hint = useId()
   return <form className="stack settingsForm" onSubmit={event => {
     event.preventDefault()
     if (!canApply) return
-    update({ settings: draft, upperHz })
+    update({ settings: { ...settings, delay }, upperHz })
     close()
   }}>
-    <div className="settingsRange">
-      <div className="row">
-        <h3>Sweep range</h3>
-        <span className="settingsValue">Duration <span>{valid ? clock(Math.round(duration(low, high, draft))) : '—'}</span></span>
-      </div>
-      <RangeFields low={low} high={high} change={change} />
-      <small>Set <strong>High</strong> to the highest frequency you can hear. This won’t change your EQ.</small>
-    </div>
-    <div className="settingsRange">
-      <SweepMode settings={draft} change={setDraft} />
-      {linearSeconds === undefined
-        ? <SettingsSlider label="Sweep speed" min={2} max={20} step={0.5} value={pace} unit="s / octave"
-            valueText={`${pace} seconds per octave`} change={value => change('pace', value)} />
-        : <SettingsSlider label="Sweep speed" min={2} max={200} step={1} value={linearSeconds} unit="s / pass"
-            valueText={`${linearSeconds} seconds per full pass`} change={value => change('linearSeconds', value)}
-            hint="Linear covers the same number of Hz each second." />}
-    </div>
-    <SettingsSlider label="Reaction time" min={0} max={1000} step={10} value={delay} unit="ms"
-      valueText={`${delay} milliseconds`} change={value => change('delay', value)}
-      hint="Moves new marks earlier to account for your reaction time." />
+    <label className="settingsSlider">
+      <span className="row">Reaction time<span className="settingsValue" aria-hidden><span>{delay}</span> ms</span></span>
+      <span className="settingsScale">
+        <span aria-hidden>0</span>
+        <input type="range" min={0} max={1000} step={10} value={delay} aria-label="Reaction time" aria-valuetext={`${delay} milliseconds`}
+          aria-describedby={hint} style={{ '--fill': `${delay / 10}%` } as React.CSSProperties}
+          onChange={event => setDelay(event.target.valueAsNumber)} />
+        <span aria-hidden>1000</span>
+      </span>
+      <small id={hint}>Moves new marks earlier to account for your reaction time.</small>
+    </label>
     <UpperLimit value={upperHz} change={setUpperHz} imported={session.startingTarget === 'Imported'}
       manual={session.manual?.some(f => f.enabled && f.gain !== 0)} />
     <div className="row wrap settingsActions">
-      <button type="button" onClick={() => { setDraft(defaults); setUpperHz(undefined) }}>Use defaults</button>
+      <button type="button" onClick={() => { setDelay(defaults.delay); setUpperHz(undefined) }}>Use defaults</button>
       <button type="submit" className="primary" disabled={!canApply}>Apply settings</button>
     </div>
   </form>

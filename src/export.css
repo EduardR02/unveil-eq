@@ -10,7 +10,7 @@
   grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between;
   gap: 12px 24px; border-top: 1px solid var(--line); padding-top: 16px;
 }
-.ex-support > p strong { display: block; font-size: 15px; margin-bottom: 2px }
+.ex-support > p strong { display: block; font-size: 15px }
 .ex-support-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; flex: none }
 .ex-support-actions > a {
   flex: none; color: var(--mint); background: color-mix(in srgb, var(--mint) 10%, var(--bg));

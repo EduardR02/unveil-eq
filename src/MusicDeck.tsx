@@ -307,11 +307,15 @@ const Waveform = memo(function Waveform({ track, loop, playhead, select, seek }:
   </div>
 })
 
+// Files can't be saved with a session. Keep the picks for this page, so
+// changing sessions, which remounts the deck, doesn't ask for them again.
+const picked: { songs: File[]; index: number } = { songs: [], index: 0 }
+
 export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume'], curve: Curve, focus: ArrayLike<number>, comparison: Comparison, right?: Curve,
   selection: ChoiceRange | null = null, alternate?: MusicProfile, firstBalance = false, reviewing = false, secondFocus?: Curve, blindCue?: symbol) {
-  const [songs, setSongs] = useState<File[]>([])
-  const [index, setIndex] = useState(0)
-  const [musicView, setMusicView] = useState<'initial' | 'player' | 'guide'>('initial')
+  const [songs, setSongs] = useState(picked.songs)
+  const [index, setIndex] = useState(picked.index)
+  const [musicView, setMusicView] = useState<'initial' | 'player' | 'guide'>(songs.length ? 'player' : 'initial')
   const [live, setLive] = useState<LiveSource | null>(null)
   const [frozen, setFrozen] = useState<FrozenClip | null>(null)
   const progress = useRef<ClipProgress>({ seconds: 0 })
@@ -389,7 +393,8 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   const last = useRef<{ loop: Loop; cursor: typeof cursor; comparison: Comparison; track: Track } | null>(null)
   const lastLive = useRef<{ stream: MediaStream; comparison: Comparison } | null>(null)
   const requested = active && run !== null
-  const ready = active && (liveMode ? true : !!activeTrack)
+  const loaded = liveMode || !!activeTrack
+  const ready = active && loaded
   const playing = requested && ready
   const audible = playing && !muted && (!liveMode || status === 'active')
   const heardTrack = audible ? source ?? 'tab' as const : null
@@ -652,13 +657,15 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     if (intent.current === 'preview') stop()
     else if (player.playingMusic) player.stop()
     last.current = null
+    picked.index = next
     setIndex(next); setTrack(null); setManual(null); setCursor({ at: 0 }); setError(''); setLiveError('')
   }
 
   function addSongs(added: File[]) {
     countMusic('add:files')
     if (liveRef.current || frozenRef.current || tabEnded) useFiles()
-    setSongs([...songs, ...added])
+    picked.songs = [...songs, ...added]
+    setSongs(picked.songs)
     choose(songs.length)
     setMusicView('player')
   }
@@ -758,12 +765,12 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   // seek. A child layout effect would still read the previous audio clock.
   const playhead: Playhead = useRef(null)
   useLayoutEffect(() => {
-    if (liveMode || !active || !activeTrack || !activeLoop) return
+    if (liveMode || !activeTrack || !activeLoop) return
     const position = contain(activeLoop, cursor.at)
     // A paused loop edit can displace the cursor. Keep that visible position
     // when the next edit widens the loop again.
-    if (!requested && position !== cursor.at) setCursor({ at: position })
-    playhead.current!(playing ? null : position)
+    if (active && !requested && position !== cursor.at) setCursor({ at: position })
+    playhead.current?.(playing ? null : position)
   }, [liveMode, active, stage, activeTrack, activeLoop, cursor, playing, requested])
   const toggle = () => intent.current ? stop() : void start()
   const name = source?.name ?? ''
@@ -827,11 +834,11 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       </button>
     </div>
     {liveError && <div className="row dk-error" role="alert"><span>{liveError}</span></div>}
-    {active && activeLoop && <Waveform key={`${stage}-frozen`} track={frozen.track} loop={activeLoop} playhead={playhead} select={setManual} seek={seek} />}
+    {activeLoop && <Waveform key={`${stage}-frozen`} track={frozen.track} loop={activeLoop} playhead={playhead} select={setManual} seek={seek} />}
     <div id="track-info" className="dk-details" hidden={!expanded}>
       <div><h3>Captured loop</h3>
-        <p>This clip lives only in memory while you compare EQs and disappears when you return to live audio or leave the page. Drag either edge to isolate a shorter phrase, or tap inside to seek.</p>
-        <p>Space plays or pauses. ← / → skip 5 seconds.</p>
+        <p>This clip isn’t saved. It’s gone when you return to live audio or leave the page. Drag either edge to shorten it, or tap inside to seek.</p>
+        <p className="sw-shortcut">Space plays or pauses. ← / → skip 5 seconds.</p>
       </div>
       {matching}
     </div>
@@ -875,11 +882,11 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       </button>
     </div>
     {playing && status === 'silent' && <p className="dk-live-cue" role="status">
-      Waiting for tab audio. Press Play in your music tab (if using Spotify Web and it stays silent, try YouTube or local files).
+      Press Play in your music tab. If Spotify Web stays silent, try YouTube or local files.
     </p>}
     {liveError && <div className="row dk-error" role="alert"><span>{liveError}</span></div>}
     <div id="track-info" className="dk-details" hidden={!expanded}>
-      <div><h3>Live tab audio &amp; quick loops</h3>
+      <div><h3>Live tab audio</h3>
         <p>Unveil EQ processes the audio on this device without saving or uploading it. Click <strong>Loop last {LIVE_CLIP_SECONDS}s</strong> to repeat what you just heard, then drag the edges of the loop to trim it.</p>
       </div>
       {matching}
@@ -907,7 +914,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
           <Icon name="tab" size={17} /><span>Capture tab</span>
         </button>}
       </div>
-      {active && track && loop && <div className="dk-tools" role="group" aria-label="Loop controls">
+      {track && loop && <div className="dk-tools" role="group" aria-label="Loop controls">
         <button className="icon ghost" aria-label="Restart clip" title="Restart clip" onClick={() => seek(loop.start)}><Icon name="rewind" /></button>
         <div className="seg">
           <button aria-pressed={!manual} onClick={() => { setManual(null); setAuto(null) }}
@@ -926,15 +933,15 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       <span>{error}</span>{!track && <button onClick={() => setError('')}>Retry</button>}
     </div>}
     {active && !track && !error && <div className="dk-loading" role="status">Preparing track…</div>}
-    {active && track && activeLoop && <Waveform key={stage} track={track} loop={activeLoop} playhead={playhead} select={setManual} seek={seek} />}
+    {track && activeLoop && <Waveform key={stage} track={track} loop={activeLoop} playhead={playhead} select={setManual} seek={seek} />}
     <div id="track-info" className="dk-details" hidden={!expanded}>
       <div><h3>Loop controls</h3>
         <p><strong>Auto clip</strong> suggests a starting loop. Your selection always repeats. Drag either edge to resize it, up to the full track. Tap inside to jump to that point. Tap outside or drag to move the loop.</p>
-        <p>← / → skip 5 seconds. With an edge selected, the arrows move it by 1 second, or 0.1 seconds with Shift.</p>
+        <p className="sw-shortcut">← / → skip 5 seconds. With an edge selected, the arrows move it by 1 second, or 0.1 seconds with Shift.</p>
       </div>
       {matching}
     </div>
   </SongArea>
   return { panel, choosing, openGuide: () => setMusicView('guide'), back, live: liveMode, playing, audible, heardTrack, hasSource,
-    stop, start, toggle, skip, ready, solo: monitoring, setSolo, reviewSource, reviewLoop, reviewCoverage, replay }
+    stop, start, toggle, skip, loaded, ready, solo: monitoring, setSolo, reviewSource, reviewLoop, reviewCoverage, replay }
 }

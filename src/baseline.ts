@@ -10,7 +10,7 @@ const autoeqUrls = {
 
 async function asset(kind: keyof typeof autoeqUrls) {
   const res = await fetch(autoeqUrls[kind])
-  if (!res.ok) throw new Error(`Could not load the AutoEq library (HTTP ${res.status}).`)
+  if (!res.ok) throw new Error(`Couldn’t load the AutoEq library (HTTP ${res.status}).`)
   return res
 }
 
@@ -48,14 +48,15 @@ export async function baseline(name: string): Promise<Curve> {
   return curve
 }
 
-const format = 'Use a frequency,gain correction CSV (Hz,dB), AutoEq equalization CSV or GraphicEQ line.'
+const unknown = 'This doesn’t look like an EQ file.'
+const format = 'Use an Equalizer APO file, a GraphicEQ line or a correction CSV (Hz, dB).'
 
 export function parseBaseline(text: string): Curve {
   const graphic = /^\s*GraphicEQ\s*:\s*(.+)$/im.exec(text)
   const rows = graphic
     ? graphic[1].trim().replace(/;$/, '').split(';')
     : text.trim().split(/\r?\n/).filter(line => !/^\s*(?:#|$)/.test(line))
-  if (rows.length < 2) throw new Error(format)
+  if (rows.length < 2) throw new Error(`${unknown} ${format}`)
 
   const separator = graphic ? /\s+/ : rows[0].match(/[,;\t]/)?.[0] ?? /\s+/
   const points: [number, number][] = []
@@ -67,14 +68,14 @@ export function parseBaseline(text: string): Curve {
       frequency = header.findIndex(s => /^(?:freq(?:uency)?(?:hz)?|hz)$/.test(s))
       gain = header.indexOf('equalization')
       if (gain < 0) gain = header.findIndex(s => /^(?:gain(?:db)?|correction(?:db)?|db)$/.test(s))
-      if (frequency < 0 || gain < 0) throw new Error(`Expected a correction, not a measurement. ${format}`)
+      if (frequency < 0 || gain < 0) throw new Error(`${frequency < 0 ? unknown : 'Expected a correction, not a measurement.'} ${format}`)
       columns = header.length
       continue
     }
     const f = Number(values[frequency]), db = Number(values[gain])
     const bin = index(f)
     if (values.length !== columns || !values[gain] || !Number.isFinite(f) || f <= 0 || !Number.isFinite(bin) || !Number.isFinite(db))
-      throw new Error(`Invalid frequency or gain at entry ${i + 1}. ${format}`)
+      throw new Error(`${i ? `Couldn’t read entry ${i + 1}.` : unknown} ${format}`)
     if (Math.abs(db) > 36) throw new Error('Correction gains must be between −36 and +36 dB.')
     points.push([bin, db])
   }

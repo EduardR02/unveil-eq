@@ -24,7 +24,7 @@ const diamondHint = {
   ready: 'Uses a measurement of your model to adjust bass, mids and lower treble before you sweep. The adjustment fades out from 4 to 10 kHz.',
   unavailable: 'No compatible measurement for this model.',
   loading: 'Loading the measurement from GitHub…',
-  failed: 'Couldn’t load the measurement. Your EQ hasn’t changed. Select PEQdB Diamond to try again.',
+  failed: 'Couldn’t load the measurement. Select PEQdB Diamond to try again.',
 }
 
 export async function readClipboardEQ(readText: () => Promise<string>): Promise<
@@ -197,7 +197,7 @@ export function StartingSound({ session, update, dialog }: Props) {
   }
 
   const busy = status === 'loading'
-  const hint = savedDiamond ? 'Restore your saved EQ without downloading the measurement again.' : diamondHint[status]
+  const hint = savedDiamond ? 'Restores your saved EQ.' : diamondHint[status]
   return <div className="starting-sound">
     {choosing ? <>
       <ModelPicker selected={model || ''} choose={choose} imported={imported} />
@@ -227,9 +227,9 @@ export function StartingSound({ session, update, dialog }: Props) {
         </div>
         {model && <details className="preset-about">
           <summary>What is PEQdB Diamond?</summary>
-          <p><a href={diamondSource} target="_blank" rel="noreferrer">PEQdB Diamond</a> is a target curve based on listening tests. Choosing a headphone model alone doesn’t change the sound. If you select this target, we download a <a href="https://github.com/jaakkopasanen/AutoEq/tree/7ae0f56d53074872b028649617a22bbb4232feb7/measurements" target="_blank" rel="noreferrer">measurement of your model</a> from AutoEq and use it to calculate a starting EQ.</p>
-          <p>In the upper treble, even a small change in fit can move a peak or dip. We smooth the correction and gradually reduce it above 4 kHz. From 10 kHz up, the starting EQ leaves the sound unchanged.</p>
-          <p>You’ll hear that starting EQ during the sweep and can adjust the overall balance with music afterwards. We use AutoEq’s measurements, not its presets. <a href="./autoeq-license.txt" target="_blank" rel="noreferrer">AutoEq license</a></p>
+          <p><a href={diamondSource} target="_blank" rel="noreferrer">PEQdB Diamond</a> is a target curve based on listening tests. If you select this target, we download a <a href="https://github.com/jaakkopasanen/AutoEq/tree/7ae0f56d53074872b028649617a22bbb4232feb7/measurements" target="_blank" rel="noreferrer">measurement of your model</a> from AutoEq and use it to calculate a starting EQ. The sweep then plays through it, so you only correct what’s left.</p>
+          <p>In the upper treble, even a small change in fit can move a peak or dip, so we smooth the correction and fade it out from 4 to 10 kHz.</p>
+          <p>We use AutoEq’s measurements, not its presets. <a href="./autoeq-license.txt" target="_blank" rel="noreferrer">AutoEq license</a></p>
         </details>}
       </>}
     </>}

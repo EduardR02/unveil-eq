@@ -72,6 +72,8 @@ main[data-step='Start'] {
   .start-art { grid-area: 1 / 2 }
 }
 @media (max-width: 480px) {
+  /* Keep Start tuning on the first screen. */
+  .start-setup > p:not(.start-intro, .start-progress) { order: 1 }
   .start-intro { font-size: 15px }
   .start-steps { gap: 10px 14px }
   .start-model { gap: 8px; font-size: 14px }

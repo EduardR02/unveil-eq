@@ -20,22 +20,38 @@ export function useModelName({ name, base, startingTarget }: StartingPreset) {
   return checked.matches ? name : ''
 }
 
-export type ModelEntry = { name: string; text: string }
+export type ModelEntry = { name: string; text: string; edges: Set<number> }
 
 export function indexModels(list: readonly string[]): ModelEntry[] {
-  return list.map(name => ({ name, text: name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') }))
+  return list.map(name => {
+    let text = ''
+    const edges = new Set([0])
+    for (const word of name.toLowerCase().split(/[^\p{L}\p{N}]+/u)) edges.add((text += word).length)
+    return { name, text, edges }
+  })
+}
+
+// 0 for whole words, 1 for the start of a word, 2 for a match inside one.
+function looseness({ text, edges }: ModelEntry, term: string) {
+  let best = 2
+  for (let at = text.indexOf(term); at >= 0; at = text.indexOf(term, at + 1)) {
+    if (edges.has(at)) best = Math.min(best, edges.has(at + term.length) ? 0 : 1)
+  }
+  return best
 }
 
 export function matchModels(entries: readonly ModelEntry[], query: string, limit = 60): string[] {
   const terms = query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
-  const matches: string[] = []
-  if (!terms.length) return matches
-  for (const { name, text } of entries) {
-    // Match HD600 as well as HD 600, and tolerate punctuation in model numbers.
-    if (terms.every(term => text.includes(term))) matches.push(name)
-    if (matches.length === limit) break
+  if (!terms.length) return []
+  // Match HD600 as well as HD 600, and tolerate punctuation in model numbers.
+  // Whole words come first, so HD 600 finds the Sennheiser before the AH-D600.
+  const ranked: string[][] = Array.from({ length: 2 * terms.length + 1 }, () => [])
+  for (const entry of entries) {
+    if (terms.every(term => entry.text.includes(term))) {
+      ranked[terms.reduce((sum, term) => sum + looseness(entry, term), 0)].push(entry.name)
+    }
   }
-  return matches
+  return ranked.flat().slice(0, limit)
 }
 
 export function ModelPicker({ selected, choose, imported }: { selected: string; choose: (name: string) => void; imported: boolean }) {
@@ -51,6 +67,11 @@ export function ModelPicker({ selected, choose, imported }: { selected: string; 
         : imported ? 'Choose a model to see its measurement in Compare. Your imported EQ stays on.'
         : 'Choose your headphones to see their measurement in Compare or try PEQdB Diamond. Picking a model alone won’t change the sound.'}</p>
       <input type="search" value={query} onChange={event => setQuery(event.target.value)} autoFocus={!!selected || imported}
+        onKeyDown={event => {
+          if (event.key !== 'Enter' || event.nativeEvent.isComposing || !hits.length) return
+          event.preventDefault()
+          choose(hits[0])
+        }}
         placeholder="Search by brand or model" aria-label="Search headphones" aria-describedby="preset-search-help" />
     </>}
     {failed ? <small role="alert">Couldn’t load the headphone list.</small>

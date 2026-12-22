@@ -46,8 +46,8 @@
 .ft[data-layer='correction'] { --trace: var(--mint) }
 .ft-layers, .ft .eq-graph, .ft-info { --step: var(--trace, var(--fine)) }
 .ft:not([data-review]) .eq-graph { padding-top: 44px }
-.ft-track { touch-action: none; -webkit-tap-highlight-color: transparent; outline: none }
-.ft[data-review] .ft-track { touch-action: pan-y pinch-zoom }
+.ft-track { touch-action: pan-y pinch-zoom; -webkit-tap-highlight-color: transparent; outline: none }
+.ft-window [data-grip] { touch-action: none }
 .ft-track .eq-saved, .ft-guide, .ft-window { color: var(--step) }
 .ft-track .eq-before { color: var(--muted); opacity: .8 }
 .ft-track .eq-before polyline { stroke-width: 1.5; stroke-dasharray: 4 4 }

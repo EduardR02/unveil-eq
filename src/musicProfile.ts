@@ -28,7 +28,7 @@ export async function readEQFile(file: File) {
   try {
     return await file.text()
   } catch (e) {
-    if (e instanceof DOMException) throw Error('Couldn’t open this file. Choose a readable EQ file.')
+    if (e instanceof DOMException) throw Error('Couldn’t open this file.')
     throw e
   }
 }
@@ -36,13 +36,13 @@ export async function readEQFile(file: File) {
 export function musicProfile(text: string): MusicProfile {
   const header = /^[\uFEFF \t]*# (?:Unveil EQ|EQ Unlocked|Overtone) - (\S+) Hz\s*$/im.exec(text)
   const rate = header ? Number(header[1]) : 48000
-  if (!Number.isInteger(rate) || rate < 40000 || rate > 384000) throw Error('Unsupported profile sample rate.')
+  if (!Number.isInteger(rate) || rate < 40000 || rate > 384000) throw Error('Unsupported sample rate.')
 
   const body = text.replace(/#.*/g, '').trim()
   // parseBaseline takes the first GraphicEQ line, so validate the entire APO config first.
   if (body && !/^[^\S\r\n]*[a-z]+(?:\s*\d+)?\s*:/im.test(body)) {
     const curve = parseBaseline(body)
-    if (!curve.every(v => Math.abs(v) <= 60)) throw Error('This profile has an extreme or invalid response.')
+    if (!curve.every(v => Math.abs(v) <= 60)) throw Error('This EQ boosts or cuts by more than 60 dB.')
     return { curve }
   }
 
@@ -85,13 +85,13 @@ export function musicProfile(text: string): MusicProfile {
     if (!(freq > 0 && freq < rate / 2 && Math.abs(gain) <= 60 && width > 0 && q > 0 && q <= 1000)) {
       throw Error('A filter frequency, gain or Q is out of range.')
     }
-    if (++filterCount > 512) throw Error('This profile has too many filters (max 512).')
+    if (++filterCount > 512) throw Error('This EQ has too many filters (max 512).')
     section.filters.push({ type, freq, gain, q })
   }
 
   const graphic = all.graphic || left.graphic || right.graphic
   const bands = all.filters.length + left.filters.length + right.filters.length
-  if (!graphic && !bands && !balance && !header) throw Error('No active filters found in this profile.')
+  if (!graphic && !bands && !balance && !header) throw Error('No active filters found.')
   if (Math.abs(balance) > 60) throw Error('The left and right preamps differ by more than 60 dB.')
 
   // APO cascades GraphicEQ and parametric sections, even when filter numbers restart.
@@ -111,7 +111,7 @@ export function musicProfile(text: string): MusicProfile {
   let stereo = false
   for (let i = 0; i < curve.length; i++) {
     if (!(Math.abs(curve[i]) <= 60 && Math.abs(other[i]) <= 60)) {
-      throw Error('This profile has an extreme or invalid response.')
+      throw Error('This EQ boosts or cuts by more than 60 dB.')
     }
     if (curve[i] !== other[i]) stereo = true
   }

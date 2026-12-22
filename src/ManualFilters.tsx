@@ -48,7 +48,7 @@ type Drag = {
   pending?: ManualFilter[]; frame?: number
 }
 
-export function ManualPoints({ curve, top, filters, onFilters, selected, select }: Editor & { curve: Curve; top: number }) {
+export function ManualPoints({ enabled, curve, top, filters, onFilters, selected, select }: Editor & { enabled: boolean; curve: Curve; top: number }) {
   const drag = useRef<Drag | null>(null)
   const emit = useRef(onFilters)
   emit.current = onFilters
@@ -61,9 +61,10 @@ export function ManualPoints({ curve, top, filters, onFilters, selected, select 
   }
   const interrupt = useEffectEvent(cancel)
   useLayoutEffect(() => {
+    if (!enabled) return
     window.addEventListener('blur', interrupt)
     return () => { window.removeEventListener('blur', interrupt); interrupt() }
-  }, [])
+  }, [enabled])
 
   function start(e: PointerEvent<HTMLButtonElement>, i: number) {
     e.stopPropagation()
@@ -205,7 +206,7 @@ export function ManualFilters({ filters, onFilters, manualOpen, setManualOpen, s
         Manual filters <Icon name="chevron" size={16} />
       </button>
       {filters.length > 0 && <small>{enabled} of {filters.length} on</small>}
-      {!filters.length && <small className="mf-advice">Not recommended; use Fine tune to adjust ranges instead.</small>}
+      {!filters.length && <small className="mf-advice">For when you already know the filter you want.</small>}
     </div>
     <div className="mf-tools" hidden={!manualOpen} id={`${panel}-add`}>
       <div className="mf-add" role="group" aria-label="Add filter">

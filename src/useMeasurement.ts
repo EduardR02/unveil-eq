@@ -30,7 +30,7 @@ export function useMeasurement(name: string | null | undefined) {
     }, () => {
       if (!signal.aborted) {
         countAction('err_measurement_fetch')
-        setSelection({ data: null, error: 'Couldn’t load the measurement. Switch off and on to retry.' })
+        setSelection({ data: null, error: 'Couldn’t load the measurement. Switch to EQ only and back to retry.' })
       }
     })
     return () => controller.abort()

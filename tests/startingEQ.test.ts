@@ -15,7 +15,7 @@ function reopen(session: Session) {
 
 test('Protect and the upper limit leave an imported EQ intact during Sweep, review and Balance', () => {
   const preset = importedPreset('GraphicEQ: 20 0; 320 0; 5120 0; 6400 -6; 7680 0; 10240 3; 20480 3', '')
-  const session = reopen({ ...fresh(), ...preset, upperHz: 8000, marks: [
+  const session = reopen({ ...fresh(), ...preset, sweepMode: 'partial', upperHz: 8000, marks: [
     { lo: 260, hi: 390, db: -4, excluded: false, pass: 1 },
     { lo: 5120, hi: 7680, db: 0, excluded: true, pass: 1 },
     { lo: 9000, hi: 12000, db: -5, excluded: false, pass: 1 },

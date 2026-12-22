@@ -161,8 +161,10 @@
 .mu-imports .mu-keys { min-height: 42px; margin-left: auto }
 .mu-imports .eq-invite, .mu-empty .eq-invite { flex: 1 1 240px }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) {
   .mu-keys { display: none }
+}
+@media (max-width: 760px) {
   .mu-title:has(.mu-result) { display: contents }
   .mu-result { order: 1; width: 100% }
   .mu-result > span { margin-inline: auto 0 }

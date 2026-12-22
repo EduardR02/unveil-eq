@@ -81,8 +81,8 @@ test('ModelPicker indexModels and matchModels match punctuation-insensitively an
   ]
   const entries = indexModels(names)
 
-  expect(entries[0]).toEqual({ name: 'Sennheiser HD 600', text: 'sennheiserhd600' })
-  expect(entries[3]).toEqual({ name: 'Beyerdynamic DT-770 Pro (80 Ω)', text: 'beyerdynamicdt770pro80ω' })
+  expect(entries[0]).toMatchObject({ name: 'Sennheiser HD 600', text: 'sennheiserhd600' })
+  expect(entries[3]).toMatchObject({ name: 'Beyerdynamic DT-770 Pro (80 Ω)', text: 'beyerdynamicdt770pro80ω' })
 
   expect(matchModels(entries, 'HD600')).toEqual(['Sennheiser HD 600'])
   expect(matchModels(entries, 'HD 600')).toEqual(['Sennheiser HD 600'])
@@ -91,6 +91,9 @@ test('ModelPicker indexModels and matchModels match punctuation-insensitively an
   expect(matchModels(entries, 'élan')).toEqual(['Focal Élan'])
   expect(matchModels(entries, '')).toEqual([])
   expect(matchModels(entries, '   ---   ')).toEqual([])
+  const ranked = indexModels(['Denon AH-D600', 'Sennheiser HD 600S', 'Sennheiser HD 600'])
+  for (const query of ['hd600', 'hd 600']) expect(matchModels(ranked, query)).toEqual(['Sennheiser HD 600', 'Sennheiser HD 600S', 'Denon AH-D600'])
+  expect(matchModels(ranked, 'hd600', 1)).toEqual(['Sennheiser HD 600'])
 
   const many = indexModels(Array.from({ length: 100 }, (_, i) => `Model HD ${i}`))
   expect(matchModels(many, 'hd')).toHaveLength(60)

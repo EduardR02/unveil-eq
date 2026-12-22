@@ -8,10 +8,10 @@ import './song-choice.css'
 const playlist = 'PLeL_TpPY9tg8'
 
 const traits = [
-  { label: 'Deep bass', detail: 'The rumble under a beat', tone: 'mint' },
-  { label: 'Clear vocals', detail: 'The tone of a familiar voice', tone: 'balance' },
-  { label: 'Punchy drums', detail: 'The snap of a snare', tone: 'amber' },
-  { label: 'Treble detail', detail: 'The shimmer of cymbals', tone: 'pink' },
+  { label: 'Deep bass', tone: 'mint' },
+  { label: 'Clear vocals', tone: 'balance' },
+  { label: 'Punchy drums', tone: 'amber' },
+  { label: 'Treble detail', tone: 'pink' },
 ]
 
 function trackLink(key: string) {
@@ -140,15 +140,12 @@ export function SongChoice({ add, back, captureTab, liveError }: {
         <Icon name="back" size={16} /> Back to Balance
       </button> : <p className="eyebrow">Step 2 · Balance</p>}
       <h1>Choose music <span>you know well</span></h1>
-      <p className="song-lead">You’ll blend between two EQ settings on the same song. {tabCapture
-        ? 'Try a favorite from your music library or YouTube, or start with one of our top picks.'
-        : 'Pick a favorite from your music library so it’s easier to hear what changes.'}</p>
+      <p className="song-lead">You’ll blend between two EQ settings on the same song.</p>
       <div className="song-guide">
         <p>Try a few songs that bring out different sounds:</p>
         <ul className="song-traits">
-          {traits.map(({ label, detail, tone }) => <li key={label} data-tone={tone}>
+          {traits.map(({ label, tone }) => <li key={label} data-tone={tone}>
             <strong>{label}</strong>
-            <span>{detail}</span>
           </li>)}
         </ul>
       </div>

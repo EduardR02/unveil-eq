@@ -104,7 +104,7 @@ export function Sessions({ library, apply, headphones, pending, warning, damaged
         if (!await apply(newSession(library, trimmed))) setError('Couldn’t create the session.')
       } else if (await apply({ ...library, active: { ...active, title: trimmed } }, true)) {
         changeForm()
-      } else setError('The session name hasn’t changed. Your draft is below.')
+      } else setError('Couldn’t rename the session.')
     }}>
       <label>{form === 'new' ? 'New session name' : 'Rename session'}
         <input ref={selectName} autoFocus type="text" required value={draft} aria-invalid={duplicateTitle}
@@ -135,7 +135,7 @@ export function Sessions({ library, apply, headphones, pending, warning, damaged
         </label> : <strong className="sessionTitle">{title}</strong>}
         <small>
           <strong>{marks.length}</strong> Sweep {marks.length === 1 ? 'mark' : 'marks'} · <strong>{choices.length}</strong> listening {choices.length === 1 ? 'choice' : 'choices'}
-          {reviews > 0 && <> · <strong>{reviews}</strong> Sweep {reviews === 1 ? 'review' : 'reviews'}</>}
+          {reviews > 0 && <> · <strong>{reviews}</strong> Sweep {reviews === 1 ? 'check' : 'checks'}</>}
           {manualCount > 0 && <> · <strong>{manualCount}</strong> manual {manualCount === 1 ? 'filter' : 'filters'}</>}
         </small>
         <div className="sessionButtons">
@@ -149,26 +149,26 @@ export function Sessions({ library, apply, headphones, pending, warning, damaged
           {session.startingTarget === 'Imported' && session.stereo && ' · L/R locked'}
         </SessionAction>
         <SessionAction icon="loop" label="Retry Balance" onClick={() => apply(duplicate(library, true))}>
-          Start a copy with just your starting sound and Sweep marks. Your current session stays as it is.
+          Start a copy with just your starting sound and sweep marks.
         </SessionAction>
         {originalEQ?.base.length ? <SessionAction icon="rewind" label="Open copy with previous EQ" onClick={() => apply(recover(library, originalEQ))}>
           Restore the previous starting sound{originalEQ.name && ` for ${originalEQ.name}`} and keep your current {manualCount ? 'marks, listening choices and manual filters' : 'marks and listening choices'}.
-          {reviews > 0 && ' Sweep reviews stay in this session.'}
+          {reviews > 0 && ' Sweep checks stay in this session.'}
         </SessionAction> : known === name && <SessionAction icon="rewind" label="Reconstruct in a copy" onClick={() => read()}>
           No previous EQ was saved. Try the old AutoEq curve for {name} with your current marks and choices. It may not match what you heard before.
-          {reviews > 0 && ' Sweep reviews stay in this session.'}
+          {reviews > 0 && ' Sweep checks stay in this session.'}
         </SessionAction>}
       </div>
       <div className="sessionFiles">
         <h3>Session files</h3>
-        <small>{!warning && 'Sessions are saved in this browser. '}JSON includes settings and tuning, not music. Imports open as new sessions.</small>
+        <small>{!warning && 'Sessions are saved in this browser. '}Files include settings and tuning, not music. Imports open as new sessions.</small>
         <div className="sessionButtons">
           <input ref={file} type="file" hidden accept=".json,application/json" onChange={event => {
             const source = event.target.files?.[0]
             event.target.value = ''
             if (source) read(source)
           }} />
-          <button className="ghost" onClick={() => file.current?.click()}><Icon name="upload" size={16} />Import JSON</button>
+          <button className="ghost" onClick={() => file.current?.click()}><Icon name="upload" size={16} />Import session</button>
           <button className="ghost" onClick={() => saveFile(`${title.replace(/[^\p{L}\p{N} -]/gu, '_')}.json`, sessionJSON(active))}>
             <Icon name="download" size={16} />Download session
           </button>

@@ -1,12 +1,30 @@
 import { expect, test } from 'bun:test'
 import { at, flat } from '../src/grid'
 import { center, correction, held, region, width, type Settings } from '../src/session'
-import { capture, context, describe, guarded, loopOffset, move, nudge, observe, refine, resize, reviewMark } from '../src/sweep-model'
+import { capture, context, describe, guarded, loopOffset, move, nudge, observe, passEndGuard, refine, resize, reviewMark } from '../src/sweep-model'
 import { remember, undo, validUndo } from '../src/sweep-history'
 import { duration, fraction, linearDefault, pitch } from '../src/sweep-time'
 
 const settings: Settings = { low: 1000, high: 16000, delay: 250, pace: 5 }
 const peak = { ...region(4000, 0.25, settings), db: -3, pass: 1, excluded: false }
+
+test('a late press as a pass ends is ignored however long it is held, and later ones work', () => {
+  const guard = passEndGuard(600)
+  // Start sweep, long before the pass ends.
+  guard.press(100)
+  expect(guard.blocks(180)).toBe(false)
+  guard.finish(5000)
+  guard.press(5100)
+  expect(guard.blocks(5200)).toBe(true)
+  // Pressed too late, then held past the pause, with the key repeating.
+  guard.press(5500)
+  guard.press(6100, true)
+  expect(guard.blocks(6200)).toBe(true)
+  // Deliberate use, including a click with no press from assistive technology.
+  expect(guard.blocks(6250)).toBe(false)
+  guard.press(6300)
+  expect(guard.blocks(6350)).toBe(false)
+})
 
 test('partial sweeps use full-pass speed and map playback time to pitch in either direction', () => {
   const linear = { ...settings, linearSeconds: 15 }

@@ -115,6 +115,7 @@
   position: absolute; inset-block: 0; width: calc(14px + min(8px, 30%)); cursor: ew-resize; z-index: 1;
   touch-action: none; outline-offset: -2px;
 }
+@media (pointer: coarse) { .mu-grip { width: calc(14px + min(20px, 30%)) } }
 .mu-wave[data-dragging] .mu-grip { cursor: inherit }
 .mu-start { left: -14px }
 .mu-end { right: -14px }

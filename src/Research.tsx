@@ -46,8 +46,16 @@ export function ResearchSetting({ checked, defaultOpen = false }: { checked: boo
       What gets shared? <Icon name="chevron" size={16} />
     </button>
     <div id={details} hidden={!open}>
-      <p>We study how people tune the same headphones. When you export, we save the date, app version, a random per-session preset ID to avoid duplicate exports and group later edits of the same preset, headphone model if listed, starting target, sweep settings, marks (including tone or pink noise) and strength estimates, listening choices, whether Balance was finished early, fine adjustments, upper EQ limit, export mode and filter limit, and EQ curves.</p>
-      <p>If you review Sweep marks, we include which marks you checked together, the type and order of each check, how much you kept or whether you heard a tie, and any automatic rebalancing.</p>
+      <p>We study how people tune the same headphones. When you export, we save:</p>
+      <ul>
+        <li>The date and app version</li>
+        <li>A random per-session preset ID, to avoid duplicate exports and group later edits of the same preset</li>
+        <li>Your headphone model if listed, and starting target</li>
+        <li>Sweep settings, marks (including tone or pink noise) and strength estimates</li>
+        <li>Listening choices, fine adjustments and whether you finished Balance early</li>
+        <li>Upper EQ limit, export mode, filter limit and EQ curves</li>
+      </ul>
+      <p>If you review sweep marks, we include which marks you checked together, the type and order of each check, how much you kept or whether you heard a tie, and any automatic rebalancing.</p>
       <p>For saved comparisons, we include how many different local files you played, whether you used tab audio and how many rounds these counts cover. We can’t identify songs in a shared tab.</p>
       <p>Ratings and comments are only sent through Give feedback. A random code and the preset ID let us match feedback to this tuning if sharing is on when you send it.</p>
       <p>If you start with your own EQ, we note that it was imported and whether it had separate left/right channels, but leave out the headphone model, starting EQ and correction curve. We include how many manual filters are enabled, never their settings. Manual filter settings, music, file names and session names stay on your device. We don’t attach a location or user ID.</p>
@@ -121,7 +129,7 @@ async function sendTuning(session: Session, correction: Curve, preference: Curve
   } catch { return false }
 }
 
-const comparisons = [['stock', 'Compared with no EQ'], ['previousEQ', 'Compared with my previous EQ']] as const
+const comparisons = [['stock', 'Compared with no EQ'], ['previousEQ', 'Compared with your previous EQ']] as const
 const ratings = Object.keys(ratingLabels) as (keyof typeof ratingLabels)[]
 const empty: Feedback = { stock: null, previousEQ: null, comment: '' }
 
@@ -154,7 +162,6 @@ function FeedbackButton({ session, link, onSessionId }: { session: Session; link
     </button>
     {open && <Modal title="How does your new EQ sound?" close={() => setOpen(false)}>
       <form className="ex-feedback" onSubmit={event => { event.preventDefault(); void submit() }}>
-        <p>Rate either comparison, leave a comment, or do both.</p>
         {comparisons.map(([key, label]) => <div key={key}>
           <strong>{label}</strong>
           <div className="seg" role="group" aria-label={label}>
@@ -163,13 +170,13 @@ function FeedbackButton({ session, link, onSessionId }: { session: Session; link
           </div>
         </div>)}
         <label>
-          <span className="row"><strong>Comments</strong><small>{draft.comment.length} / {commentLimit}</small></span>
+          <span className="row"><strong>Comments</strong>{draft.comment.length > commentLimit * 0.8 && <small>{draft.comment.length} / {commentLimit}</small>}</span>
           <textarea rows={4} maxLength={commentLimit} value={draft.comment} disabled={sending}
-            placeholder="What changed? Is there anything you’d still adjust?"
+            placeholder="What sounds better? What would you still change?"
             onChange={event => edit({ comment: event.target.value })} />
         </label>
-        <small>{link ? 'Your feedback will be linked to this preset when you export it.' : 'Your tuning won’t be included.'} Please leave out personal details.</small>
-        {feedback === 'failed' && <p role="alert">Couldn’t send your feedback. Please try again.</p>}
+        <small>{link && 'Linked to your exported preset. '}Please skip personal details.</small>
+        {feedback === 'failed' && <p role="alert">Couldn’t send your feedback. Try again.</p>}
         <button className="primary" disabled={sending || !(draft.stock || draft.previousEQ || draft.comment.trim())}>
           {sending ? 'Sending…' : 'Send feedback'}
         </button>

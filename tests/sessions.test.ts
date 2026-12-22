@@ -6,7 +6,7 @@ import { coalesceSave, openSessions, stale, writeFailed, writer } from '../src/s
 import { modelPreset, replaceStartingEQ } from '../src/startingEQ'
 import { remember, undo } from '../src/sweep-history'
 import { reviewedLayers } from '../src/sweepReview'
-import { add } from '../src/grid'
+import { add, N } from '../src/grid'
 import { limitEQ, previewEQ } from '../src/upperEQ'
 
 const fixedResearchId = '11111111-1111-4111-8111-111111111111'
@@ -762,4 +762,28 @@ test('importSession preserves researchId on cross-device transfer and mints a fr
   delete legacy.researchId
   const importedLegacy = importSession(otherLibrary, JSON.stringify(legacy))
   expect(isUuidV4(importedLegacy.active.session.researchId)).toBe(true)
+})
+
+test('sweeps play at full strength unless they build on a starting EQ', () => {
+  const marks = [{ lo: 5200, hi: 6000, db: -4, excluded: false, pass: 1 }]
+  const reopen = (s: Session) => decodeSession(JSON.parse(JSON.stringify(s)))
+  const preset = { name: 'Diamond', base: Array(N).fill(2), startingTarget: 'Diamond' as const }
+  const start = initialLibrary(fresh())
+  expect(start.active.session.sweepMode).toBe('full')
+
+  // Choosing or removing a starting EQ before the first mark follows the default.
+  const chosen = editSession(start, preset)
+  expect(chosen.active.session.sweepMode).toBe('partial')
+  expect(editSession(chosen, { base: [], startingTarget: undefined }).active.session.sweepMode).toBe('full')
+
+  // With marks, a different starting EQ or model opens a new session instead.
+  const marked = editSession(start, { marks })
+  expect(changeStartingEQ(marked, preset, false).active.session.sweepMode).toBe('partial')
+  expect(changeStartingEQ(editSession(chosen, { marks }), { name: '', base: [] }, false).active.session.sweepMode).toBe('full')
+  expect(changeModel(editSession(chosen, { marks }), 'Other', false).active.session.sweepMode).toBe('full')
+
+  // An unmarked save picks up the new default. A marked one keeps what was heard.
+  expect(reopen({ ...fresh(), sweepMode: 'partial' }).sweepMode).toBe('full')
+  expect(reopen({ ...fresh(), sweepMode: 'partial', marks }).sweepMode).toBe('partial')
+  expect(reopen({ ...fresh(), ...preset, sweepMode: 'full', marks }).sweepMode).toBe('full')
 })

@@ -53,7 +53,7 @@ test('after Balance, estimates stay identical across preview, save, reload and e
 test('later counter-marks cannot revise the strength heard in an earlier music check', () => {
   const treble = { lo: 7800, hi: 8200, db: -5, pass: 1, excluded: false }
   const bass = { ...treble, lo: 100, hi: 150, db: 3 }
-  const s = { ...fresh(), marks: [bass, treble] }
+  const s: Session = { ...fresh(), sweepMode: 'partial', marks: [bass, treble] }
   const saved = withReview(s, { ...round, indices: [1, 0] }, 1)
   const next = [...s.marks, { ...treble, db: 5, pass: 2 }]
   const added = { ...saved, ...remember(saved, 2, next), pass: 2 }

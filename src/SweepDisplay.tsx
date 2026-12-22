@@ -134,17 +134,21 @@ export function SweepDisplay({ settings, view, reverse, playing, disabled, curso
   // Keep audio frames and pointer samples out of React. Repaint on a change of
   // ruler or mode even if the next sample is still at the same frequency.
   const paint = useMemo(() => {
-    let last = 0, second = -1, lastLo = 0, lastHi = 0
-    return (value: number) => {
+    let last = 0, second = -1, lastLo = 0, lastHi = 0, shown = 0, shownRange = '', shownAt = 0
+    // Digits blur when they change on every frame of a fast screen, so playback updates them
+    // about 60 times a second. The line still moves every frame, and a stop shows the exact value.
+    return (value: number, sampled = false) => {
       live.current = value
       const freq = clamp(value, low, high)
-      if (freq === last) return
+      const rounded = Math.round(freq), now = performance.now(), due = !sampled || now - shownAt >= 15
+      if (freq === last && rounded === shown) return
       const x = position(freq), extent = reverse ? 1 - x : x
       head.current!.style.transform = `translateX(${100 * x}cqw) translateX(-50%)`
       progress.current!.style.transform = `scaleX(${extent})`
       if (!loop) flag.current!.style.transform = over(x)
-      const rounded = Math.round(freq)
-      if (rounded !== Math.round(last)) {
+      if (due && rounded !== shown) {
+        shown = rounded
+        shownAt = now
         const text = number(rounded)
         readout.current!.textContent = text
         const slider = loop ? head.current! : chartNode.current!
@@ -160,9 +164,8 @@ export function SweepDisplay({ settings, view, reverse, playing, disabled, curso
         const { lo, hi } = capture(holding, end, settings, reverse)
         if (lo !== lastLo) heldBand.current!.style.left = `${100 * position(lo)}%`
         if (hi !== lastHi) heldBand.current!.style.right = `${100 - 100 * position(hi)}%`
-        if (Math.round(lo) !== Math.round(lastLo) || Math.round(hi) !== Math.round(lastHi)) {
-          detail.current!.textContent = `${number(lo)}–${number(hi)}`
-        }
+        const range = `${number(lo)}–${number(hi)}`
+        if (due && range !== shownRange) detail.current!.textContent = shownRange = range
         lastLo = lo
         lastHi = hi
       } else {
@@ -181,7 +184,7 @@ export function SweepDisplay({ settings, view, reverse, playing, disabled, curso
   const sample = useEffectEvent(() => {
     const frequency = player.frequency
     if (!frequency) { ended(); return false }
-    paint(frequency)
+    paint(frequency, true)
     return true
   })
   // Cancel the frame in the same commit that stops the sweep, before a

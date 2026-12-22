@@ -14,12 +14,18 @@ export type TelemetryPayload = {
   context?: TelemetryContext
 }
 
-const validHost = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/
+const label = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
+const tld = '(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59}[a-z0-9])'
+const validHost = new RegExp(`^(?:${label}\\.)+${tld}$`)
+const localTlds = new Set(['local', 'localhost', 'internal', 'lan'])
 const allowedKeys = new Set(['visit', 'activity', 'music', 'context'])
 
 export function validReferrer(value: unknown): value is string {
-  return typeof value === 'string' && value.length >= 1 && value.length <= 128
-    && (value === 'direct' || validHost.test(value))
+  if (typeof value !== 'string' || value.length < 1 || value.length > 128) return false
+  if (value === 'direct') return true
+  if (!validHost.test(value)) return false
+  const last = value.slice(value.lastIndexOf('.') + 1)
+  return !localTlds.has(last)
 }
 
 export function normalizeReferrer(raw: string, currentOrigin: string): string {

@@ -8,7 +8,7 @@ const events = [
   'balance_choice', 'balance_finish', 'fine_adjust', 'review_start', 'review_save', 'compare_heard',
   'full_copy', 'full_download', 'layer_copy', 'layer_download',
   'sweep_noise', 'manual_filter', 'manual_loudness', 'tab_loop', 'compare_blind', 'compare_match',
-  'export_balanced', 'export_compact', 'export_super_compact', 'export_precision', 'export_custom', 'export_split',
+  'export_balanced', 'export_compact', 'export_super_compact', 'export_precision', 'export_custom', 'export_editable', 'export_split',
   'err_tab_capture', 'err_file_decode', 'err_measurement_fetch', 'err_export_blocked', 'err_audio_context',
 ] as const
 export type Action = typeof events[number]

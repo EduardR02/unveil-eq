@@ -155,7 +155,12 @@ export function StartingSound({ session, update, dialog }: Props) {
     setStatus('checking')
     hasDiamond(model).then(available => {
       if (id === request.current) setStatus(available ? 'ready' : 'unavailable')
-    }, () => { if (id === request.current) setStatus('failed') })
+    }, () => {
+      if (id === request.current) {
+        countAction('err_measurement_fetch')
+        setStatus('failed')
+      }
+    })
     // A different model, stage or external preset change supersedes pending work.
     return () => { ++request.current }
   }, [model, diamond, savedDiamond, base, session.resume])

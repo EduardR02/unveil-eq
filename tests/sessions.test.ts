@@ -69,7 +69,9 @@ test('session files and independent duplicates keep manual filters, but Retry Ba
   ] }
   const library = initialLibrary(source)
   const restored = importSession(library, sessionJSON(library.active))
-  expect(restored.active.session).toEqual(source)
+  expect(isUuidV4(restored.active.session.researchId)).toBe(true)
+  expect(restored.active.session.researchId).not.toBe(source.researchId)
+  expect(restored.active.session).toEqual({ ...source, researchId: restored.active.session.researchId })
   const copy = duplicate(restored)
   expect(copy.active.session.researchId).not.toBe(source.researchId)
   expect(copy.active.session.manual).toEqual(source.manual)
@@ -78,7 +80,7 @@ test('session files and independent duplicates keep manual filters, but Retry Ba
   const retry = duplicate(restored, true)
   expect(retry.active.session.researchId).not.toBe(source.researchId)
   expect(retry.active.session).toEqual({ ...source, researchId: retry.active.session.researchId, choices: [], balanceEnd: undefined, manual: undefined, resume: 'Balance' })
-  expect(retry.others[0].session).toEqual(source)
+  expect(retry.others[0].session).toEqual(restored.active.session)
 })
 
 test('reviewed correction and balance survive downloads and duplicates; Retry restores the original Sweep', () => {
@@ -90,7 +92,9 @@ test('reviewed correction and balance survive downloads and duplicates; Retry re
   const library = initialLibrary(source)
   const restored = importSession(library, sessionJSON(library.active))
   const session = restored.active.session
-  expect(session).toEqual(source)
+  expect(isUuidV4(session.researchId)).toBe(true)
+  expect(session.researchId).not.toBe(source.researchId)
+  expect(session).toEqual({ ...source, researchId: session.researchId })
   const { correction, compensation } = reviewedLayers(session)
   expect(correction).toEqual(new Float64Array(source.base))
   expect(compensation.some(Boolean)).toBe(true)
@@ -107,7 +111,7 @@ test('reviewed correction and balance survive downloads and duplicates; Retry re
   const retry = duplicate(restored, true)
   expect(retry.active.session.reviews).toBeUndefined()
   expect(reviewedLayers(retry.active.session)).toEqual(reviewedLayers(tuned()))
-  expect(retry.others[0].session).toEqual(source)
+  expect(retry.others[0].session).toEqual(restored.active.session)
 })
 
 test('only changing the raw Sweep or starting EQ invalidates music reviews', () => {
@@ -273,10 +277,10 @@ test('the upper EQ limit survives copies, retry and downloads without changing t
   for (const upperHz of [8000, 17001, 20000]) {
     const limited = editSession(source, { upperHz })
     const restored = importSession(source, sessionJSON(limited.active))
-    expect(restored.active.session).toEqual({ ...tuned(), upperHz })
+    expect(restored.active.session).toEqual({ ...tuned(), researchId: restored.active.session.researchId, upperHz })
     expect(duplicate(restored).active.session.upperHz).toBe(upperHz)
     expect(duplicate(restored, true).active.session.upperHz).toBe(upperHz)
-    expect(editSession(restored, { upperHz: undefined }).active.session).toEqual(tuned())
+    expect(editSession(restored, { upperHz: undefined }).active.session).toEqual({ ...tuned(), researchId: restored.active.session.researchId })
   }
 })
 
@@ -284,7 +288,7 @@ test('an invalid upper EQ limit is dropped without losing calibration or limitin
   const source = initialLibrary(tuned())
   for (const upperHz of [null, '17000', 7999, 20001, 16500.5]) {
     const restored = importSession(source, JSON.stringify({ ...tuned(), upperHz }))
-    expect(restored.active.session).toEqual(tuned())
+    expect(restored.active.session).toEqual({ ...tuned(), researchId: restored.active.session.researchId })
   }
 })
 
@@ -578,7 +582,9 @@ test('mixed v1 records are repaired once so a rollback can read and edit every s
 
   expect(rollbackSession(data.get(2))).toEqual(recovery)
   expect(rollbackSession(data.get(3))).toEqual(source)
-  expect(importSession(store.library, sessionJSON(store.library.others[1])).active.session).toEqual(source)
+  const importedOther = importSession(store.library, sessionJSON(store.library.others[1])).active.session
+  expect(importedOther.researchId).not.toBe(source.researchId)
+  expect(importedOther).toEqual({ ...source, researchId: importedOther.researchId })
 
   const edited = editSession(switchSession(store.library, store.library.others[1]), { upperHz: 12000 })
   const dup = duplicate(edited)
@@ -598,7 +604,9 @@ test('repair quota failure preserves the database, downloads and the next save i
   expect(store.warning).toBe(writeFailed)
   expect(data).toEqual(records)
   expect(store.library.active.session).toEqual(recovery)
-  expect(importSession(store.library, sessionJSON(store.library.others[1])).active.session).toEqual(source)
+  const importedOther = importSession(store.library, sessionJSON(store.library.others[1])).active.session
+  expect(importedOther.researchId).not.toBe(source.researchId)
+  expect(importedOther).toEqual({ ...source, researchId: importedOther.researchId })
   await store.save!(deleteActive(store.library))
   expect(data.get(0)).toEqual({ revision: 4, ids: [1, 3] })
   expect(data.has(2)).toBe(false)
@@ -728,4 +736,30 @@ test('mark stimulus survives save, decode and undo while remaining optional on l
   const edited = remember(decoded, 0, [{ ...decoded.marks[0], db: -4 }, decoded.marks[1], decoded.marks[2]])
   const redecoded = decodeSession(JSON.parse(JSON.stringify({ ...decoded, ...edited })))
   expect(undo(redecoded).marks[0].stimulus).toBe('noise')
+})
+
+test('importSession preserves researchId on cross-device transfer and mints a fresh one on collision or legacy import', () => {
+  const source = tuned()
+  const file = sessionJSON(initialLibrary(source).active)
+
+  // Importing into a library with a different session preserves researchId (cross-device transfer).
+  const otherLibrary = initialLibrary(fresh())
+  const transferred = importSession(otherLibrary, file)
+  expect(transferred.active.session.researchId).toBe(source.researchId)
+
+  // Importing again into a library that already holds that researchId (active or in others) mints a new ID.
+  const collidingActive = importSession(transferred, file)
+  expect(isUuidV4(collidingActive.active.session.researchId)).toBe(true)
+  expect(collidingActive.active.session.researchId).not.toBe(source.researchId)
+
+  const switched = switchSession(collidingActive, collidingActive.others[0])
+  const collidingOther = importSession(switchSession(switched, switched.others[0]), file)
+  expect(isUuidV4(collidingOther.active.session.researchId)).toBe(true)
+  expect(collidingOther.active.session.researchId).not.toBe(source.researchId)
+
+  // Legacy JSON without researchId receives a newly minted UUID v4 on import.
+  const legacy = { ...source }
+  delete legacy.researchId
+  const importedLegacy = importSession(otherLibrary, JSON.stringify(legacy))
+  expect(isUuidV4(importedLegacy.active.session.researchId)).toBe(true)
 })

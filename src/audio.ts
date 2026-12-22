@@ -598,6 +598,8 @@ export class Player {
     return pitch(clock.from, clock.to, frame / clock.length, clock.linear)
   }
 
+  get playing(): boolean { return !!this.current }
+
   get playingLive(): boolean { return this.current?.kind === 'live' }
 
   get playingMusic(): boolean { return this.current?.kind === 'music' || this.current?.kind === 'live' }

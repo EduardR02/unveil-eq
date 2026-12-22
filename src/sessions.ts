@@ -145,6 +145,11 @@ export function sessionJSON({ session, title, legacyModel }: Entry) {
 export function importSession(library: Library, json: string) {
   const { sessionTitle, legacyModel, ...data } = JSON.parse(json)
   const session = decodeSession(data)
-  const title = typeof sessionTitle === 'string' && sessionTitle.trim() || session.name || 'Imported session'
-  return add(library, session, title, legacyModel === undefined || legacyModel === session.name ? missingModel(session) : undefined)
+  const collides = session.researchId !== undefined && (
+    library.active.session.researchId === session.researchId
+    || library.others.some(other => other.session.researchId === session.researchId)
+  )
+  const imported = !session.researchId || collides ? { ...session, researchId: newResearchId() } : session
+  const title = typeof sessionTitle === 'string' && sessionTitle.trim() || imported.name || 'Imported session'
+  return add(library, imported, title, legacyModel === undefined || legacyModel === imported.name ? missingModel(imported) : undefined)
 }

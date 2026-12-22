@@ -5,14 +5,14 @@ ALTER TABLE tunings ADD COLUMN state_hash TEXT;
 
 CREATE UNIQUE INDEX tunings_session_state
   ON tunings (session_id, state_hash)
-  WHERE session_id IS NOT NULL AND state_hash IS NOT NULL;
-
-CREATE INDEX tunings_session
-  ON tunings (session_id)
   WHERE session_id IS NOT NULL;
 
 -- Link feedback to a session even when an identical tuning was already stored.
 ALTER TABLE feedback ADD COLUMN session_id TEXT;
+
+CREATE INDEX feedback_session
+  ON feedback (session_id)
+  WHERE session_id IS NOT NULL;
 
 -- Coarse daily device and referrer counters. No per-visit rows or paths.
 CREATE TABLE device_daily (
@@ -76,10 +76,11 @@ CREATE VIEW daily_features AS
     sum(iif(event='export_super_compact', actions, 0)) AS export_super_compact,
     sum(iif(event='export_precision', actions, 0)) AS export_precision,
     sum(iif(event='export_custom', actions, 0)) AS export_custom,
+    sum(iif(event='export_editable', actions, 0)) AS export_editable,
     sum(iif(event='export_split', actions, 0)) AS export_split
   FROM activity WHERE event IN (
     'sweep_noise', 'manual_filter', 'manual_loudness', 'tab_loop',
     'compare_blind', 'compare_match',
     'export_balanced', 'export_compact', 'export_super_compact',
-    'export_precision', 'export_custom', 'export_split'
+    'export_precision', 'export_custom', 'export_editable', 'export_split'
   ) GROUP BY day;

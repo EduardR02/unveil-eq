@@ -81,12 +81,12 @@ export function Welcome({ session, title, go, choose, startOver, privacy }: {
         <button className="start-next" onClick={() => go(resume ?? 'Sweep')}>
           {resume ? `Resume ${resume}` : 'Start tuning'}<Icon name="next" size={22} />
         </button>
-        {resume || selected ? <>
+        {resume || selected ? <div className="start-secondary">
           <button className="ghost" onClick={startOver} title="Keep this tuning in Sessions and start a new one">
             <Icon name="rewind" size={17} />Start over
           </button>
           {cloud && privacy && <button type="button" className="start-privacy" aria-haspopup="dialog" onClick={privacy}>Privacy</button>}
-        </> : <small className="start-meta">
+        </div> : <small className="start-meta">
           ~15 min
           {cloud && privacy && <><span aria-hidden="true">·</span><button type="button" className="start-privacy" aria-haspopup="dialog" onClick={privacy}>Privacy</button></>}
         </small>}

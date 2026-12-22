@@ -255,7 +255,7 @@ function App({ store }: { store: SessionStore }) {
     if (!section) return
     section.open = true
     section.scrollIntoView({ block: 'start' })
-    section.focus({ preventScroll: true })
+    section.querySelector('summary')?.focus({ preventScroll: true })
   }, [dialog, privacyOpen])
   function activate(next: Library) {
     player.stop()
@@ -368,7 +368,7 @@ function App({ store }: { store: SessionStore }) {
       {dialog === 'guide' && visible && <><Guide />{output}</>}
       {dialog === 'headphones' && <StartingSound key={device} session={session} update={update} dialog={{ changeDevice, switchStartingEQ, close }} />}
       {dialog === 'settings' && <SettingsForm {...{ session, update, close }} />}
-      {cloud && dialog === 'settings' && <details className="stats" ref={privacySection} tabIndex={-1}>
+      {cloud && dialog === 'settings' && <details className="stats" ref={privacySection}>
         <summary className="row">Privacy and sharing <Icon name="chevron" size={16} /></summary>
         <ResearchSetting checked={researchEnabled} defaultOpen={privacyOpen} />
         <div className="siteStats">

@@ -17,6 +17,7 @@ test('ResearchSetting starts collapsed by default and opens its explanation when
   expect(expanded).toContain('aria-expanded="true"')
   expect(expanded).not.toContain('hidden=""')
   expect(expanded).toContain('We study how people tune the same headphones.')
+  expect(expanded).toContain('group later edits of the same preset')
 })
 
 test('Welcome shows ~15 min on fresh start and omits the cloud-only Privacy link in non-cloud builds', () => {
@@ -28,6 +29,7 @@ test('Welcome shows ~15 min on fresh start and omits the cloud-only Privacy link
   const resuming = renderToStaticMarkup(<Welcome session={{ ...fresh(), resume: 'Sweep' }} title="Session 1" go={noop} choose={noop} startOver={noop} privacy={noop} />)
   expect(resuming).toContain('Resume Sweep')
   expect(resuming).toContain('Start over')
+  expect(resuming).toContain('start-secondary')
   expect(resuming).not.toContain('~15 min')
   expect(resuming).not.toContain('start-privacy')
 })

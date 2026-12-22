@@ -4,6 +4,7 @@ import { clock, defaults, number, player, validRange, type Session, type Setting
 import { duration, linearDefault } from './sweep-time'
 import { flat, hz } from './grid'
 import { maxUpperHz, minUpperHz } from './upperEQ'
+import { countAction } from './traffic'
 import './upperLimit.css'
 
 const paths = {
@@ -105,6 +106,7 @@ export function Guide() {
       player.sweep(640, 1000, 4.5, curve, true, guidePeak, false, 0, signal)
     } catch {
       if (id !== token.current) return
+      countAction('err_audio_context')
       setPlaying(null)
       setError('Can’t play audio. Allow sound for this site and try again.')
     }

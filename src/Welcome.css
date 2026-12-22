@@ -40,12 +40,16 @@ main[data-step='Start'] {
   border-bottom: 2px solid currentColor;
 }
 .start-action .ghost { padding-inline: 0 }
+.start-secondary { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px 18px }
 .start-meta { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 6px }
 .start-privacy {
-  min-height: 0; padding: 2px 0; border: 0; border-radius: 2px;
+  position: relative; min-height: 0; padding: 2px 0; border: 0; border-radius: 2px;
   background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; line-height: 1.6;
   text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
   text-underline-offset: .22em; text-decoration-thickness: 1px;
+}
+@media (pointer: coarse) {
+  .start-privacy::after { content: ''; position: absolute; inset: -10px -8px }
 }
 @media (hover: hover) {
   .start .start-model:hover { background: transparent; border-color: var(--muted) }

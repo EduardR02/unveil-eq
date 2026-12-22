@@ -750,7 +750,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
         last.current = { loop: activeLoop, cursor, comparison, track: activeTrack }
       } else player.tune(curve, right, alternate, !!blindCue)
     } catch {
-      stop(); (frozen ? setLiveError : setError)('Playback failed. Try another track or a shorter loop.')
+      stop(); countAction('err_audio_context'); (frozen ? setLiveError : setError)('Playback failed. Try another track or a shorter loop.')
     }
   }, [active, run, liveMode, live, frozen, activeTrack, activeLoop, comparison, cursor, curve, right, alternate, blindCue, meter, stop])
 

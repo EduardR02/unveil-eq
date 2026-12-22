@@ -143,10 +143,10 @@
 @media (max-width: 900px) {
   .stage-head.ex-head { grid-template-columns: minmax(0, 1fr) }
   .ex-actions { grid-area: auto }
-}
-@media (max-width: 720px) {
   .ex-support { align-items: start; flex-direction: column }
   .ex-support-actions { width: 100%; justify-content: flex-start }
+}
+@media (max-width: 720px) {
   .ex-support-actions > :is(a, .ex-give) { flex: 1 1 160px }
   .ex-return strong { display: block }
 }

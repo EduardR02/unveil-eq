@@ -46,7 +46,7 @@ export function ResearchSetting({ checked, defaultOpen = false }: { checked: boo
       What gets shared? <Icon name="chevron" size={16} />
     </button>
     <div id={details} hidden={!open}>
-      <p>We study how people tune the same headphones. When you export, we save the date, app version, a random per-session preset ID to avoid duplicate exports, headphone model if listed, starting target, sweep settings, marks (including tone or pink noise) and strength estimates, listening choices, whether Balance was finished early, fine adjustments, upper EQ limit, export mode and filter limit, and EQ curves.</p>
+      <p>We study how people tune the same headphones. When you export, we save the date, app version, a random per-session preset ID to avoid duplicate exports and group later edits of the same preset, headphone model if listed, starting target, sweep settings, marks (including tone or pink noise) and strength estimates, listening choices, whether Balance was finished early, fine adjustments, upper EQ limit, export mode and filter limit, and EQ curves.</p>
       <p>If you review Sweep marks, we include which marks you checked together, the type and order of each check, how much you kept or whether you heard a tie, and any automatic rebalancing.</p>
       <p>For saved comparisons, we include how many different local files you played, whether you used tab audio and how many rounds these counts cover. We can’t identify songs in a shared tab.</p>
       <p>Ratings and comments are only sent through Give feedback. A random code and the preset ID let us match feedback to this tuning if sharing is on when you send it.</p>
@@ -97,7 +97,9 @@ function current(session: Session) {
 function update(session: Session, change: Partial<Pick<Contribution, 'draft' | 'research' | 'feedback'>>) {
   const entry = { ...(current(session) ?? { session, ref: newResearchId() }), ...change }
   contributions.set(session.choices, entry)
-  for (const refresh of listeners) refresh()
+  if ('draft' in change || 'feedback' in change) {
+    for (const refresh of listeners) refresh()
+  }
   return entry.ref
 }
 
@@ -166,7 +168,7 @@ function FeedbackButton({ session, link, onSessionId }: { session: Session; link
             placeholder="What changed? Is there anything you’d still adjust?"
             onChange={event => edit({ comment: event.target.value })} />
         </label>
-        <small>{link ? 'Your feedback will be linked to this tuning if you share it for research.' : 'Your tuning won’t be included.'} Please leave out personal details.</small>
+        <small>{link ? 'Your feedback will be linked to this preset when you export it.' : 'Your tuning won’t be included.'} Please leave out personal details.</small>
         {feedback === 'failed' && <p role="alert">Couldn’t send your feedback. Please try again.</p>}
         <button className="primary" disabled={sending || !(draft.stock || draft.previousEQ || draft.comment.trim())}>
           {sending ? 'Sending…' : 'Send feedback'}

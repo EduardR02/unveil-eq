@@ -5,6 +5,7 @@ import { combinedGain, combinedLabel, exportModes, filterLimit, maxCustomFilters
 import type { Compiled, ExportFit, Layer, Scope } from './peq'
 import { db, exportRates, number, saveFile, type Session, type Stage } from './session'
 import { useResearch } from './Research'
+import { exportSummary } from './tuningResearch'
 import { countAction } from './traffic'
 import type { Action } from './activity'
 import { Icon, UpperLimit, validUpperLimit } from './ui'
@@ -24,12 +25,13 @@ type Props = {
 type Trace = { label: string; tone: 'fit' | 'target' | 'fit-right' | 'target-right' | 'correction' | 'preference' | 'manual' | 'error'; curve: Curve }
 
 const modes = Object.keys(exportModes) as (keyof typeof exportModes)[]
-const exportModeAction: Partial<Record<ExportFit['mode'], Action>> = {
+const exportModeAction: Record<ExportFit['mode'], Action> = {
   balanced: 'export_balanced',
   compact: 'export_compact',
   superCompact: 'export_super_compact',
   precision: 'export_precision',
   custom: 'export_custom',
+  editable: 'export_editable',
   split: 'export_split',
 }
 
@@ -196,15 +198,8 @@ export function Export({ session, saved, title, correction, preference, manual, 
   function exported(method: 'copy' | 'download') {
     if (guide.current) guide.current.open = true
     countAction(`${scope === 'both' ? 'full' : 'layer'}_${method}`)
-    const modeAction = exportModeAction[mode]
-    if (modeAction) countAction(modeAction)
-    const manualFilters = session.manual?.reduce((n, f) => n + Number(f.enabled), 0) ?? 0
-    research?.onExport({
-      mode,
-      scope,
-      filterLimit: limit !== undefined && Number.isFinite(limit) ? limit : null,
-      manualFilters,
-    })
+    if (!manualOnly) countAction(exportModeAction[mode])
+    research?.onExport(exportSummary(session, scope))
   }
   function download() {
     const safeTitle = title.replace(/[^\p{L}\p{N} -]/gu, '_').trim() || 'Unveil EQ'

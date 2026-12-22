@@ -11,16 +11,18 @@ const columns = 2 * N
 // matching bundled tracks' headroom without clipping.
 const TARGET_REFERENCE = 0.0144
 
-export function canCaptureTab(): boolean {
-  if (typeof navigator === 'undefined') return false
-  if (typeof navigator.mediaDevices?.getDisplayMedia !== 'function') return false
-  const uaData = (navigator as Navigator & {
-    userAgentData?: { mobile?: boolean; brands?: ReadonlyArray<{ brand: string }> }
-  }).userAgentData
-  if (uaData?.mobile) return false
-  const ua = navigator.userAgent || ''
+export type TabCaptureNavigator = Pick<Navigator, 'userAgent' | 'mediaDevices'> & {
+  userAgentData?: { mobile?: boolean; brands?: ReadonlyArray<{ brand: string }> }
+  maxTouchPoints?: number
+}
+
+export function canCaptureTab(nav: TabCaptureNavigator | undefined = typeof navigator !== 'undefined' ? navigator : undefined): boolean {
+  if (!nav) return false
+  if (typeof nav.mediaDevices?.getDisplayMedia !== 'function') return false
+  if (nav.userAgentData?.mobile) return false
+  const ua = nav.userAgent || ''
   if (/Android|iPhone|iPad|iPod|Mobile|Tablet|Firefox/i.test(ua)) return false
-  const chromium = uaData?.brands?.some(b => /Chrom|Edge|Opera/i.test(b.brand)) || /\b(?:Chrome|Chromium|Edg)\//i.test(ua)
+  const chromium = nav.userAgentData?.brands?.some(b => /Chrom|Edge|Opera/i.test(b.brand)) || /\b(?:Chrome|Chromium|Edg)\//i.test(ua)
   return Boolean(chromium)
 }
 

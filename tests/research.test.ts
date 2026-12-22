@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test'
 import { flat } from '../src/grid'
 import { focusDirection, preference, rangeDirection } from '../src/inference'
 import { decodeSession, fresh, type Session } from '../src/session'
-import { tuningPayload } from '../src/tuningResearch'
+import { tuningPayload, tuningStateHash } from '../src/tuningResearch'
 import { fileNumbers, listeningSummary, picks } from '../src/listening'
 import worker from '../worker'
 import { activityDelta, startSource, type ActivityHistory } from '../src/activity'
@@ -369,6 +369,7 @@ test('batched /api/telemetry updates traffic, device, referrer, activity and mus
         ['start_none', 1, 1, 1],
         ['start_any', 1, 1, 1],
         ['export_balanced', 1, 1, 1],
+        ['export_editable', 2, 1, 1],
         ['err_file_decode', 2, 1, 1],
       ],
       music: [['add:files', 1], ['play:file', 2]],
@@ -400,8 +401,13 @@ test('batched /api/telemetry updates traffic, device, referrer, activity and mus
       { host: 'reddit.com', visits: 1, browsers: 1 },
     ])
     expect(db.query('SELECT * FROM daily_features').get()).toMatchObject({
-      sweep_noise: 1, compare_blind: 1, export_balanced: 1,
+      sweep_noise: 1, compare_blind: 1, export_balanced: 1, export_editable: 2,
     })
+    const indexes = db.query("SELECT name FROM sqlite_master WHERE type='index'").all() as { name: string }[]
+    const indexNames = indexes.map(r => r.name)
+    expect(indexNames).toContain('tunings_session_state')
+    expect(indexNames).toContain('feedback_session')
+    expect(indexNames).not.toContain('tunings_session')
     expect(db.query('SELECT * FROM daily_errors').get()).toMatchObject({
       file_decode: 2, audio_context: 1, tab_capture: 0, measurement_fetch: 0, export_blocked: 0,
     })
@@ -423,6 +429,11 @@ test('/api/telemetry enforces validation, size limit, origin and rate limits', a
       { visit: [1, 1, 1, 0, 0], context: { device: 'tablet', tabAudio: false, referrer: 'direct' } },
       { visit: [1, 1, 1, 0, 0], context: { device: 'desktop', tabAudio: true, referrer: 'https://reddit.com/r/headphones' } },
       { visit: [1, 1, 1, 0, 0], context: { device: 'desktop', tabAudio: true, referrer: 'localhost' } },
+      { visit: [1, 1, 1, 0, 0], context: { device: 'desktop', tabAudio: true, referrer: '127.0.0.1' } },
+      { visit: [1, 1, 1, 0, 0], context: { device: 'desktop', tabAudio: true, referrer: '192.168.1.5' } },
+      { visit: [1, 1, 1, 0, 0], context: { device: 'desktop', tabAudio: true, referrer: 'mybox.local' } },
+      { visit: [1, 1, 1, 0, 0], context: { device: 'desktop', tabAudio: true, referrer: 'corp.internal' } },
+      { visit: [1, 1, 1, 0, 0], context: { device: 'desktop', tabAudio: true, referrer: 'router.lan' } },
       { activity: [] },
       { activity: [['open', 0, 0, 0]] },
       { activity: [['open', 1, 2, 0]] },
@@ -485,5 +496,9 @@ test('server-side state_hash deduplicates re-exports across reloads/builds while
     expect(db.query('SELECT DISTINCT t.session_id, f.stock, f.comment FROM feedback f JOIN tunings t ON f.session_id = t.session_id').all()).toEqual([
       { session_id: sid, stock: 'better', comment: 'Cleaner treble' },
     ])
+
+    // Canonical state hashing ignores explicit undefined properties just like JSON.stringify.
+    const withUndefined = { ...first, settings: { ...first.settings, linearSeconds: undefined } }
+    expect(await tuningStateHash(withUndefined)).toBe(await tuningStateHash(first))
   } finally { db.close() }
 })

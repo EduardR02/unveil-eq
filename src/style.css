@@ -190,7 +190,7 @@ dialog::backdrop { background: #000a }
   .settingsForm .upperLimit .row > .row { padding-left: 25px }
 }
 
-.stats { border-top: 1px solid var(--line); padding-top: 6px }
+.stats { border-top: 1px solid var(--line); padding-top: 6px; scroll-margin-top: 16px }
 .stats summary { min-height: 42px; cursor: pointer; color: var(--muted); font-size: 14px; font-weight: 680; list-style: none }
 .stats summary::-webkit-details-marker { display: none }
 .stats[open] summary { color: var(--fg) }

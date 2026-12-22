@@ -27,10 +27,10 @@ export function useResearchEnabled() {
   return useSyncExternalStore(subscribe, enabled)
 }
 
-export function ResearchSetting({ checked, status }: { checked: boolean; status?: Status }) {
+export function ResearchSetting({ checked, defaultOpen = false }: { checked: boolean; defaultOpen?: boolean }) {
   const hint = useId()
   const details = useId()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(defaultOpen)
   function toggle() {
     try {
       if (checked) localStorage.setItem(preferenceKey, '1')
@@ -41,12 +41,7 @@ export function ResearchSetting({ checked, status }: { checked: boolean; status?
   if (privacySignal) return <p className="research">Your browser’s privacy settings turned off research sharing.</p>
   return <div className="research">
     <label><input type="checkbox" checked={checked} onChange={toggle} aria-describedby={hint} />Share my tunings for research</label>
-    <p id={hint} role="status" className="research-hint">
-      <span aria-hidden={!!status}>Applies to every full preset you copy or download in this browser.</span>
-      {status && (status === 'failed'
-        ? <span className="research-error">Sharing failed. Copy or download again to retry.</span>
-        : <span><span className="research-receipt">{status === 'sent' ? 'Tuning shared.' : 'Sharing…'}</span> Applies to all full presets in this browser.</span>)}
-    </p>
+    <p id={hint}>Applies to every full preset you copy or download in this browser.</p>
     <button type="button" className="ghost" aria-expanded={open} aria-controls={details} onClick={() => setOpen(!open)}>
       What gets shared? <Icon name="chevron" size={16} />
     </button>
@@ -163,7 +158,6 @@ function FeedbackButton({ session, link }: { session: Session; link: boolean }) 
 
 export function useResearch(session: Session, correction: Curve, preference: Curve, full: boolean) {
   const checked = useResearchEnabled()
-  const status = useSyncExternalStore(watchContribution, () => current(session)?.research)
   if (!cloud) return null
   const hasTuning = session.marks.length > 0 || session.choices.length > 0
   function onExport() {
@@ -174,8 +168,5 @@ export function useResearch(session: Session, correction: Curve, preference: Cur
       if (current(session)?.ref === ref) update(session, { research: sent ? 'sent' : 'failed' })
     })
   }
-  return { onExport, control: <>
-    <ResearchSetting checked={checked} status={checked && full ? status : undefined} />
-    {full && <FeedbackButton session={session} link={checked && hasTuning} />}
-  </> }
+  return { onExport, feedback: full ? <FeedbackButton session={session} link={checked && hasTuning} /> : null }
 }

@@ -155,6 +155,8 @@ function App({ store }: { store: SessionStore }) {
   const stats = useTraffic(stage, session)
   const researchEnabled = useResearchEnabled()
   const [dialog, setDialog] = useState<Dialog | null>(null)
+  const [privacyOpen, setPrivacyOpen] = useState(false)
+  const privacySection = useRef<HTMLDetailsElement>(null)
   const [visible, setVisible] = useState(!document.hidden)
   const [level, setLevel] = useState(initialVolume)
   const liveLevel = useRef(initialVolume)
@@ -230,7 +232,28 @@ function App({ store }: { store: SessionStore }) {
       setStudio('open')
     }
   }, [device, session.resume, update])
-  function close() { if (!pending) setDialog(null) }
+  const openDialog = useCallback((next: Dialog) => {
+    setPrivacyOpen(false)
+    setDialog(next)
+  }, [])
+  function openPrivacy() {
+    setPrivacyOpen(true)
+    setDialog('settings')
+  }
+  function close() {
+    if (!pending) {
+      setPrivacyOpen(false)
+      setDialog(null)
+    }
+  }
+  useLayoutEffect(() => {
+    if (dialog !== 'settings' || !privacyOpen) return
+    const section = privacySection.current
+    if (!section) return
+    section.open = true
+    section.scrollIntoView({ block: 'start' })
+    section.focus({ preventScroll: true })
+  }, [dialog, privacyOpen])
   function activate(next: Library) {
     player.stop()
     current.current = next
@@ -269,7 +292,7 @@ function App({ store }: { store: SessionStore }) {
     void persist(next, 'transaction')
     return true
   }
-  function sessions() { setDialog('sessions') }
+  function sessions() { openDialog('sessions') }
   function startOver() {
     const next = newSession(current.current, '')
     activate(next)
@@ -321,7 +344,7 @@ function App({ store }: { store: SessionStore }) {
           </button>)}</nav>
         <div className="appControls">{output}
           <button className="ghost sessionsButton" aria-haspopup="dialog" onClick={sessions}>Sessions</button>
-          <button className="icon ghost" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={() => setDialog('settings')}><Icon name="settings" size={20} /></button>
+          <button className="icon ghost" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={() => openDialog('settings')}><Icon name="settings" size={20} /></button>
           <a className="button icon ghost" href="https://github.com/EduardR02/unveil-eq" target="_blank" rel="noopener noreferrer"
             title="View source on GitHub" aria-label="View source on GitHub">
             <img src="./github.svg" width="20" height="20" alt="" />
@@ -331,9 +354,9 @@ function App({ store }: { store: SessionStore }) {
     </header>
     <main ref={main} tabIndex={-1} aria-label={stage} data-step={stage}>
       {warning && <p className="notice" role="alert">{warning} {warning !== stale && 'Download your work in Sessions before leaving.'}</p>}
-      {stage === 'Start' && <Welcome {...{ session, go, title, startOver }} choose={() => setDialog('headphones')} />}
+      {stage === 'Start' && <Welcome {...{ session, go, title, startOver }} choose={() => openDialog('headphones')} privacy={openPrivacy} />}
       {studio !== 'closed' && <div hidden={studio === 'hidden'}>
-        <Studio key={device} {...{ session, title, update, go }} shown={studio === 'open'} open={setDialog} muted={level === 0}
+        <Studio key={device} {...{ session, title, update, go }} shown={studio === 'open'} open={openDialog} muted={level === 0}
           saved={stage === 'Export' && !!store.save && !unsaved && !warning}
           active={studio === 'open' && !dialog && (visible || player.playingLive)} />
       </div>}
@@ -342,9 +365,9 @@ function App({ store }: { store: SessionStore }) {
       {dialog === 'guide' && visible && <><Guide />{output}</>}
       {dialog === 'headphones' && <StartingSound key={device} session={session} update={update} dialog={{ changeDevice, switchStartingEQ, close }} />}
       {dialog === 'settings' && <SettingsForm {...{ session, update, close }} />}
-      {cloud && dialog === 'settings' && <details className="stats">
+      {cloud && dialog === 'settings' && <details className="stats" ref={privacySection} tabIndex={-1}>
         <summary className="row">Privacy and sharing <Icon name="chevron" size={16} /></summary>
-        <ResearchSetting checked={researchEnabled} />
+        <ResearchSetting checked={researchEnabled} defaultOpen={privacyOpen} />
         <div className="siteStats">
           {stats.privacySignal ? <p>Site statistics are off because of your browser’s privacy settings.</p>
             : <label><input type="checkbox" checked={stats.enabled} onChange={stats.toggle} />Include my activity in site statistics</label>}
@@ -355,7 +378,7 @@ function App({ store }: { store: SessionStore }) {
         </div>
       </details>}
       {dialog === 'sessions' && <Sessions {...{ library, apply, pending, warning }} damaged={store.damaged}
-        headphones={() => setDialog('headphones')} />}
+        headphones={() => openDialog('headphones')} />}
     </Modal>}
   </>
 }

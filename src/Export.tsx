@@ -219,14 +219,16 @@ export function Export({ session, saved, title, correction, preference, manual, 
         <Icon name="check" size={16} />
         <span><strong>Saved in this browser.</strong> New EQs take time to get used to, so come back anytime if something still sounds off.</span>
       </p>}
-      <aside className="ex-support" aria-label="Support Unveil EQ">
+      <aside className="ex-support" aria-label={research?.feedback ? 'Support and feedback' : 'Support Unveil EQ'}>
         <p><strong>We spend hundreds or even thousands chasing better sound.</strong>
           If you’re enjoying your headphones more, I’d appreciate your support.</p>
-        <a className="button" href="https://ko-fi.com/eduardsstudio" target="_blank" rel="noopener noreferrer">
-          Support on Ko-fi <Icon name="next" size={16} />
-        </a>
+        <div className="ex-support-actions">
+          {research?.feedback}
+          <a className="button" href="https://ko-fi.com/eduardsstudio" target="_blank" rel="noopener noreferrer">
+            Support on Ko-fi <Icon name="next" size={16} />
+          </a>
+        </div>
       </aside>
-      {research && <div className="ex-sharing">{research.control}</div>}
     </div>
     {!flat && !text && !failed && <div className="ex-status row wrap" role="status">
       {blocked && limit !== undefined ? <>

@@ -1,41 +1,29 @@
 .ex { accent-color: var(--pink) }
 .stage-head.ex-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 24px; margin-bottom: 16px }
-.ex-head h1 + p, .ex-return, .ex-support p { font-size: 14px }
+.ex-head h1 + p, .ex-return, .ex-support > p { font-size: 14px }
 .ex-actions { grid-area: 1 / 2; display: flex; flex-wrap: wrap; gap: 8px }
 .ex-actions button:disabled { pointer-events: none }
 .ex-return { grid-column: 1 / -1; display: flex; gap: 8px; align-items: start }
 .ex-return svg { color: var(--mint); margin-top: 3px }
-.ex-return strong, .ex-support strong { color: var(--fg); font-weight: 650 }
-.ex-support, .ex-sharing {
+.ex-return strong, .ex-support > p strong { color: var(--fg); font-weight: 650 }
+.ex-support {
   grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between;
   gap: 12px 24px; border-top: 1px solid var(--line); padding-top: 16px;
 }
-.ex-support strong { display: block; font-size: 15px; margin-bottom: 2px }
-.ex-support a {
+.ex-support > p strong { display: block; font-size: 15px; margin-bottom: 2px }
+.ex-support-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; flex: none }
+.ex-support-actions > a {
   flex: none; color: var(--mint); background: color-mix(in srgb, var(--mint) 10%, var(--bg));
   border-color: color-mix(in srgb, var(--mint) 45%, var(--line)); font-weight: 720;
 }
-.ex-support a svg { transform: rotate(-45deg) }
-.ex-support a:hover { color: var(--bg); background: var(--mint); border-color: transparent }
+.ex-support-actions > a svg { transform: rotate(-45deg) }
+.ex-support-actions > a:hover { color: var(--bg); background: var(--mint); border-color: transparent }
 @media (min-width: 901px) {
-  .ex-actions .primary:not([data-step]), .ex-support a, .ex-give { min-width: 176px }
+  .ex-actions .primary:not([data-step]), .ex-support-actions > a { min-width: 176px }
 }
-.ex-sharing .research { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2px 12px }
-.ex-sharing .research label { margin-bottom: 0 }
-.ex-sharing .research > :is(p, div) { grid-column: 1 / -1 }
-.ex-sharing .research button {
-  grid-area: 1 / 2; justify-self: start; padding: 2px 6px; min-height: 28px;
-  margin: 0; font-size: 13px; color: var(--muted);
-}
-.ex-sharing .research button:hover, .ex-sharing .research button[aria-expanded=true] { color: var(--pink) }
-.research-hint { display: grid }
-.research-hint > span { grid-area: 1 / 1 }
-.research-hint > [aria-hidden=true] { visibility: hidden }
-.research-receipt { color: var(--mint) }
-.research-error { color: var(--amber) }
 .ex-give { flex: none; background: transparent }
-.ex-thanks { display: flex; align-items: center; gap: 8px; color: var(--mint); font-size: 14px; white-space: nowrap }
-.ex-sharing dialog { width: min(568px, 100% - 24px) }
+.ex-thanks { display: flex; align-items: center; gap: 8px; padding-inline: 4px; color: var(--mint); font-size: 14px; white-space: nowrap }
+.ex-support dialog { width: min(568px, 100% - 24px) }
 .ex-feedback { display: grid; gap: 22px; font-size: 14px }
 .ex-feedback > p { margin-top: -10px }
 .ex-feedback .seg, .ex-feedback textarea { width: 100%; margin-top: 8px }
@@ -157,13 +145,10 @@
   .ex-actions { grid-area: auto }
 }
 @media (max-width: 720px) {
-  .ex-sharing, .ex-support { align-items: start; flex-direction: column }
-  .ex-support a { width: 100% }
+  .ex-support { align-items: start; flex-direction: column }
+  .ex-support-actions { width: 100%; justify-content: flex-start }
+  .ex-support-actions > :is(a, .ex-give) { flex: 1 1 160px }
   .ex-return strong { display: block }
-  .ex-sharing .research { display: block }
-  .ex-sharing .research label { margin-bottom: 4px }
-  .ex-sharing .research button { margin: 6px 0 0 20px; min-height: 32px }
-  .ex-give, .ex-thanks { margin-left: 27px }
 }
 @media (max-width: 780px) {
   .ex-settings-summary { grid-column: 1 / -1 }

@@ -11,7 +11,7 @@ import type { MusicProfile } from './musicProfile'
 import type { Comparison } from './loudness'
 import type { ChoiceRange } from './inference'
 import { clock, idCurve, player, type Session } from './session'
-import { countMusic } from './traffic'
+import { countAction, countMusic } from './traffic'
 import { MusicPrompt, SongArea, SongChoice, SongPicker } from './SongChoice'
 import { Icon } from './ui'
 import './deck.css'
@@ -538,11 +538,13 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       const id = ++playId.current
       intent.current = canPlay ? 'play' : null
       setRun(canPlay ? id : null)
+      if (!canPlay) countAction('err_audio_context')
       setLiveError(canPlay ? '' : 'Tab connected, but audio couldn’t start. Check your output device and unmute.')
     } catch (err) {
       const name = err instanceof DOMException || err instanceof Error ? err.name : ''
       const message = err instanceof Error ? err.message : ''
       if (name === 'AbortError' || name === 'NotAllowedError') return
+      countAction('err_tab_capture')
       setLiveError(message || 'Couldn’t capture tab audio. Keep “Share tab audio” checked and try again.')
     } finally {
       capturing.current = false
@@ -562,7 +564,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       // A muted tab can have a suspended worklet with a valid buffered clip.
       const awake = await unlockOutput()
       if (!mounted.current || ac.signal.aborted || liveRef.current?.stream !== currentLive.stream) return
-      if (!awake) { setLiveError('Couldn’t start audio. Check your output device and try again.'); return }
+      if (!awake) { countAction('err_audio_context'); setLiveError('Couldn’t start audio. Check your output device and try again.'); return }
       recorder.setRecording(false)
       const snap = await recorder.snapshot()
       if (!mounted.current || ac.signal.aborted || liveRef.current?.stream !== currentLive.stream) return
@@ -580,10 +582,11 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       const canPlay = !intent.current || await unlockOutput()
       if (!mounted.current || ac.signal.aborted) return
       if (document.hidden) stop()
-      else if (!canPlay && id === playId.current) { stop(); setLiveError(outputError) }
+      else if (!canPlay && id === playId.current) { stop(); countAction('err_audio_context'); setLiveError(outputError) }
       last.current = null
       lastLive.current = null
       setFrozen({ track: prepared, label: currentLive.label })
+      countAction('tab_loop')
       setManual(null)
       setCursor({ at: 0 })
       return true
@@ -607,7 +610,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     const id = playId.current
     const awake = await unlockOutput()
     if (!mounted.current || id !== playId.current || current !== liveRef.current) return
-    if (!awake) { setLiveError('Couldn’t resume live audio. Check your output device and try again.'); return }
+    if (!awake) { countAction('err_audio_context'); setLiveError('Couldn’t resume live audio. Check your output device and try again.'); return }
     freezeAbort.current?.abort()
     last.current = null
     lastLive.current = null
@@ -671,11 +674,12 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       const id = playId.current
       const canPlay = !intent.current || await unlockOutput()
       if (request.signal.aborted) return
-      if (!canPlay && id === playId.current) { stop(); setError(outputError) }
+      if (!canPlay && id === playId.current) { stop(); countAction('err_audio_context'); setError(outputError) }
       setTrack(result)
     }, () => {
       if (request.signal.aborted) return
       stop()
+      countAction('err_file_decode')
       setError(`Couldn’t open ${source.name}. Try a shorter, unprotected WAV or MP3.`)
     })
     return () => request.abort()
@@ -691,6 +695,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     } catch {
       if (id === playId.current) {
         intent.current = null
+        countAction('err_audio_context')
         if (liveRef.current || frozenRef.current) setLiveError(outputError); else setError(outputError)
       }
     }
@@ -731,7 +736,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
           lastLive.current = { stream: live.stream, comparison }
         } else player.tune(curve, right, alternate, !!blindCue)
       } catch {
-        stop(); setLiveError('Live playback failed. Try re-capturing the tab.')
+        stop(); countAction('err_tab_capture'); setLiveError('Live playback failed. Try re-capturing the tab.')
       }
       return
     }

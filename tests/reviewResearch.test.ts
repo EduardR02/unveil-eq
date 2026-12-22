@@ -24,7 +24,7 @@ function contribution(source: Session) {
   const { correction, compensation } = reviewedLayers(source)
   const final = limitEQ(add(preference(source.choices), compensation), source.upperHz)
   const data = tuningPayload(source, limitEQ(correction, source.upperHz), final, [], ref)
-  if (data?.version !== 2) throw new Error('Missing reviewed tuning')
+  if (data?.version !== 4) throw new Error('Missing v4 tuning')
   return data
 }
 
@@ -38,13 +38,13 @@ test('estimated strengths are not listening votes, even if a later switch restor
   const payload = (source: Session) => tuningPayload(source, reviewedLayers(source).correction, preference(source.choices), [], ref)
   const data = payload(s)
   expect(validTuning(data)).toBe(true)
-  expect(data).toMatchObject({ version: 3, estimatedStrengths: [0.5, 0.75, null], reviews: [], sweepMode: 'partial' })
+  expect(data).toMatchObject({ version: 4, estimatedStrengths: [0.5, 0.75, null], reviews: [], sweepMode: 'partial' })
   for (const invalid of [[0.5, 0.75], [0.5, 0.75, 1], [0.5, 'private', null]]) {
     expect(validTuning({ ...data, estimatedStrengths: invalid })).toBe(false)
   }
   const switched = payload({ ...session, reviews: [{ guided: true, after: 1, strength: 1, indices: [1], local: 'scale', from: [0.75] }] })
   expect(validTuning(switched)).toBe(true)
-  if (switched?.version !== 3) throw new Error('Missing estimates')
+  if (switched?.version !== 4) throw new Error('Missing v4 payload')
   expect(switched).toMatchObject({ sweepMode: 'full', reviews: [{ mode: 4, from: [0.75] }] })
   for (const from of [[], [0.75, 0.6], ['private'], [2]]) {
     expect(validTuning({ ...switched, reviews: [{ ...switched.reviews[0], from }] })).toBe(false)
@@ -71,7 +71,8 @@ test('automatic rebalancing stays separate from guided and fine-tuned choices, e
   const privateData = contribution({ ...source, name: 'personal.txt', base: [...flat().fill(6)],
     originalEQ: { name: 'private', base: [...flat().fill(-4)] },
     manual: [{ type: 'PK', freq: 2345, q: 1, gain: 5, enabled: true }] })
-  expect(privateData).toEqual({ ...data, target: null, correction: null })
+  expect(privateData).toEqual({ ...data, target: null, correction: null, export: { ...data.export, manualFilters: 1 } })
+  expect(JSON.stringify(privateData)).not.toContain('2345')
   expect(validTuning(privateData)).toBe(true)
   expect(validTuning({ ...privateData, correction: data.correction })).toBe(false)
 })
@@ -89,10 +90,10 @@ test('a tied check followed by a paired edit sends only rounded review data, not
   ])
   expect(data.compensation).toBeNull()
   expect(validTuning({ ...data, compensation: data.preference })).toBe(false)
-  const unreviewed = tuningPayload({ ...session, reviews: [] }, flat(), preference(session.choices), [], ref)
+  const unreviewed = tuningPayload({ ...session, reviews: [] }, flat(), preference(session.choices), [], ref)!
   expect(validTuning(unreviewed)).toBe(true)
-  expect(unreviewed).not.toHaveProperty('reviews')
-  expect(validTuning({ ...unreviewed, reviews: data.reviews, compensation: null })).toBe(false)
+  expect(unreviewed.version === 4 && unreviewed.reviews).toEqual([])
+  expect(validTuning({ ...unreviewed, version: 1 })).toBe(false)
 })
 
 test('disabling a mark without auditioning is not a listening vote or proof of Balance completion', () => {
@@ -119,7 +120,26 @@ test('reject invalid, overlapping or excluded groups, impossible histories and n
     { after: 0 }, { after: 3 }, { guided: 1 }, { mode: 1 }, { mode: 'set' }, { strength: null }, { strength: 0.123 },
     { file: 'private' }, { second: { ...last.second, name: 'private' } }, { second: { ...last.second, strength: -1 } },
   ]) expect(validTuning({ ...data, reviews: [first, { ...last, ...invalid }] })).toBe(false)
-  for (const reviews of [[], [first, first], Array(257).fill(last)]) {
+  for (const reviews of [[first, first], Array(257).fill(last)]) {
     expect(validTuning({ ...data, reviews })).toBe(false)
   }
+})
+
+test('validTuning remains backwards-compatible with legacy v1, v2 and v3 payloads', () => {
+  const v4 = contribution({ ...session, reviews: [tie] })
+  const { sessionId: _s, build: _b, finishedEarly: _fe, imported: _imp, stereo: _st, export: _ex, ...v3Body } = v4
+  const v3 = { ...v3Body, version: 3 }
+  expect(validTuning(v3)).toBe(true)
+
+  const { sweepMode: _sm, estimatedStrengths: _es, ...v2Body } = v3
+  const v2 = { ...v2Body, version: 2 }
+  expect(validTuning(v2)).toBe(true)
+
+  const { reviews: _r, compensation: _c, ...v1Body } = v2
+  const v1 = { ...v1Body, version: 1 }
+  expect(validTuning(v1)).toBe(true)
+
+  // Stimulus is only allowed in v4, not legacy versions.
+  expect(validTuning({ ...v1, marks: [{ ...v1.marks[0], stimulus: 'noise' }, ...v1.marks.slice(1)] })).toBe(false)
+  expect(validTuning({ ...v4, marks: [{ ...v4.marks[0], stimulus: 'noise' }, ...v4.marks.slice(1)] })).toBe(true)
 })

@@ -1,7 +1,8 @@
 import { clamp, flat, hz, index, N, OCT } from './grid'
 import type { Curve } from './grid'
 
-export type Mark = { lo: number; hi: number; db: number; excluded: boolean; pass: number }
+export type Stimulus = 'tone' | 'noise'
+export type Mark = { lo: number; hi: number; db: number; excluded: boolean; pass: number; stimulus?: Stimulus }
 export type ChoiceRange = { lowHz: number; highHz: number }
 export type Choice = { direction: number[]; value: number | null; range?: ChoiceRange; fineTune?: boolean }
 

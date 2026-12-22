@@ -15,6 +15,17 @@ function shortHash(bytes: Uint8Array) {
   return new Bun.CryptoHasher('sha256').update(bytes).digest('hex').slice(0, 8)
 }
 
+function gitBuild(): string | null {
+  try {
+    const out = Bun.spawnSync(['git', 'rev-parse', '--short', 'HEAD'])
+    const sha = out.exitCode === 0 ? out.stdout.toString().trim() : ''
+    return /^[a-zA-Z0-9._-]{1,16}$/.test(sha) ? sha : null
+  } catch {
+    return null
+  }
+}
+const appBuild = production ? gitBuild() : 'dev'
+
 const externalFonts: Bun.BunPlugin = {
   name: 'external-fonts',
   setup(build) {
@@ -75,6 +86,7 @@ async function bundle() {
   const baseDefine = {
     'process.env.NODE_ENV': JSON.stringify(production ? 'production' : 'development'),
     CLOUD_BUILD: String(cloud),
+    APP_BUILD: JSON.stringify(appBuild),
   }
   const workers = await Bun.build({
     entrypoints: ['src/fit.worker.ts', 'src/track.worker.ts', 'src/live-ring.worklet.ts'],

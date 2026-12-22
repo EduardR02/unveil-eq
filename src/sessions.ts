@@ -1,4 +1,4 @@
-import { decodeSession, fresh, startingFit, type Session } from './session'
+import { decodeSession, fresh, newResearchId, startingFit, type Session } from './session'
 import { modelPreset, sameBase, startingLabel, type StartingPreset } from './startingEQ'
 import { retainedReviews, trimReviewUndo } from './sweep-history'
 
@@ -100,6 +100,7 @@ export function editSession(library: Library, changes: Partial<Session>): Librar
     session.fit = startingFit(session.fit, session.startingTarget)
     session.reviews = undefined
     session.sweepUndo = trimReviewUndo(session.sweepUndo)
+    session.researchId = newResearchId()
   } else if (session.sweepUndo?.length) {
     const reviews = session.marks === before.marks ? firstReplacement(before.reviews, session.reviews) : Infinity
     const choices = firstReplacement(before.choices, session.choices)
@@ -118,13 +119,13 @@ export function duplicate(library: Library, retry = false) {
   const { session, title, legacyModel } = library.active
   const copy = retry ? { ...session, choices: [], reviews: undefined, sweepUndo: trimReviewUndo(session.sweepUndo),
     manual: undefined, balanceEnd: undefined, finishedEarly: undefined, resume: 'Balance' as const } : session
-  return add(library, structuredClone(copy), `${title} · ${retry ? 'Balance' : 'Copy'}`, legacyModel)
+  return add(library, { ...structuredClone(copy), researchId: newResearchId() }, `${title} · ${retry ? 'Balance' : 'Copy'}`, legacyModel)
 }
 
 export function recover(library: Library, { name, base, stereo, startingTarget }: StartingPreset) {
   const { session, title } = library.active
   const restored = { ...session, name, base, stereo, startingTarget, fit: startingFit(session.fit, startingTarget), originalEQ: undefined,
-    reviews: undefined, sweepUndo: trimReviewUndo(session.sweepUndo) }
+    reviews: undefined, sweepUndo: trimReviewUndo(session.sweepUndo), researchId: newResearchId() }
   return add(library, restored, `${title} · ${startingLabel(restored)}`)
 }
 

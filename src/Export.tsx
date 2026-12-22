@@ -6,6 +6,7 @@ import type { Compiled, ExportFit, Layer, Scope } from './peq'
 import { db, exportRates, number, saveFile, type Session, type Stage } from './session'
 import { useResearch } from './Research'
 import { countAction } from './traffic'
+import type { Action } from './activity'
 import { Icon, UpperLimit, validUpperLimit } from './ui'
 import { CompareEQ, type LoadEQ } from './CompareEQ'
 import { channels } from './musicProfile'
@@ -18,10 +19,19 @@ type Props = {
   go: (stage: Stage) => void; onImport: LoadEQ | null
   scope: Scope; setScope: (scope: Scope) => void
   upperHz?: number; setUpperHz: (upperHz?: number) => void
+  onSessionId?: (id: string) => void
 }
 type Trace = { label: string; tone: 'fit' | 'target' | 'fit-right' | 'target-right' | 'correction' | 'preference' | 'manual' | 'error'; curve: Curve }
 
 const modes = Object.keys(exportModes) as (keyof typeof exportModes)[]
+const exportModeAction: Partial<Record<ExportFit['mode'], Action>> = {
+  balanced: 'export_balanced',
+  compact: 'export_compact',
+  superCompact: 'export_super_compact',
+  precision: 'export_precision',
+  custom: 'export_custom',
+  split: 'export_split',
+}
 
 function CompareFile({ onImport, flat = false }: { onImport: LoadEQ; flat?: boolean }) {
   return <details>
@@ -56,7 +66,7 @@ function LimitForm({ upperHz, setUpperHz, hasManual, imported }: Pick<Props, 'up
   </form>
 }
 
-export function Export({ session, saved, title, correction, preference, manual, compiled, failed, blocked, configure, go, onImport, scope, setScope, upperHz, setUpperHz }: Props) {
+export function Export({ session, saved, title, correction, preference, manual, compiled, failed, blocked, configure, go, onImport, scope, setScope, upperHz, setUpperHz, onSessionId }: Props) {
   const imported = session.startingTarget === 'Imported'
   const canSplit = imported && scope === 'both'
   const stereo = imported && (scope === 'both' || scope === 'correction') ? session.stereo : undefined
@@ -92,7 +102,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
   const hasManual = !!manual.gain
   const hasTuning = hasCorrection || hasPreference
   const flat = !hasTuning && !hasManual
-  const research = useResearch(session, correction, preference, scope === 'both' && hasTuning)
+  const research = useResearch(session, correction, preference, scope === 'both' && hasTuning, onSessionId)
   const manualOnly = scope === 'manual' || (scope === 'both' && hasManual && !hasTuning)
   const multipleLayers = (hasCorrection && hasPreference) || (hasTuning && hasManual)
   const canShowLayers = scope === 'both' && multipleLayers
@@ -160,6 +170,16 @@ export function Export({ session, saved, title, correction, preference, manual, 
   const fitted = preset ? preset.combined.length + preset.correction.length + preset.preference.length : 0
   const count = fitted + (preset?.manual.length ?? 0)
   const text = preset?.text ?? ''
+  const blockedActive = !flat && !text && !failed && blocked && limit !== undefined
+  const reportedBlocked = useRef(false)
+  useEffect(() => {
+    if (blockedActive && !reportedBlocked.current) {
+      reportedBlocked.current = true
+      countAction('err_export_blocked')
+    } else if (!blockedActive) {
+      reportedBlocked.current = false
+    }
+  }, [blockedActive])
   const copied = clipboard?.text === text && clipboard.copied
   useEffect(() => {
     if (!clipboard) return
@@ -176,7 +196,15 @@ export function Export({ session, saved, title, correction, preference, manual, 
   function exported(method: 'copy' | 'download') {
     if (guide.current) guide.current.open = true
     countAction(`${scope === 'both' ? 'full' : 'layer'}_${method}`)
-    research?.onExport()
+    const modeAction = exportModeAction[mode]
+    if (modeAction) countAction(modeAction)
+    const manualFilters = session.manual?.reduce((n, f) => n + Number(f.enabled), 0) ?? 0
+    research?.onExport({
+      mode,
+      scope,
+      filterLimit: limit !== undefined && Number.isFinite(limit) ? limit : null,
+      manualFilters,
+    })
   }
   function download() {
     const safeTitle = title.replace(/[^\p{L}\p{N} -]/gu, '_').trim() || 'Unveil EQ'

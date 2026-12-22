@@ -29,6 +29,7 @@ export type SweepReview = {
 type StartingEQ = { name: string; base: number[]; stereo?: number[]; startingTarget?: 'AutoEq' | 'Diamond' | 'Imported' }
 export type Session = StartingEQ & {
   version: 2
+  researchId?: string
   marks: Mark[]; choices: (Choice & { music?: TrackKey[] })[]; pass: number; seed: number; settings: Settings
   balanceEnd?: number // History length at finish; each choice records its own stage.
   finishedEarly?: true // An explicit finish, not a pause caused by editing in Fine tune.
@@ -41,11 +42,25 @@ export type Session = StartingEQ & {
   sweepUndo?: SweepUndo[]
   resume?: Exclude<Stage, 'Start'>
 }
+const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
+export function isUuidV4(value: unknown): value is string {
+  return typeof value === 'string' && uuidV4.test(value)
+}
+export function newResearchId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID().toLowerCase()
+  const bytes = new Uint8Array(16)
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') crypto.getRandomValues(bytes)
+  else for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256)
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
 export const defaults: Settings = { low: 1000, high: 20000, pace: 6, delay: 190 }
 export const exportRates = [44100, 48000, 88200, 96000, 192000]
 const defaultFit: ExportFit = { rate: 48000, mode: 'balanced' }
 export function fresh(): Session {
-  return { version: 2, sweepMode: 'partial', name: '', base: [], marks: [], choices: [], pass: 1, seed: Math.floor(Math.random() * 1e8),
+  return { version: 2, researchId: newResearchId(), sweepMode: 'partial', name: '', base: [], marks: [], choices: [], pass: 1, seed: Math.floor(Math.random() * 1e8),
     settings: { ...defaults }, fit: { ...defaultFit }, sweepUndo: [], balanceEnd: undefined,
     startingTarget: undefined, originalEQ: undefined, resume: undefined }
 }
@@ -138,8 +153,9 @@ function decodeUndo(marks: Mark[], history: SweepUndo[] | undefined, choices: nu
       clean[i] = { kind, index }
       continue
     }
-    const { lo, hi, db, pass, excluded } = action.mark
-    const entry: SweepUndo = { kind, index, mark: { lo, hi, db, pass, excluded } }
+    const { lo, hi, db, pass, excluded, stimulus } = action.mark
+    const mark: Mark = { lo, hi, db, pass, excluded, ...(stimulus === 'tone' || stimulus === 'noise' ? { stimulus } : {}) }
+    const entry: SweepUndo = { kind, index, mark }
     if (action.restore) {
       const reviews = decodeReviews(action.restore.map(r => r.review), prior!, choices)
       entry.restore = reviews.map((review, j) => ({ at: action.restore![j].at, review }))
@@ -188,15 +204,16 @@ export function decodeSession(value: unknown): Session {
   const upperHz = Number.isInteger(session.upperHz) && session.upperHz! >= minUpperHz && session.upperHz! <= maxUpperHz
     ? session.upperHz : undefined
   const sweepUndo = decodeUndo(session.marks, session.sweepUndo, session.choices.length)
-  const marks: Mark[] = session.marks.map(({ lo, hi, db, pass, excluded }, index) => {
+  const marks: Mark[] = session.marks.map(({ lo, hi, db, pass, excluded, stimulus }, index) => {
+    const mode = stimulus === 'tone' || stimulus === 'noise' ? { stimulus } : undefined
     // Older grip edits beyond a narrowed sweep could collapse the span.
     // Recover only its coordinates, and only from a validated edit inverse.
     if (lo === hi) {
       const prior = previousEdit(sweepUndo, index)
       if (!prior || prior.pass !== pass) throw new Error('Invalid or unsupported session')
-      return { ...prior, db, excluded }
+      return { ...prior, db, excluded, ...mode }
     }
-    return { lo, hi, db, pass, excluded }
+    return { lo, hi, db, pass, excluded, ...mode }
   })
   let balanceEnd = Number.isInteger(session.balanceEnd) && session.balanceEnd! >= 0 && session.balanceEnd! <= session.choices.length
     ? session.balanceEnd : undefined
@@ -241,6 +258,7 @@ export function decodeSession(value: unknown): Session {
     ...(upperHz !== undefined ? { upperHz } : {}),
   }
   // A saved tuning from before estimates existed was heard at full strength.
+  if (isUuidV4(session.researchId)) clean.researchId = session.researchId
   if (session.sweepMode === 'partial' || session.sweepMode === 'full') clean.sweepMode = session.sweepMode
   else if (!marks.length && !sweepUndo.length && !choices.length && !session.reviews?.length) clean.sweepMode = 'partial'
   if (balanceEnd !== undefined && session.finishedEarly === true) clean.finishedEarly = true

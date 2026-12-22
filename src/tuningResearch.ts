@@ -2,10 +2,36 @@ import { OCT, type Curve } from './grid'
 import { preference, propose } from './inference'
 import { catalogFingerprint } from './measurementCatalog'
 import { codes, fingerprint } from './measurementIndex'
-import type { Session, SweepReview } from './session'
+import { maxManualFilters } from './manual'
+import { exportModes, filterLimit, maxCustomFilters, scopes, type Scope } from './peq'
+import { isUuidV4, newResearchId, type Session, type SweepReview } from './session'
 import { listeningSummary, type ListeningSummary } from './listening'
 import { limitEQ, maxUpperHz, minUpperHz } from './upperEQ'
 import { estimatedStrengths } from './sweep-strength'
+
+declare const APP_BUILD: string | null | undefined
+const validBuild = /^[a-zA-Z0-9._-]{1,16}$/
+export const appBuild: string | null = typeof APP_BUILD === 'string' && validBuild.test(APP_BUILD) ? APP_BUILD : null
+
+export type ExportMode = keyof typeof exportModes
+export type ExportInfo = {
+  mode: ExportMode
+  scope: Scope
+  filterLimit: number | null
+  manualFilters: number
+}
+
+export function exportSummary(session: Session, scope: Scope = 'both'): ExportInfo {
+  const canSplit = session.startingTarget === 'Imported' && scope === 'both'
+  const mode: ExportMode = session.fit.mode === 'split' && !canSplit ? 'precision' : session.fit.mode
+  const rawLimit = filterLimit(mode === session.fit.mode ? session.fit : { ...session.fit, mode })
+  return {
+    mode,
+    scope,
+    filterLimit: rawLimit !== undefined && Number.isFinite(rawLimit) ? rawLimit : null,
+    manualFilters: session.manual?.reduce((n, f) => n + Number(f.enabled), 0) ?? 0,
+  }
+}
 
 // Sample i is at 20 * 2 ** (i / binsPerOctave) Hz, including both endpoints.
 // Save the curves in hundredths of a dB. A/B axes are smoother and use tenths.
@@ -45,7 +71,16 @@ export const commentLimit = 1000
 type Rating = keyof typeof ratingLabels
 export type Feedback = { stock: Rating | null; previousEQ: Rating | null; comment: string }
 
-export function tuningPayload(session: Session, correction: Curve, final: Curve, names: readonly string[], tuningRef: string): Tuning | null {
+export function tuningPayload(
+  session: Session,
+  correction: Curve,
+  final: Curve,
+  names: readonly string[],
+  tuningRef: string,
+  exportInfo: ExportInfo = exportSummary(session),
+  sessionId: string = session.researchId ?? newResearchId(),
+  build: string | null = appBuild,
+): Tuning | null {
   const { base, name, startingTarget, settings, marks, choices, pass, upperHz, balanceEnd, reviews } = session
   const { low, high, pace, delay, linearSeconds } = settings
   if (marks.length > maxMarks || choices.length > maxChoices || (reviews?.length ?? 0) > maxReviews) return null
@@ -63,16 +98,6 @@ export function tuningPayload(session: Session, correction: Curve, final: Curve,
   // EQ, Sweep correction or manual filters. Local reviews add no projection.
   const projected = reviews?.some(r => !r.local && r.strength !== null)
   const tonal = projected ? limitEQ(preference(choices), upperHz) : final
-  const estimates = session.sweepMode === 'partial' && marks.some(m => !m.excluded && m.db)
-    || reviews?.some(r => !r.direct && r.from)
-  const history = {
-    reviews: reviews?.map(reviewData) ?? [],
-    compensation: projected ? sample(final, curveBins, 100, tonal) : null,
-  }
-  const schema = estimates ? {
-    version: 3 as const, ...history, sweepMode: session.sweepMode ?? 'full',
-    estimatedStrengths: estimatedStrengths(marks).map((level, i) => marks[i].excluded ? null : level),
-  } : reviews?.length ? { version: 2 as const, ...history } : { version: 1 as const }
 
   // A listener can resume Balance after fine-tuning. Replay the actual prefix
   // through the last guided choice, including edits already heard at that point.
@@ -83,10 +108,29 @@ export function tuningPayload(session: Session, correction: Curve, final: Curve,
   const afterBalance = end === choices.length ? preferred
     : sample(limitEQ(preference(guidedHistory), upperHz), curveBins, 100)
   return {
-    ...schema, catalog: fingerprint, model, target, listening: listeningSummary(choices),
+    version: 4,
+    sessionId,
+    build,
+    finishedEarly: session.finishedEarly === true,
+    imported: startingTarget === 'Imported',
+    stereo: !!session.stereo?.length,
+    export: {
+      mode: exportInfo.mode,
+      scope: exportInfo.scope,
+      filterLimit: exportInfo.filterLimit,
+      manualFilters: exportInfo.manualFilters,
+    },
+    reviews: reviews?.map(reviewData) ?? [],
+    compensation: projected ? sample(final, curveBins, 100, tonal) : null,
+    sweepMode: session.sweepMode ?? 'full',
+    estimatedStrengths: estimatedStrengths(marks).map((level, i) => marks[i].excluded ? null : level),
+    catalog: fingerprint, model, target, listening: listeningSummary(choices),
     settings: { low, high, pace, delay, ...(linearSeconds !== undefined ? { linearSeconds } : {}) },
     pass, upperHz: upperHz ?? null,
-    marks: marks.map(m => ({ lo: hundredths(m.lo), hi: hundredths(m.hi), db: hundredths(m.db), pass: m.pass, excluded: m.excluded })),
+    marks: marks.map(m => ({
+      lo: hundredths(m.lo), hi: hundredths(m.hi), db: hundredths(m.db), pass: m.pass, excluded: m.excluded,
+      ...(m.stimulus === 'tone' || m.stimulus === 'noise' ? { stimulus: m.stimulus } : {}),
+    })),
     balanceEnd: balanceComplete ? balanceEnd ?? null : null, balanceComplete,
     choices: choices.map(({ fineTune, range, value, direction }) => ({
       fineTune: fineTune === true,
@@ -99,7 +143,7 @@ export function tuningPayload(session: Session, correction: Curve, final: Curve,
   }
 }
 
-type Tuning = {
+export type Tuning = {
   catalog: number; model: number | null; target: 'none' | 'Diamond' | 'AutoEq' | null
   settings: Session['settings']; pass: number; upperHz: number | null; marks: Session['marks']
   balanceEnd: number | null; balanceComplete: boolean
@@ -108,7 +152,16 @@ type Tuning = {
   correction: number[] | null; afterBalance: number[]; preference: number[]
   tuningRef: string
 } & ({ version: 1 } | ({ reviews: ReviewData[]; compensation: number[] | null } &
-  ({ version: 2 } | { version: 3; sweepMode: 'partial' | 'full'; estimatedStrengths: (number | null)[] })))
+  ({ version: 2 } | ({ sweepMode: 'partial' | 'full'; estimatedStrengths: (number | null)[] } &
+    ({ version: 3 } | {
+      version: 4
+      sessionId: string
+      build: string | null
+      finishedEarly: boolean
+      imported: boolean
+      stereo: boolean
+      export: ExportInfo
+    })))))
 
 // Check the exact JSON shape on both sides. No free text or extension fields,
 // including inside settings, observations and choices that become JSON columns.
@@ -174,33 +227,56 @@ function validReviews(reviews: unknown, marks: Session['marks'], choices: number
 }
 
 function validRef(value: unknown) {
-  return typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value)
+  return isUuidV4(value)
 }
 
 function validRating(value: unknown) {
   return value === null || typeof value === 'string' && Object.hasOwn(ratingLabels, value)
 }
 
-export function validFeedback(data: unknown): data is Feedback & { tuningRef: string | null } {
-  if (!fields(data, ['stock', 'previousEQ', 'comment', 'tuningRef'])) return false
+export function validFeedback(data: unknown): data is Feedback & { tuningRef: string | null; sessionId?: string | null } {
+  const hasSession = typeof data === 'object' && data !== null && !Array.isArray(data) && Object.hasOwn(data, 'sessionId')
+  if (!fields(data, hasSession ? ['stock', 'previousEQ', 'comment', 'tuningRef', 'sessionId'] : ['stock', 'previousEQ', 'comment', 'tuningRef'])) return false
   const { stock, previousEQ, comment, tuningRef } = data
-  return (tuningRef === null || validRef(tuningRef)) && validRating(stock) && validRating(previousEQ)
+  const sessionId = hasSession ? data.sessionId : null
+  return (tuningRef === null || validRef(tuningRef))
+    && (sessionId === null || validRef(sessionId))
+    && validRating(stock) && validRating(previousEQ)
     && typeof comment === 'string' && comment.length <= commentLimit && !comment.includes('\0')
     && (stock !== null || previousEQ !== null || comment.trim().length > 0)
+}
+
+function validExportInfo(value: unknown): value is ExportInfo {
+  if (!fields(value, ['mode', 'scope', 'filterLimit', 'manualFilters'])) return false
+  const { mode, scope, filterLimit: limit, manualFilters } = value
+  return typeof mode === 'string' && Object.hasOwn(exportModes, mode)
+    && typeof scope === 'string' && Object.hasOwn(scopes, scope)
+    && (limit === null || integer(limit, 1, maxCustomFilters))
+    && integer(manualFilters, 0, maxManualFilters)
 }
 
 const tuningKeys = ['version', 'catalog', 'model', 'target', 'settings', 'pass', 'upperHz', 'marks', 'balanceEnd',
   'balanceComplete', 'choices', 'correction', 'afterBalance', 'preference', 'tuningRef', 'listening']
 const reviewedKeys = [...tuningKeys, 'reviews', 'compensation']
 const estimatedKeys = [...reviewedKeys, 'sweepMode', 'estimatedStrengths']
+const v4Keys = [...estimatedKeys, 'sessionId', 'build', 'finishedEarly', 'imported', 'stereo', 'export']
 
 export function validTuning(data: unknown): data is Tuning {
-  if (!fields(data, tuningKeys) && !fields(data, reviewedKeys) && !fields(data, estimatedKeys)) return false
+  if (!fields(data, tuningKeys) && !fields(data, reviewedKeys) && !fields(data, estimatedKeys) && !fields(data, v4Keys)) return false
   if (!validRef(data.tuningRef)) return false
   const { model, target, settings, pass, upperHz, marks, balanceEnd, balanceComplete, choices, correction } = data
+  const v4 = Object.hasOwn(data, 'sessionId')
   const reviewed = Object.hasOwn(data, 'reviews')
   const estimates = Object.hasOwn(data, 'estimatedStrengths')
-  if (data.version !== (estimates ? 3 : reviewed ? 2 : 1) || data.catalog !== fingerprint || !(model === null || integer(model, 0, codes.length - 1))) return false
+  if (data.version !== (v4 ? 4 : estimates ? 3 : reviewed ? 2 : 1) || data.catalog !== fingerprint || !(model === null || integer(model, 0, codes.length - 1))) return false
+  if (v4) {
+    if (!validRef(data.sessionId)) return false
+    if (!(data.build === null || typeof data.build === 'string' && validBuild.test(data.build))) return false
+    if (typeof data.finishedEarly !== 'boolean' || typeof data.imported !== 'boolean' || typeof data.stereo !== 'boolean') return false
+    if (data.imported && (model !== null || target !== null || correction !== null)) return false
+    if (data.stereo && !data.imported) return false
+    if (!validExportInfo(data.export)) return false
+  }
   const usage = data.listening
   if (usage !== null && !(fields(usage, ['rounds', 'files', 'tab'])
     && Array.isArray(choices) && integer(usage.rounds, 1, choices.length)
@@ -212,7 +288,10 @@ export function validTuning(data: unknown): data is Tuning {
   return between(low, 20, 20000) && between(high, 20, 20000) && high / low >= Math.SQRT2
     && between(pace, 2, 20) && between(delay, 0, 1000) && integer(pass, 1, 1000)
     && (upperHz === null || integer(upperHz, minUpperHz, maxUpperHz))
-    && Array.isArray(marks) && marks.length <= maxMarks && marks.every(m => fields(m, ['lo', 'hi', 'db', 'pass', 'excluded'])
+    && Array.isArray(marks) && marks.length <= maxMarks && marks.every(m => (
+      fields(m, ['lo', 'hi', 'db', 'pass', 'excluded'])
+      || v4 && fields(m, ['lo', 'hi', 'db', 'pass', 'excluded', 'stimulus']) && (m.stimulus === 'tone' || m.stimulus === 'noise')
+    )
       && between(m.lo, 20, 20000) && between(m.hi, 20, 20000) && m.lo < m.hi
       && between(m.db, -36, 36) && integer(m.pass, 1, pass) && typeof m.excluded === 'boolean')
     && Array.isArray(choices) && choices.length <= maxChoices && choices.every(validChoice)
@@ -224,4 +303,21 @@ export function validTuning(data: unknown): data is Tuning {
     && (marks.length > 0 || choices.length > 0 || target === 'Diamond' || target === 'AutoEq')
     && (target === null ? correction === null : samples(correction, curveBins, -4800, 4200))
     && samples(data.afterBalance, curveBins, -1200, 1200) && samples(data.preference, curveBins, -1200, 1200)
+}
+
+function canonical(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
+  const obj = value as Record<string, unknown>
+  const keys = Object.keys(obj).sort()
+  return `{${keys.map(k => `${JSON.stringify(k)}:${canonical(obj[k])}`).join(',')}}`
+}
+
+export async function tuningStateHash(data: Tuning): Promise<string> {
+  const copy: Record<string, unknown> = { ...data }
+  delete copy.tuningRef
+  delete copy.build
+  const bytes = new TextEncoder().encode(canonical(copy))
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
 }

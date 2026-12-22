@@ -7,13 +7,17 @@ const events = [
   'sweep_play', 'sweep_manual', 'sweep_mark', 'sweep_end', 'play_file', 'play_tab',
   'balance_choice', 'balance_finish', 'fine_adjust', 'review_start', 'review_save', 'compare_heard',
   'full_copy', 'full_download', 'layer_copy', 'layer_download',
+  'sweep_noise', 'manual_filter', 'manual_loudness', 'tab_loop', 'compare_blind', 'compare_match',
+  'export_balanced', 'export_compact', 'export_super_compact', 'export_precision', 'export_custom', 'export_split',
+  'err_tab_capture', 'err_file_decode', 'err_measurement_fetch', 'err_export_blocked', 'err_audio_context',
 ] as const
 export type Action = typeof events[number]
 const sources = ['start_none', 'start_diamond', 'start_autoeq', 'start_imported', 'start_saved'] as const
 type Source = typeof sources[number]
-type Metric = Action | Source | 'start_any' | 'start_preset' | 'sweep_listen' | 'export_any' | 'export_full' | 'funnel_balance' | 'funnel_finish' | 'funnel_export'
+export type Metric = Action | Source | 'start_any' | 'start_preset' | 'sweep_listen' | 'export_any' | 'export_full' | 'funnel_balance' | 'funnel_finish' | 'funnel_export'
 export type ActivityHistory = Partial<Record<Metric, string>>
-type Increment = [Metric, 0 | 1 | 2] // repeat today, first today, first ever
+export type Increment = [Metric, 0 | 1 | 2] // repeat today, first today, first ever
+export type BatchedActivity = [Metric, number, number, number] // metric, actions, browsers, firsts
 const metrics = new Set<string>([...events, ...sources, 'start_any', 'start_preset', 'sweep_listen', 'export_any', 'export_full', 'funnel_balance', 'funnel_finish', 'funnel_export'])
 const listening = {
   sweep_play: true, sweep_manual: true, sweep_mark: true, play_file: true, play_tab: true,
@@ -79,4 +83,31 @@ export function validActivity(value: unknown): value is Increment[] {
   if (!source) return !used.has('start_any') && !used.has('start_preset')
   return used.has('start_any') && used.has('start_preset') === (source !== 'start_none')
     && value.some(([event]) => Object.hasOwn(listening, event))
+}
+
+export function validBatchedActivity(value: unknown): value is BatchedActivity[] {
+  if (!Array.isArray(value) || !value.length || value.length > metrics.size) return false
+  const used = new Set<string>()
+  let sourceActions = 0, presetActions = 0, startAnyActions = 0, startPresetActions = 0
+  let hasListening = false
+  for (const row of value) {
+    if (!Array.isArray(row) || row.length !== 4 || typeof row[0] !== 'string' || !metrics.has(row[0]) || used.has(row[0])) return false
+    const [event, actions, browsers, firsts] = row
+    if (!Number.isInteger(actions) || actions < 1 || actions > 1000
+      || !Number.isInteger(browsers) || browsers < 0 || browsers > 2 || browsers > actions
+      || !Number.isInteger(firsts) || firsts < 0 || firsts > 1 || firsts > browsers) return false
+    used.add(event)
+    if (Object.hasOwn(listening, event)) hasListening = true
+    if ((sources as readonly string[]).includes(event)) {
+      sourceActions += actions
+      if (event !== 'start_none') presetActions += actions
+    } else if (event === 'start_any') {
+      startAnyActions = actions
+    } else if (event === 'start_preset') {
+      startPresetActions = actions
+    }
+  }
+  if (sourceActions !== startAnyActions || presetActions !== startPresetActions) return false
+  if (sourceActions > 0 && !hasListening) return false
+  return true
 }

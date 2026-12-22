@@ -7,7 +7,7 @@ import { Sweep } from './Sweep'
 import { Music } from './Music'
 import { Export } from './Export'
 import { ResearchSetting, useResearchEnabled } from './Research'
-import { cloud, useTraffic } from './traffic'
+import { cloud, countAction, useTraffic } from './traffic'
 import { useComparison } from './CompareEQ'
 import { Guide, Icon, Modal, SettingsForm } from './ui'
 import { StartingSound } from './StartingSound'
@@ -97,7 +97,10 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   const filters = (editing && draft) || session.manual || noFilters
   const onFilters = useCallback((next: ManualFilter[], preview = false) => {
     setDraft(preview ? next : undefined)
-    if (!preview && next !== session.manual) update({ manual: next.length ? next : undefined })
+    if (!preview && next !== session.manual) {
+      update({ manual: next.length ? next : undefined })
+      if (next.length) countAction('manual_filter')
+    }
   }, [session.manual, update])
   const manualLayer = useMemo(() => createManualLayer(fit.rate), [fit.rate])
   const manual = useMemo(() => sweeping ? emptyLayer : manualLayer(filters), [filters, manualLayer, sweeping])
@@ -135,7 +138,7 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
         correction={corrected} filters={filters} onFilters={onFilters} manual={manual.gain} />
     </div>
     {exporting && <Export {...curves} {...{ session, title, upperHz, scope, setScope, go, failed, blocked, saved }} onImport={comparison.onImport}
-      setUpperHz={upperHz => update({ upperHz })} configure={fit => update({ fit })} />}
+      setUpperHz={upperHz => update({ upperHz })} configure={fit => update({ fit })} onSessionId={researchId => update({ researchId })} />}
   </>
 })
 
@@ -371,9 +374,9 @@ function App({ store }: { store: SessionStore }) {
         <div className="siteStats">
           {stats.privacySignal ? <p>Site statistics are off because of your browser’s privacy settings.</p>
             : <label><input type="checkbox" checked={stats.enabled} onChange={stats.toggle} />Include my activity in site statistics</label>}
-          <p>We count visits, steps opened and time on screen by day and country. We also count which starting sound you use (no EQ, Diamond, imported or saved EQ) and actions like playing a sweep or exporting a preset. These counts don’t include your EQ, even when research sharing is on.</p>
-          <p>To avoid counting you twice, this browser remembers the last day you used each feature. Turning statistics off clears those dates. We don’t store user IDs or IP addresses in the statistics.</p>
-          <p>Music counts cover files, tab playback and clicks on featured tracks and the playlist. We don’t collect file names, tab titles or browsing history.</p>
+          <p>We count visits, steps opened and time on screen by day and country, along with coarse device type (desktop or mobile), whether tab audio capture is available, and the referring site’s domain (without page paths). We also count which starting sound you use (no EQ, Diamond, imported or saved EQ), feature actions (such as pink noise sweeps, manual filters, blind tests or export mode) and technical errors (such as audio or file decode failures). These counts are batched periodically and don’t include your EQ, even when research sharing is on.</p>
+          <p>To avoid counting you twice, this browser remembers the last day you used each feature. Turning statistics off clears those dates and discards any unsent counts. We don’t store user IDs or IP addresses in the statistics.</p>
+          <p>Music counts cover files, tab playback, captured loops and clicks on featured tracks and the playlist. We don’t collect file names, tab titles or browsing history.</p>
           <p>Loading a headphone measurement requests it from GitHub.</p>
         </div>
       </details>}

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { focusDirection, preference } from '../src/inference'
-import { decodeSession, fresh, key, load, type Session } from '../src/session'
+import { decodeSession, fresh, isUuidV4, key, load, type Session } from '../src/session'
 import { changeModel, changeStartingEQ, deleteActive, duplicate, editSession, hasWork, importSession, initialLibrary, newSession, nextSessionTitle, recover, sessionJSON, switchSession } from '../src/sessions'
 import { coalesceSave, openSessions, stale, writeFailed, writer } from '../src/sessionStore'
 import { modelPreset, replaceStartingEQ } from '../src/startingEQ'
@@ -9,9 +9,10 @@ import { reviewedLayers } from '../src/sweepReview'
 import { add } from '../src/grid'
 import { limitEQ, previewEQ } from '../src/upperEQ'
 
+const fixedResearchId = '11111111-1111-4111-8111-111111111111'
 function tuned(): Session {
   return {
-    ...fresh(), name: 'A pair', seed: 127, pass: 2, base: focusDirection('high', 5),
+    ...fresh(), researchId: fixedResearchId, name: 'A pair', seed: 127, pass: 2, base: focusDirection('high', 5),
     marks: [{ lo: 7400, hi: 7600, db: -3, pass: 1, excluded: false }],
     sweepUndo: [{ kind: 'add', index: 0 }], settings: { low: 60, high: 18000, pace: 8, delay: 330 },
     fit: { rate: 96000, mode: 'precision' }, resume: 'Compare', balanceEnd: 1,
@@ -39,7 +40,9 @@ test('Retry Balance starts from the same Sweep with independent undo and no guid
   const library = initialLibrary(source)
   const retry = duplicate(library, true)
   const session = retry.active.session
-  expect(session).toEqual({ ...source, choices: [], balanceEnd: undefined, resume: 'Balance' })
+  expect(isUuidV4(session.researchId)).toBe(true)
+  expect(session.researchId).not.toBe(source.researchId)
+  expect(session).toEqual({ ...source, researchId: session.researchId, choices: [], balanceEnd: undefined, resume: 'Balance' })
   const revised = editSession(retry, { ...undo(session), choices: [{ direction: focusDirection('high', 1), value: 1 }] })
   expect(revised.active.session.marks).toEqual([])
   expect(switchSession(revised, revised.others[0]).active.session).toEqual(tuned())
@@ -68,11 +71,13 @@ test('session files and independent duplicates keep manual filters, but Retry Ba
   const restored = importSession(library, sessionJSON(library.active))
   expect(restored.active.session).toEqual(source)
   const copy = duplicate(restored)
+  expect(copy.active.session.researchId).not.toBe(source.researchId)
   expect(copy.active.session.manual).toEqual(source.manual)
   copy.active.session.manual![1].enabled = true
   expect(restored.active.session.manual![1].enabled).toBe(false)
   const retry = duplicate(restored, true)
-  expect(retry.active.session).toEqual({ ...source, choices: [], balanceEnd: undefined, manual: undefined, resume: 'Balance' })
+  expect(retry.active.session.researchId).not.toBe(source.researchId)
+  expect(retry.active.session).toEqual({ ...source, researchId: retry.active.session.researchId, choices: [], balanceEnd: undefined, manual: undefined, resume: 'Balance' })
   expect(retry.others[0].session).toEqual(source)
 })
 
@@ -288,7 +293,9 @@ test('an unrecognized previous EQ restores only the starting sound, even after c
   const source = { ...tuned(), originalEQ, startingTarget: 'Diamond' as const }
   const current = initialLibrary(source)
   const restored = recover(current, originalEQ)
-  expect(restored.active.session).toEqual({ ...source, ...originalEQ, startingTarget: undefined, originalEQ: undefined })
+  expect(isUuidV4(restored.active.session.researchId)).toBe(true)
+  expect(restored.active.session.researchId).not.toBe(source.researchId)
+  expect(restored.active.session).toEqual({ ...source, ...originalEQ, researchId: restored.active.session.researchId, startingTarget: undefined, originalEQ: undefined })
   expect(restored.others[0].session).toEqual(source)
   const anotherPair = changeModel(restored, 'Another pair', true)
   expect(anotherPair.active.session.marks).toEqual([])
@@ -574,11 +581,13 @@ test('mixed v1 records are repaired once so a rollback can read and edit every s
   expect(importSession(store.library, sessionJSON(store.library.others[1])).active.session).toEqual(source)
 
   const edited = editSession(switchSession(store.library, store.library.others[1]), { upperHz: 12000 })
-  await store.save!(duplicate(edited))
+  const dup = duplicate(edited)
+  expect(dup.active.session.researchId).not.toBe(edited.active.session.researchId)
+  await store.save!(dup)
   expect(rollbackSession(data.get(3))).toEqual(edited.active.session)
-  expect(rollbackSession(data.get(4))).toEqual(edited.active.session)
+  expect(rollbackSession(data.get(4))).toEqual(dup.active.session)
   const reopened = await withMockBrowserStorage(factory, null, openSessions)
-  expect(reopened.library.active.session).toEqual(edited.active.session)
+  expect(reopened.library.active.session).toEqual(dup.active.session)
   expect(data.get(0)).toEqual({ revision: 5, ids: [4, 3, 2, 1] })
 })
 
@@ -664,4 +673,59 @@ test('coalesceSave merges synchronous and in-flight rapid updates into minimal s
   const results = await Promise.allSettled([flaky('a'), flaky('b')])
   expect(results.map(r => r.status === 'rejected' && r.reason instanceof Error ? r.reason.message : null)).toEqual([stale, stale])
   expect(await flaky('c')).toBe('c')
+})
+
+test('researchId persists across normal edits and decode, and regenerates on forks and new baselines', () => {
+  const a = fresh(), b = fresh()
+  expect(isUuidV4(a.researchId)).toBe(true)
+  expect(isUuidV4(b.researchId)).toBe(true)
+  expect(a.researchId).not.toBe(b.researchId)
+
+  // Legacy saved sessions without researchId decode cleanly without inventing one.
+  const legacyRaw = { ...a }
+  delete legacyRaw.researchId
+  expect(decodeSession(legacyRaw).researchId).toBeUndefined()
+  expect(decodeSession({ ...a, researchId: 'not-a-uuid' }).researchId).toBeUndefined()
+  expect(decodeSession(a).researchId).toBe(a.researchId)
+
+  const source = tuned()
+  const lib = initialLibrary(source)
+  // Ordinary edits preserve researchId so re-exports stay grouped under one preset.
+  expect(editSession(lib, { upperHz: 14000 }).active.session.researchId).toBe(source.researchId)
+  // Forking or changing starting EQ / model assigns a fresh researchId.
+  const dup = duplicate(lib)
+  expect(isUuidV4(dup.active.session.researchId)).toBe(true)
+  expect(dup.active.session.researchId).not.toBe(source.researchId)
+  const changedModel = changeModel(lib, 'Other model', false)
+  expect(isUuidV4(changedModel.active.session.researchId)).toBe(true)
+  expect(changedModel.active.session.researchId).not.toBe(source.researchId)
+  const changedEq = changeStartingEQ(lib, { name: source.name, base: focusDirection('low', 1), startingTarget: 'Diamond' }, true)
+  expect(isUuidV4(changedEq.active.session.researchId)).toBe(true)
+  expect(changedEq.active.session.researchId).not.toBe(source.researchId)
+  const replacedBase = editSession(lib, { base: focusDirection('mid', 2), startingTarget: 'Diamond' })
+  expect(isUuidV4(replacedBase.active.session.researchId)).toBe(true)
+  expect(replacedBase.active.session.researchId).not.toBe(source.researchId)
+  expect(replacedBase.others[0].session.researchId).toBe(source.researchId)
+})
+
+test('mark stimulus survives save, decode and undo while remaining optional on legacy marks', () => {
+  const s = {
+    ...tuned(),
+    marks: [
+      { lo: 3000, hi: 3400, db: -2, pass: 1, excluded: false, stimulus: 'noise' as const },
+      { lo: 7000, hi: 7500, db: 1.5, pass: 1, excluded: false, stimulus: 'tone' as const },
+      { lo: 9000, hi: 9500, db: -1, pass: 2, excluded: false },
+    ],
+    sweepUndo: [],
+  }
+  const decoded = decodeSession(JSON.parse(JSON.stringify(s)))
+  expect(decoded.marks[0].stimulus).toBe('noise')
+  expect(decoded.marks[1].stimulus).toBe('tone')
+  expect('stimulus' in decoded.marks[2]).toBe(false)
+  const badStim = decodeSession({ ...s, marks: [{ ...s.marks[0], stimulus: 'chirp' }] })
+  expect('stimulus' in badStim.marks[0]).toBe(false)
+
+  const edited = remember(decoded, 0, [{ ...decoded.marks[0], db: -4 }, decoded.marks[1], decoded.marks[2]])
+  const redecoded = decodeSession(JSON.parse(JSON.stringify({ ...decoded, ...edited })))
+  expect(undo(redecoded).marks[0].stimulus).toBe('noise')
 })

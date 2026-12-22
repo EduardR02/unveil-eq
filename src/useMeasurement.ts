@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { loadMeasurement, measurementSource, type Measurement } from './measurement'
+import { countAction } from './traffic'
 
 type Selection = { data: Measurement | null; error: string | null }
 
@@ -27,7 +28,10 @@ export function useMeasurement(name: string | null | undefined) {
     loadMeasurement(name, signal).then(data => {
       if (!signal.aborted) setSelection({ data, error: null })
     }, () => {
-      if (!signal.aborted) setSelection({ data: null, error: 'Couldn’t load the measurement. Switch off and on to retry.' })
+      if (!signal.aborted) {
+        countAction('err_measurement_fetch')
+        setSelection({ data: null, error: 'Couldn’t load the measurement. Switch off and on to retry.' })
+      }
     })
     return () => controller.abort()
   }, [enabled, name])

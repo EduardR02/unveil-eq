@@ -5,6 +5,7 @@ import { readEQFile } from './musicProfile'
 import type { Session, Update } from './session'
 import { hasWork } from './sessions'
 import { diamondPreset, importedPreset, modelPreset, replaceStartingEQ, restorablePreset, startingLabel, type StartingPreset } from './startingEQ'
+import { countAction } from './traffic'
 import { Icon } from './ui'
 import './startingSound.css'
 
@@ -183,7 +184,10 @@ export function StartingSound({ session, update, dialog }: Props) {
       if (preset) apply(preset)
       else setStatus('unavailable')
     } catch {
-      if (id === request.current) setStatus('failed')
+      if (id === request.current) {
+        countAction('err_measurement_fetch')
+        setStatus('failed')
+      }
     }
   }
 

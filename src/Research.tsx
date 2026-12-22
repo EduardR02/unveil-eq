@@ -1,8 +1,8 @@
 import { useId, useState, useSyncExternalStore } from 'react'
 import { models } from './baseline'
 import type { Curve } from './grid'
-import type { Session } from './session'
-import { commentLimit, ratingLabels, tuningPayload, validFeedback, validTuning, type Feedback } from './tuningResearch'
+import { newResearchId, type Session } from './session'
+import { commentLimit, exportSummary, ratingLabels, tuningPayload, validFeedback, validTuning, type ExportInfo, type Feedback } from './tuningResearch'
 import { cloud, privacySignal } from './traffic'
 import { Icon, Modal } from './ui'
 
@@ -46,11 +46,11 @@ export function ResearchSetting({ checked, defaultOpen = false }: { checked: boo
       What gets shared? <Icon name="chevron" size={16} />
     </button>
     <div id={details} hidden={!open}>
-      <p>We study how people tune the same headphones. When you export, we save the date, headphone model if listed, starting target, sweep settings, marks and strength estimates, listening choices, fine adjustments, upper EQ limit and EQ curves.</p>
+      <p>We study how people tune the same headphones. When you export, we save the date, app version, a random per-session preset ID to avoid duplicate exports, headphone model if listed, starting target, sweep settings, marks (including tone or pink noise) and strength estimates, listening choices, whether Balance was finished early, fine adjustments, upper EQ limit, export mode and filter limit, and EQ curves.</p>
       <p>If you review Sweep marks, we include which marks you checked together, the type and order of each check, how much you kept or whether you heard a tie, and any automatic rebalancing.</p>
       <p>For saved comparisons, we include how many different local files you played, whether you used tab audio and how many rounds these counts cover. We can’t identify songs in a shared tab.</p>
-      <p>Ratings and comments are only sent through Give feedback. A random code lets us match feedback to this tuning if sharing is on when you send it.</p>
-      <p>If you start with your own EQ, we leave out the headphone model, starting EQ and correction curve. Manual filters, music, file names and session names stay on your device. We don’t attach a location or user ID.</p>
+      <p>Ratings and comments are only sent through Give feedback. A random code and the preset ID let us match feedback to this tuning if sharing is on when you send it.</p>
+      <p>If you start with your own EQ, we note that it was imported and whether it had separate left/right channels, but leave out the headphone model, starting EQ and correction curve. We include how many manual filters are enabled, never their settings. Manual filter settings, music, file names and session names stay on your device. We don’t attach a location or user ID.</p>
       <p>Turning this off stops future sharing in this browser. It doesn’t remove past contributions.</p>
     </div>
   </div>
@@ -60,7 +60,23 @@ export function ResearchSetting({ checked, defaultOpen = false }: { checked: boo
 type Status = 'sending' | 'sent' | 'failed'
 type Contribution = { session: Session; ref: string; draft?: Feedback; research?: Status; feedback?: Status }
 const contributions = new WeakMap<Session['choices'], Contribution>()
+const legacySessionIds = new WeakMap<number[], string>()
 const listeners = new Set<() => void>()
+
+function resolveSessionId(session: Session, onSessionId?: (id: string) => void) {
+  if (session.researchId) return session.researchId
+  let id = legacySessionIds.get(session.base)
+  if (!id) {
+    id = newResearchId()
+    legacySessionIds.set(session.base, id)
+  }
+  onSessionId?.(id)
+  return id
+}
+
+function enabledManualCount(session: Session) {
+  return session.manual?.reduce((count, filter) => count + Number(filter.enabled), 0) ?? 0
+}
 
 function watchContribution(refresh: () => void) {
   listeners.add(refresh)
@@ -73,11 +89,13 @@ function current(session: Session) {
   return last && last.marks === session.marks && last.upperHz === session.upperHz
     && last.reviews === session.reviews && last.sweepMode === session.sweepMode && last.settings === session.settings
     && last.base === session.base && last.stereo === session.stereo && last.name === session.name && last.startingTarget === session.startingTarget
-    && last.pass === session.pass && last.balanceEnd === session.balanceEnd ? entry : undefined
+    && last.pass === session.pass && last.balanceEnd === session.balanceEnd && last.finishedEarly === session.finishedEarly
+    && last.fit.mode === session.fit.mode && last.fit.customLimit === session.fit.customLimit
+    && enabledManualCount(last) === enabledManualCount(session) ? entry : undefined
 }
 
 function update(session: Session, change: Partial<Pick<Contribution, 'draft' | 'research' | 'feedback'>>) {
-  const entry = { ...(current(session) ?? { session, ref: crypto.randomUUID() }), ...change }
+  const entry = { ...(current(session) ?? { session, ref: newResearchId() }), ...change }
   contributions.set(session.choices, entry)
   for (const refresh of listeners) refresh()
   return entry.ref
@@ -92,11 +110,11 @@ async function post(path: string, data: unknown) {
   } catch { return false }
 }
 
-async function sendTuning(session: Session, correction: Curve, preference: Curve, ref: string) {
+async function sendTuning(session: Session, correction: Curve, preference: Curve, ref: string, exportInfo: ExportInfo, sessionId: string) {
   try {
     const names = session.name && session.startingTarget !== 'Imported' ? await models() : []
     if (!enabled()) return false
-    const data = tuningPayload(session, correction, preference, names, ref)
+    const data = tuningPayload(session, correction, preference, names, ref, exportInfo, sessionId)
     return validTuning(data) && post('/api/tuning', data)
   } catch { return false }
 }
@@ -105,7 +123,7 @@ const comparisons = [['stock', 'Compared with no EQ'], ['previousEQ', 'Compared 
 const ratings = Object.keys(ratingLabels) as (keyof typeof ratingLabels)[]
 const empty: Feedback = { stock: null, previousEQ: null, comment: '' }
 
-function FeedbackButton({ session, link }: { session: Session; link: boolean }) {
+function FeedbackButton({ session, link, onSessionId }: { session: Session; link: boolean; onSessionId?: (id: string) => void }) {
   const [open, setOpen] = useState(false)
   const entry = useSyncExternalStore(watchContribution, () => current(session))
   const { feedback, draft = empty } = entry ?? {}
@@ -115,7 +133,9 @@ function FeedbackButton({ session, link }: { session: Session; link: boolean }) 
   }
   async function submit() {
     if (!entry || sending) return
-    const data = { ...draft, comment: draft.comment.trim(), tuningRef: link && enabled() ? entry.ref : null }
+    const linked = link && enabled()
+    const sessionId = linked ? resolveSessionId(session, onSessionId) : null
+    const data = { ...draft, comment: draft.comment.trim(), tuningRef: linked ? entry.ref : null, sessionId }
     if (!validFeedback(data)) return
     update(session, { feedback: 'sending' })
     const sent = await post('/api/feedback', data)
@@ -156,17 +176,18 @@ function FeedbackButton({ session, link }: { session: Session; link: boolean }) 
   </>
 }
 
-export function useResearch(session: Session, correction: Curve, preference: Curve, full: boolean) {
+export function useResearch(session: Session, correction: Curve, preference: Curve, full: boolean, onSessionId?: (id: string) => void) {
   const checked = useResearchEnabled()
   if (!cloud) return null
   const hasTuning = session.marks.length > 0 || session.choices.length > 0
-  function onExport() {
+  function onExport(exportInfo: ExportInfo = exportSummary(session)) {
     const latest = current(session)?.research
     if (!full || !hasTuning || !checked || !enabled() || latest === 'sending' || latest === 'sent') return
+    const sessionId = resolveSessionId(session, onSessionId)
     const ref = update(session, { research: 'sending' })
-    void sendTuning(session, correction, preference, ref).then(sent => {
+    void sendTuning(session, correction, preference, ref, exportInfo, sessionId).then(sent => {
       if (current(session)?.ref === ref) update(session, { research: sent ? 'sent' : 'failed' })
     })
   }
-  return { onExport, feedback: full ? <FeedbackButton session={session} link={checked && hasTuning} /> : null }
+  return { onExport, feedback: full ? <FeedbackButton session={session} link={checked && hasTuning} onSessionId={onSessionId} /> : null }
 }

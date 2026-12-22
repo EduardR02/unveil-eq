@@ -291,6 +291,7 @@ export function Music({ session, update, correction, rawPreference, compensation
   const [test, setTrial] = useState<Trial | null>(null)
   const [requestedChannel, setChannel] = useState<Channel>(0), [heard, setHeard] = useState(0)
   const [trim, setTrim] = useState<{ pairKey: symbol; db: number } | null>(null)
+  const countedManualTrim = useRef<symbol | null>(null)
   const sharing = useResearchEnabled()
   const [fileNumber] = useState(() => fileNumbers(choices))
   const [roundMusic] = useState(() => new Set<TrackKey>())
@@ -698,7 +699,13 @@ export function Music({ session, update, correction, rawPreference, compensation
   </span>
   const modes = compare && diff && !same && <div className="seg" role="group" aria-label="Listening mode">
     {(['Listen', 'Blind pick', 'Match X'] as const).map(mode => <button key={mode} aria-pressed={mode === (trial?.mode ?? 'Listen')}
-      onClick={() => { if (mode !== (trial?.mode ?? 'Listen')) changeTest(mode === 'Listen' ? null : shuffle(mode, pairKey)) }}>{mode}</button>)}
+      onClick={() => {
+        if (mode !== (trial?.mode ?? 'Listen')) {
+          changeTest(mode === 'Listen' ? null : shuffle(mode, pairKey))
+          if (mode === 'Blind pick') countAction('compare_blind')
+          else if (mode === 'Match X') countAction('compare_match')
+        }
+      }}>{mode}</button>)}
   </div>
 
   // Only undo the latest decision on the stage that recorded it.
@@ -954,7 +961,14 @@ export function Music({ session, update, correction, rawPreference, compensation
             </div>
           </div>
           {matchMode === 'manual' && !trial && (compare ? diff && !same : direction || review)
-            ? <ManualLevel value={manualDb} change={db => { if (review) setHeard(0); setTrim({ pairKey, db }) }} />
+            ? <ManualLevel value={manualDb} change={db => {
+              if (review) setHeard(0)
+              setTrim({ pairKey, db })
+              if (db !== 0 && countedManualTrim.current !== pairKey) {
+                countedManualTrim.current = pairKey
+                countAction('manual_loudness')
+              }
+            }} />
             : <small id="mu-match-help">
               Matching overall loudness after a bass boost can make vocals quieter.
               {' '}<strong>Adaptive</strong> leaves small differences alone and reduces larger ones.

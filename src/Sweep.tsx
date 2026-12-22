@@ -187,7 +187,10 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
       await player.unlock()
       if (request === generation.current) setRun(request)
     } catch {
-      if (request === generation.current) setError(failure)
+      if (request === generation.current) {
+        countAction('err_audio_context')
+        setError(failure)
+      }
     } finally {
       if (request === generation.current) setPending(false)
     }
@@ -245,6 +248,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
       return true
     } catch (error) {
       endScrub(null)
+      if (!(error instanceof RangeError)) countAction('err_audio_context')
       setError(error instanceof RangeError ? error.message : failure)
       return false
     }
@@ -284,13 +288,13 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   }
   function replay(press: number, at: number) {
     setPosition(at)
-    change(spot({ ...capture(press, at, settings, reverse), pass }, marks.length))
+    change(spot({ ...capture(press, at, settings, reverse), pass, stimulus: pink ? 'noise' : 'tone' }, marks.length))
   }
   function markHere() {
     if (atCapacity) return
     // A stationary cursor is an explicit choice; there is no reaction delay.
     const mark = capture(cursor, cursor, { ...settings, delay: 0 }, reverse)
-    change({ ...spot({ ...mark, pass }, marks.length), manual: true })
+    change({ ...spot({ ...mark, pass, stimulus: pink ? 'noise' : 'tone' }, marks.length), manual: true })
     void play()
   }
   function release(source: 'space' | number, at: number) {
@@ -369,10 +373,14 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
       await player.unlock()
       if (manual.current !== drag || !active) return
       drag.ready = audition(drag.hz)
-      if (drag.ready) countAction('sweep_manual')
+      if (drag.ready) {
+        countAction('sweep_manual')
+        if (signal === 'pink') countAction('sweep_noise')
+      }
     } catch {
       if (manual.current !== drag) return
       endScrub(null)
+      countAction('err_audio_context')
       setError(failure)
     }
   })
@@ -396,10 +404,14 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
       looping.current = loop
     } catch (error) {
       setRun(0)
+      if (!(error instanceof RangeError)) countAction('err_audio_context')
       setError(error instanceof RangeError ? error.message : failure)
       return
     }
-    if (!loop) countAction('sweep_play')
+    if (!loop) {
+      countAction('sweep_play')
+      if (signal === 'pink') countAction('sweep_noise')
+    }
   }, [run, from, to, seconds, curve, right, loop, sweepPeak, linear, loopPosition, scrubbing, signal])
 
   const keyDown = useEffectEvent((event: KeyboardEvent) => {

@@ -8,7 +8,7 @@ import { fileNumbers, listeningSummary, picks } from '../src/listening'
 import worker from '../worker'
 import { activityDelta, startSource, type ActivityHistory } from '../src/activity'
 
-const schema = (await Promise.all(['0001_research', '0002_activity', '0003_starting_eq'].map(name =>
+const schema = (await Promise.all(['0001_research', '0002_activity', '0003_starting_eq', '0004_telemetry'].map(name =>
   Bun.file(new URL(`../migrations/${name}.sql`, import.meta.url)).text()))).join('\n')
 const models = (await Bun.file(new URL('../public/autoeq.txt', import.meta.url)).text()).trim().split(/\r?\n/)
 const session: Session = { ...fresh(), name: models[3], seed: 78234617, balanceEnd: 2, finishedEarly: true,
@@ -21,11 +21,33 @@ const session: Session = { ...fresh(), name: models[3], seed: 78234617, balanceE
 const tuningRef = 'a1939999-eaa5-402a-a68f-dc528f36d2dc'
 const data = tuningPayload(session, flat(), preference(session.choices), models, tuningRef)!
 const site = 'https://test.invalid'
-function setup() {
+function setup(options: { visitsAllowed?: boolean; submissionsAllowed?: boolean } = {}) {
   const db = new Database(':memory:')
   db.exec(schema)
-  const limiter = { async limit() { return { success: true } } }
-  const env = { DB: { prepare(sql: string) { return { bind(...args: (number|string|null)[]) { return { async run() { return db.run(sql, ...args) } } } } } }, VISITS: limiter, SUBMISSIONS: limiter }
+  let batchCalls = 0
+  const visitsLimiter = { async limit() { return { success: options.visitsAllowed ?? true } } }
+  const submissionsLimiter = { async limit() { return { success: options.submissionsAllowed ?? true } } }
+  const env = {
+    DB: {
+      prepare(sql: string) {
+        return {
+          bind(...args: (number | string | null)[]) {
+            return {
+              async run() { return db.run(sql, ...args) },
+            }
+          },
+        }
+      },
+      async batch(statements: { run(): Promise<unknown> }[]) {
+        batchCalls++
+        const results = []
+        for (const stmt of statements) results.push(await stmt.run())
+        return results
+      },
+    },
+    VISITS: visitsLimiter,
+    SUBMISSIONS: submissionsLimiter,
+  }
   async function send(path: string, value: unknown, origin = site) {
     const body = JSON.stringify(value)
     const request = new Request(`${site}/api/${path}`, { method: 'POST', body,
@@ -33,7 +55,7 @@ function setup() {
     const response = await worker.fetch(Object.assign(request, { cf: { country: 'DE' } }), env)
     return response.status
   }
-  return { db, send }
+  return { db, send, get batchCalls() { return batchCalls } }
 }
 
 test('post-balance and final curves differ after a manual edit, with no identity or location in research', async () => {
@@ -128,16 +150,15 @@ test('imported mono and stereo EQs never identify a model or contribute a correc
   try {
     const curve = flat().fill(6)
     const source: Session = { ...session, base: [...curve], startingTarget: 'Imported' }
-    const safe = { ...data, model: null, target: null, correction: null }
-    for (const stereo of [undefined, [...flat().fill(2)]]) {
-      const body = tuningPayload({ ...source, stereo }, curve, preference(session.choices), models, tuningRef)
-      expect(body).toEqual(safe)
+    const monoSafe = { ...data, model: null, target: null, correction: null, imported: true, stereo: false }
+    const stereoSafe = { ...monoSafe, stereo: true }
+    expect(tuningPayload(source, curve, preference(session.choices), models, tuningRef)).toEqual(monoSafe)
+    expect(tuningPayload({ ...source, stereo: [...flat().fill(2)] }, curve, preference(session.choices), models, tuningRef)).toEqual(stereoSafe)
+    for (const extra of [{ model: 3 }, { target: 'Imported' }, { correction: data.correction }, { stereo: source.base }, { imported: false, stereo: true }]) {
+      expect(await send('tuning', { ...monoSafe, ...extra })).toBe(400)
     }
-    for (const extra of [{ model: 3 }, { target: 'Imported' }, { correction: data.correction }, { stereo: source.base }]) {
-      expect(await send('tuning', { ...safe, ...extra })).toBe(400)
-    }
-    expect(await send('tuning', safe)).toBe(204)
-    expect(db.query('SELECT data FROM tunings').get()).toEqual({ data: JSON.stringify(safe) })
+    expect(await send('tuning', monoSafe)).toBe(204)
+    expect(db.query('SELECT data FROM tunings').get()).toEqual({ data: JSON.stringify(monoSafe) })
   } finally { db.close() }
 })
 
@@ -331,5 +352,138 @@ test('views, stage reaches and foreground seconds accumulate without event rows'
     expect(db.query('SELECT country, seconds FROM traffic').all()).toEqual([{ country: 'DE', seconds: 90 }])
     expect(db.query('SELECT * FROM daily').get()).toMatchObject({ browsers: 1, visits: 1, views: 2, minutes_per_visit: 1.5,
       sweep: 1, balance: 1, fine_tune: 1, compare: 0, export: 1 })
+  } finally { db.close() }
+})
+
+test('batched /api/telemetry updates traffic, device, referrer, activity and music in one D1 batch call', async () => {
+  const harness = setup()
+  const { db, send } = harness
+  try {
+    expect(await send('telemetry', {
+      visit: [1, 1, 1, 180, 3],
+      context: { device: 'desktop', tabAudio: true, referrer: 'reddit.com' },
+      activity: [
+        ['open', 1, 1, 1],
+        ['sweep_play', 2, 1, 1],
+        ['sweep_noise', 1, 1, 1],
+        ['start_none', 1, 1, 1],
+        ['start_any', 1, 1, 1],
+        ['export_balanced', 1, 1, 1],
+        ['err_file_decode', 2, 1, 1],
+      ],
+      music: [['add:files', 1], ['play:file', 2]],
+    })).toBe(204)
+    expect(harness.batchCalls).toBe(1)
+
+    // A reload (visit=0) validates context cleanly without inflating visit/browser counts in device/referrer tables.
+    expect(await send('telemetry', {
+      visit: [0, 0, 1, 600, 16],
+      context: { device: 'mobile', tabAudio: false, referrer: 'direct' },
+      activity: [['compare_blind', 1, 1, 1], ['err_audio_context', 1, 1, 1]],
+    })).toBe(204)
+    expect(harness.batchCalls).toBe(2)
+
+    expect(await send('telemetry', {
+      visit: [1, 1, 1, 120, 0],
+      context: { device: 'mobile', tabAudio: false, referrer: 'direct' },
+    })).toBe(204)
+
+    expect(db.query('SELECT * FROM daily').get()).toMatchObject({
+      browsers: 2, visits: 2, views: 3, sweep: 1, balance: 1, export: 1,
+    })
+    expect(db.query('SELECT * FROM daily_devices').get()).toMatchObject({
+      desktop_visits: 1, mobile_visits: 1, tab_audio_visits: 1,
+      desktop_browsers: 1, mobile_browsers: 1, tab_audio_browsers: 1,
+    })
+    expect(db.query('SELECT host, visits, browsers FROM daily_referrers ORDER BY host').all()).toEqual([
+      { host: 'direct', visits: 1, browsers: 1 },
+      { host: 'reddit.com', visits: 1, browsers: 1 },
+    ])
+    expect(db.query('SELECT * FROM daily_features').get()).toMatchObject({
+      sweep_noise: 1, compare_blind: 1, export_balanced: 1,
+    })
+    expect(db.query('SELECT * FROM daily_errors').get()).toMatchObject({
+      file_decode: 2, audio_context: 1, tab_capture: 0, measurement_fetch: 0, export_blocked: 0,
+    })
+    expect(db.query('SELECT event, total FROM music_usage ORDER BY event').all()).toEqual([
+      { event: 'add:files', total: 1 },
+      { event: 'play:file', total: 2 },
+    ])
+  } finally { db.close() }
+})
+
+test('/api/telemetry enforces validation, size limit, origin and rate limits', async () => {
+  const { db, send } = setup()
+  try {
+    for (const bad of [
+      {},
+      { extra: true, visit: [1, 1, 1, 0, 0] },
+      { visit: [0, 0, 0, 601, 0] },
+      { context: { device: 'desktop', tabAudio: true, referrer: 'direct' } },
+      { visit: [1, 1, 1, 0, 0], context: { device: 'tablet', tabAudio: false, referrer: 'direct' } },
+      { visit: [1, 1, 1, 0, 0], context: { device: 'desktop', tabAudio: true, referrer: 'https://reddit.com/r/headphones' } },
+      { visit: [1, 1, 1, 0, 0], context: { device: 'desktop', tabAudio: true, referrer: 'localhost' } },
+      { activity: [] },
+      { activity: [['open', 0, 0, 0]] },
+      { activity: [['open', 1, 2, 0]] },
+      { activity: [['open', 2, 1, 2]] },
+      { activity: [['open', 1, 1, 1], ['open', 1, 0, 0]] },
+      { activity: [['start_diamond', 1, 1, 1], ['start_any', 1, 1, 1], ['start_preset', 1, 1, 1]] },
+      { activity: [['sweep_play', 1, 1, 1], ['start_diamond', 1, 1, 1], ['start_any', 1, 1, 1]] },
+      { music: [] },
+      { music: [['play:file', 0]] },
+      { music: [['play:private.mp3', 1]] },
+    ]) {
+      expect(await send('telemetry', bad)).toBe(400)
+    }
+    expect(await send('telemetry', { visit: [1, 1, 1, 0, 0] }, 'https://other.invalid')).toBe(403)
+    expect(await send('telemetry', { visit: [1, 1, 1, 0, 0], pad: 'x'.repeat(4100) })).toBe(413)
+    expect(db.query('SELECT * FROM traffic').all()).toEqual([])
+    expect(db.query('SELECT * FROM activity').all()).toEqual([])
+  } finally { db.close() }
+
+  const limited = setup({ visitsAllowed: false })
+  try {
+    expect(await limited.send('telemetry', { visit: [1, 1, 1, 0, 0] })).toBe(429)
+  } finally { limited.db.close() }
+})
+
+test('server-side state_hash deduplicates re-exports across reloads/builds while keeping edited revisions and linking feedback via session_id', async () => {
+  const { db, send } = setup()
+  try {
+    const sid = '22222222-2222-4222-8222-222222222222'
+    const ref1 = '33333333-3333-4333-8333-333333333333'
+    const ref2 = '44444444-4444-4444-8444-444444444444'
+    const ref3 = '55555555-5555-4555-8555-555555555555'
+    const otherSid = '66666666-6666-4666-8666-666666666666'
+    const ref4 = '77777777-7777-4777-8777-777777777777'
+
+    const first = tuningPayload({ ...session, researchId: sid }, flat(), preference(session.choices), models, ref1, undefined, sid, 'abc1234')!
+    const reloadSameState = tuningPayload({ ...session, researchId: sid }, flat(), preference(session.choices), models, ref2, undefined, sid, 'def5678')!
+    const editedSession: Session = { ...session, researchId: sid, upperHz: 12000 }
+    const editedState = tuningPayload(editedSession, flat(), preference(editedSession.choices), models, ref3, undefined, sid, 'def5678')!
+    const forkedSession = tuningPayload({ ...session, researchId: otherSid }, flat(), preference(session.choices), models, ref4, undefined, otherSid, 'def5678')!
+
+    expect(await send('tuning', first)).toBe(204)
+    // Identical state after reload & new build is deduplicated even with a new tuningRef.
+    expect(await send('tuning', reloadSameState)).toBe(204)
+    expect(db.query('SELECT count(*) AS n FROM tunings').get()).toEqual({ n: 1 })
+
+    // Editing the session creates a new revision row sharing the same session_id.
+    expect(await send('tuning', editedState)).toBe(204)
+    expect(db.query('SELECT count(*) AS n FROM tunings').get()).toEqual({ n: 2 })
+    expect(db.query('SELECT count(*) AS n FROM tunings WHERE session_id = ?').get(sid)).toEqual({ n: 2 })
+
+    // A forked/different session with the exact same curves is stored separately.
+    expect(await send('tuning', forkedSession)).toBe(204)
+    expect(db.query('SELECT * FROM daily_tunings').get()).toMatchObject({
+      submissions: 3, unique_presets: 2, completed: 2, finished_early: 2,
+    })
+
+    // Feedback sent after reload (with ref2, which was deduplicated) still links to sid via session_id.
+    expect(await send('feedback', { stock: 'better', previousEQ: null, comment: 'Cleaner treble', tuningRef: ref2, sessionId: sid })).toBe(204)
+    expect(db.query('SELECT DISTINCT t.session_id, f.stock, f.comment FROM feedback f JOIN tunings t ON f.session_id = t.session_id').all()).toEqual([
+      { session_id: sid, stock: 'better', comment: 'Cleaner treble' },
+    ])
   } finally { db.close() }
 })

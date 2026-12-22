@@ -180,17 +180,16 @@ test('music actions accumulate separately from plays, rejecting unlisted videos,
   const { db, send } = setup()
   try {
     const actions = ['add:files', 'connect:tab', 'click:playlist', ...picks.map(p => `click:${p.id}`)]
-    for (const action of actions) expect(await send('music', action)).toBe(204)
+    for (const action of actions) expect(await send('telemetry', { music: [[action, 1]] })).toBe(204)
     expect(db.query("SELECT count(*) AS n FROM music_usage WHERE event LIKE 'play:%'").get()).toEqual({ n: 0 })
     const plays = ['play:file', 'play:tab']
-    for (const play of plays) expect(await send('music', play)).toBe(204)
-    expect(await send('music', 'click:playlist')).toBe(204)
+    for (const play of plays) expect(await send('telemetry', { music: [[play, 1]] })).toBe(204)
+    expect(await send('telemetry', { music: [['click:playlist', 1]] })).toBe(204)
     for (const bad of ['choose:builtIn', 'play:bugablue', 'play:marriage-of-figaro',
-      'click:unlisted123', 'https://example.com', 'play:private.mp3', { name: 'click:playlist' }, ['play:tab']]) {
-      expect(await send('music', bad)).toBe(400)
+      'click:unlisted123', 'https://example.com', 'play:private.mp3']) {
+      expect(await send('telemetry', { music: [[bad, 1]] })).toBe(400)
     }
-    expect(await send('music', 'play:tab', 'https://other.invalid')).toBe(403)
-    expect(await send('music', 'a'.repeat(65))).toBe(413)
+    expect(await send('telemetry', { music: [['play:tab', 1]] }, 'https://other.invalid')).toBe(403)
     expect(db.query('SELECT event, total FROM music_usage WHERE total > 1').all()).toEqual([{ event: 'click:playlist', total: 2 }])
     expect(db.query('SELECT sum(total) AS n FROM music_usage').get()).toEqual({ n: actions.length + plays.length + 1 })
     expect(db.query('SELECT * FROM traffic').all()).toEqual([])
@@ -246,16 +245,19 @@ test('shared listening counts deduplicate auditions, follow undo and never ident
   } finally { db.close() }
 })
 
+const batchActivity = (changes: ReturnType<typeof activityDelta>) =>
+  changes.map(([event, reach]) => [event, 1, reach > 0 ? 1 : 0, reach === 2 ? 1 : 0])
+
 test('opening Export is not an export; copying, downloading and layer exports count without a research row', async () => {
   const { db, send } = setup()
   const seen: ActivityHistory = {}
   try {
     for (const action of ['open', 'see_export', 'layer_download'] as const) {
-      expect(await send('activity', activityDelta(seen, '2026-12-19', action))).toBe(204)
+      expect(await send('telemetry', { activity: batchActivity(activityDelta(seen, '2026-12-19', action)) })).toBe(204)
     }
     expect(db.query('SELECT * FROM daily_activity').get()).toMatchObject({ opened_export: 1, exported_full: 0, exported_any: 1 })
     for (const action of ['full_copy', 'full_download', 'open', 'full_copy'] as const) {
-      expect(await send('activity', activityDelta(seen, '2026-12-19', action))).toBe(204)
+      expect(await send('telemetry', { activity: batchActivity(activityDelta(seen, '2026-12-19', action)) })).toBe(204)
     }
     expect(db.query('SELECT * FROM daily_activity').get()).toMatchObject({
       active_browsers: 1, exported_full: 1, exported_any: 1, full_copies: 2, full_downloads: 1,
@@ -271,13 +273,13 @@ test('repeated passes, direct entry and returning browsers count separately from
   try {
     for (const action of ['open', 'balance_choice', 'balance_finish', 'sweep_manual', 'sweep_play', 'sweep_play',
       'sweep_end', 'full_download', 'balance_choice', 'balance_finish'] as const) {
-      expect(await send('activity', activityDelta(seen, '2026-12-18', action))).toBe(204)
+      expect(await send('telemetry', { activity: batchActivity(activityDelta(seen, '2026-12-18', action)) })).toBe(204)
     }
     expect(db.query("SELECT * FROM activity WHERE event='funnel_export'").get()).toBeNull()
     db.run("UPDATE activity SET day=date('now','-1 day')")
     // An open tab crosses midnight. Reaching Export again should not create a new browser.
-    expect(await send('activity', activityDelta(seen, '2026-12-19', 'full_copy'))).toBe(204)
-    expect(await send('activity', activityDelta({}, '2026-12-19', 'open'))).toBe(204)
+    expect(await send('telemetry', { activity: batchActivity(activityDelta(seen, '2026-12-19', 'full_copy')) })).toBe(204)
+    expect(await send('telemetry', { activity: batchActivity(activityDelta({}, '2026-12-19', 'open')) })).toBe(204)
     const totals = (name: string) => db.query('SELECT * FROM activity_totals WHERE event=?').get(name)
     expect(totals('open')).toMatchObject({ distinct_browsers: 2, browser_days: 3 })
     expect(totals('sweep_listen')).toMatchObject({ distinct_browsers: 1, actions: 3 })
@@ -300,7 +302,7 @@ test('only real listening or tuning starts count, once per starting sound across
       { ...imported, pass: 2 }] as Session[]) {
       const action = s.base.length ? 'sweep_play' : 'play_tab'
       const changes = activityDelta(seen, '2026-12-19', action, startSource(started, s, action))
-      expect(await send('activity', changes)).toBe(204)
+      expect(await send('telemetry', { activity: batchActivity(changes) })).toBe(204)
       expect(startSource(started, { ...s, choices: [] }, 'balance_choice')).toBeUndefined()
     }
     expect(db.query('SELECT * FROM daily_starts').get()).toMatchObject({
@@ -317,12 +319,12 @@ test('start counts require a listening action, a single category and matching to
   const { db, send } = setup()
   try {
     for (const packet of [
-      [['start_imported', 2]],
-      [['see_sweep', 2], ['start_any', 2], ['start_none', 2]],
-      [['play_file', 2], ['start_any', 2], ['start_imported', 2]],
-      [['play_tab', 2], ['start_any', 2], ['start_preset', 2], ['start_diamond', 2], ['start_imported', 2]],
-      [['play_tab', 2], ['start_any', 2], ['start_preset', 2], ['start_private.txt', 2]],
-    ]) expect(await send('activity', packet)).toBe(400)
+      [['start_imported', 1, 1, 1]],
+      [['see_sweep', 1, 1, 1], ['start_any', 1, 1, 1], ['start_none', 1, 1, 1]],
+      [['play_file', 1, 1, 1], ['start_any', 1, 1, 1], ['start_imported', 1, 1, 1]],
+      [['play_tab', 1, 1, 1], ['start_any', 1, 1, 1], ['start_preset', 1, 1, 1], ['start_diamond', 1, 1, 1], ['start_imported', 1, 1, 1]],
+      [['play_tab', 1, 1, 1], ['start_any', 1, 1, 1], ['start_preset', 1, 1, 1], ['start_private.txt', 1, 1, 1]],
+    ]) expect(await send('telemetry', { activity: packet })).toBe(400)
     expect(db.query('SELECT * FROM activity').all()).toEqual([])
   } finally { db.close() }
 })
@@ -330,12 +332,11 @@ test('start counts require a listening action, a single category and matching to
 test('invalid activity packets cannot inject names, dates, duplicates or arbitrary counters', async () => {
   const { db, send } = setup()
   try {
-    for (const bad of [[], [['private.mp3', 1]], [['open', 3]], [['open', 0.1]], [['open', 1, 'user']],
-      [['open', 1], ['open', 0]], [['sweep_play', '1']], { event: 'open' }]) {
-      expect(await send('activity', bad)).toBe(400)
+    for (const bad of [[], [['private.mp3', 1, 1, 0]], [['open', 1, 3, 0]], [['open', 0.1, 0, 0]], [['open', 1, 1, 'user']],
+      [['open', 1, 1, 0], ['open', 1, 0, 0]], [['sweep_play', '1', 0, 0]], { event: 'open' }]) {
+      expect(await send('telemetry', { activity: bad })).toBe(400)
     }
-    expect(await send('activity', [['open', 2]], 'https://other.invalid')).toBe(403)
-    expect(await send('activity', 'a'.repeat(161))).toBe(413)
+    expect(await send('telemetry', { activity: [['open', 1, 1, 1]] }, 'https://other.invalid')).toBe(403)
     expect(db.query('SELECT * FROM activity').all()).toEqual([])
   } finally { db.close() }
 })
@@ -343,12 +344,15 @@ test('invalid activity packets cannot inject names, dates, duplicates or arbitra
 test('views, stage reaches and foreground seconds accumulate without event rows', async () => {
   const { db, send } = setup()
   try {
-    expect(await send('visit', [1, 1, 1, 0, 0])).toBe(204)
-    expect(await send('visit', [0, 0, 0, 60, 3])).toBe(204)
-    expect(await send('visit', [0, 0, 1, 30, 20])).toBe(204)
-    for (const bad of [[0, 0, 0, 121, 0], [1, 0, 0, 0, 0], [1, 0, 1, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 1, 32], [0, 1, 1, 5, 'title']]) {
-      expect(await send('visit', bad)).toBe(400)
+    expect(await send('telemetry', { visit: [1, 1, 1, 0, 0] })).toBe(204)
+    expect(await send('telemetry', { visit: [0, 0, 0, 60, 3] })).toBe(204)
+    expect(await send('telemetry', { visit: [0, 0, 1, 30, 20] })).toBe(204)
+    for (const bad of [[0, 0, 0, 601, 0], [1, 0, 0, 0, 0], [1, 0, 1, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 1, 32], [0, 1, 1, 5, 'title']]) {
+      expect(await send('telemetry', { visit: bad })).toBe(400)
     }
+    expect(await send('visit', [1, 1, 1, 0, 0])).toBe(404)
+    expect(await send('activity', [['open', 2]])).toBe(404)
+    expect(await send('music', 'play:tab')).toBe(404)
     expect(db.query('SELECT country, seconds FROM traffic').all()).toEqual([{ country: 'DE', seconds: 90 }])
     expect(db.query('SELECT * FROM daily').get()).toMatchObject({ browsers: 1, visits: 1, views: 2, minutes_per_visit: 1.5,
       sweep: 1, balance: 1, fine_tune: 1, compare: 0, export: 1 })

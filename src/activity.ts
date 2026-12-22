@@ -66,25 +66,6 @@ export function activityDelta(seen: ActivityHistory, day: string, action: Action
   return delta
 }
 
-export function validActivity(value: unknown): value is Increment[] {
-  // At most: midnight open, action, its rollup, source and two start totals.
-  if (!Array.isArray(value) || !value.length || value.length > 6) return false
-  const used = new Set<string>()
-  let source: Source | undefined
-  for (const row of value) {
-    if (!Array.isArray(row) || row.length !== 2 || !metrics.has(row[0]) || used.has(row[0])
-      || !Number.isInteger(row[1]) || row[1] < 0 || row[1] > 2) return false
-    if (sources.includes(row[0])) {
-      if (source) return false
-      source = row[0]
-    }
-    used.add(row[0])
-  }
-  if (!source) return !used.has('start_any') && !used.has('start_preset')
-  return used.has('start_any') && used.has('start_preset') === (source !== 'start_none')
-    && value.some(([event]) => Object.hasOwn(listening, event))
-}
-
 export function validBatchedActivity(value: unknown): value is BatchedActivity[] {
   if (!Array.isArray(value) || !value.length || value.length > metrics.size) return false
   const used = new Set<string>()

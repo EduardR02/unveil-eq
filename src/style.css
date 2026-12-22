@@ -11,9 +11,20 @@
   color-scheme: dark;
   --bg: #0b0d11; --panel: #13161c; --raise: #1d222a; --lift: #29303a; --line: #232932;
   --fg: #f0f3f6; --muted: #98a3b0; --soft: #c9d1da;
-  --mint: #7feac6; --pink: #ff9fbc; --balance: #86ccff; --lilac: #b9b6ff;
-  --warn: #f0a596; --guard: #b3bfd0;
-  --fine: var(--pink); --step: var(--mint);
+  /* Each hue does three jobs: text, lines, and fills that carry dark ink. In the dark theme one tone serves all three. */
+  --mint: #7feac6; --mint-line: #7feac6; --mint-fill: #7feac6; --mint-weight: .84;
+  --pink: #ff9fbc; --pink-line: #ff9fbc; --pink-fill: #ff9fbc; --pink-weight: 1;
+  --balance: #86ccff; --balance-line: #86ccff; --balance-fill: #86ccff;
+  --lilac: #b9b6ff; --lilac-line: #b9b6ff; --lilac-fill: #b9b6ff;
+  /* A and B at equal lightness, so neither side of a comparison looks stronger. */
+  --a-fill: #76dcba; --b-fill: #ffabc5;
+  --on: #0b0d11; --tint: 18%;
+  --warn: #f0a596; --guard: #b3bfd0; --danger: #ffb1a7; --danger-bg: #3a2226;
+  --menu: #191d25; --well: var(--panel); --picked: var(--lift); --wash: #ffffff0c; --edge: #5d6876;
+  --wave: #64707e; --wave-far: #4a5563; --spectrum: none; --veil: #06070acc; --veiled: #07080b;
+  --shade: 0 18px 50px -12px #000; --pop: 0 24px 70px -8px #000, 0 0 0 1px #ffffff12;
+  --r1: #5fc9c4; --r2: #7beec6; --r3: #acffdc; --r4: #62e6dc; --r5: #b6e2d9; --r6: #ffb5c9; --r7: #ff9fbc; --r8: #c99bff;
+  --fine: var(--pink); --fine-line: var(--pink-line); --fine-fill: var(--pink-fill); --step: var(--mint); --step-line: var(--mint-line); --step-fill: var(--mint-fill);
   --mono: 'IBM Plex Mono', ui-monospace, monospace;
   --gutter: clamp(16px, 4vw, 48px); --header-height: 72px;
   --page: min(100% - var(--gutter) * 2, max(1200px, 74vw));
@@ -22,23 +33,42 @@
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
   color: var(--fg); background: var(--bg);
-  scrollbar-color: #39414c transparent;
+  scrollbar-color: var(--lift) transparent;
   scrollbar-gutter: stable;
 }
-[data-step='Start'], [data-step='Sweep'] { --step: var(--mint) }
-[data-step='Balance'] { --step: var(--balance) }
-[data-step='Fine tune'] { --step: var(--fine) }
-[data-step='Compare'] { --step: var(--lilac) }
-[data-step='Export'] { --step: var(--pink) }
+/* A pale, faintly violet page that mint, pink, sky and lilac all sit well on. Fills stay as
+   fresh as in the dark theme; only small colored text goes deeper. */
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f1f0f6; --panel: #fdfcff; --raise: #e4e2ed; --lift: #d5d2e1; --line: #dddbe7;
+  --fg: #1a1822; --muted: #5d596a; --soft: #403c4d;
+  --mint: #0a664f; --mint-line: #15a07b; --mint-fill: #76e4c1; --mint-weight: .8;
+  --pink: #a52656; --pink-line: #e25485; --pink-fill: #ffa6c1; --pink-weight: .73;
+  --balance: #175a94; --balance-line: #2f8dd6; --balance-fill: #8fcdff;
+  --lilac: #5143ae; --lilac-line: #8074ea; --lilac-fill: #c0bbff;
+  --a-fill: #6bdcb7; --b-fill: #ffb1ca; --tint: 32%;
+  --warn: #95401f; --guard: #94a0b6; --danger: #9b2c22; --danger-bg: #f8dcd8;
+  --menu: #fff; --well: #e4e2ee; --picked: #fff; --wash: #221b3a0c; --edge: #8a869b;
+  --wave: #9c99ad; --wave-far: #c2bfcf; --spectrum: brightness(.62); --veil: #2b28388c; --veiled: #84818d;
+  --shade: 0 16px 40px -16px #3b355a4d; --pop: 0 24px 60px -14px #2f2a4a59, 0 0 0 1px #221b3a12;
+  --r1: #4cbfb8; --r2: #35c79b; --r3: #1fb088; --r4: #22b5bd; --r5: #86b3ba; --r6: #f088a8; --r7: #ea5f8e; --r8: #a583e6;
+}
+[data-step='Start'], [data-step='Sweep'] { --step: var(--mint); --step-line: var(--mint-line); --step-fill: var(--mint-fill); }
+[data-step='Balance'] { --step: var(--balance); --step-line: var(--balance-line); --step-fill: var(--balance-fill); }
+[data-step='Fine tune'] { --step: var(--fine); --step-line: var(--fine-line); --step-fill: var(--fine-fill); }
+[data-step='Compare'] { --step: var(--lilac); --step-line: var(--lilac-line); --step-fill: var(--lilac-fill); }
+[data-step='Export'] { --step: var(--pink); --step-line: var(--pink-line); --step-fill: var(--pink-fill); }
 
 *, *::before, *::after { box-sizing: border-box }
 [hidden] { display: none !important }
 body, h1, h2, h3, h4, p, figure, fieldset { margin: 0 }
 body:has(dialog[open]) { overflow: hidden }
-body { min-width: 280px; min-height: 100svh }
+body { min-width: 280px; min-height: 100svh; background: var(--bg) }
+/* A dialog's backdrop stops at the scrollbar's gutter. Dim that strip to match. */
+:root:has(dialog[open]) { background: var(--veiled) }
 #root { overflow-x: clip }
-::selection { color: var(--bg); background: var(--step) }
-:focus-visible { outline: 2px solid var(--step); outline-offset: 3px }
+::selection { color: var(--on); background: var(--step-fill) }
+:focus-visible { outline: 2px solid var(--step-line); outline-offset: 3px }
 [tabindex='-1']:focus-visible { outline: none }
 :where(main :focus-visible) { scroll-margin-top: calc(var(--header-height) + 12px) }
 main, .masthead { width: var(--page); margin: 0 auto }
@@ -77,7 +107,8 @@ button, .button {
   transition: background-color .16s, color .16s, scale .16s;
 }
 button:active:not(:disabled), .button:active { scale: .975 }
-.primary { background: var(--step); color: var(--bg); font-weight: 720 }
+.primary { background: var(--step-fill); color: var(--on); font-weight: 720 }
+.github { width: 20px; height: 20px; background: var(--soft); mask: center / contain no-repeat }
 .icon { width: 44px; padding: 0; flex: none }
 .ghost { background: transparent; color: var(--muted); padding-inline: 14px }
 .icon.ghost { padding: 0 }
@@ -85,26 +116,66 @@ button:disabled, input:disabled, select:disabled, .button:has(input:disabled) { 
 .primary:disabled { opacity: 1; background: var(--raise); color: var(--muted) }
 label.button { position: relative; overflow: hidden }
 label.button > input[type='file'] { position: absolute; width: 1px; height: 1px; opacity: 0 }
-label.button:has(:focus-visible) { outline: 2px solid var(--step); outline-offset: 3px }
-.seg { display: inline-flex; padding: 4px; gap: 2px; border-radius: 99px; background: var(--panel) }
+label.button:has(:focus-visible) { outline: 2px solid var(--step-line); outline-offset: 3px }
+.seg { display: inline-flex; padding: 4px; gap: 2px; border-radius: 99px; background: var(--well) }
 .seg button {
   flex: 1 1 auto; background: transparent; color: var(--muted);
   font-size: 14px; min-height: 36px; padding: 6px 16px;
 }
-.seg button[aria-pressed='true'] { background: var(--lift); color: var(--step) }
+.seg button[aria-pressed='true'] { background: var(--picked); color: var(--step) }
 input:not([type]), input:is([type='number'], [type='text'], [type='search']), select, textarea {
   max-width: 100%; min-height: 44px; padding: 9px 16px; background: var(--raise); color: var(--fg);
   border: 0; border-radius: 14px; outline-offset: 0; font-size: 15px;
 }
 select {
   appearance: none; padding-right: 38px; text-overflow: ellipsis;
-  background: var(--raise) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2398a3b0' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") right 14px center / 16px no-repeat;
+  background: var(--raise) url('./icons/chevron.svg') right 14px center / 16px no-repeat;
 }
 option, optgroup { background: var(--panel); color: var(--fg) }
+/* Where the browser allows it, the open list belongs to the app too. Elsewhere it stays native. */
+@supports (appearance: base-select) {
+  select, ::picker(select) { appearance: base-select }
+  select { align-items: center; overflow: hidden; white-space: nowrap }
+  select::picker-icon { display: none }
+  ::picker(select) {
+    box-sizing: border-box; min-width: max(anchor-size(self-inline), 180px); max-width: min(440px, 100vw - 32px); max-height: min(520px, 70svh);
+    margin-block: 10px; padding: 8px; border: 0; border-radius: 26px; background: var(--menu); color: var(--fg); box-shadow: var(--pop);
+    font-size: 15px; font-weight: 550; letter-spacing: -.01em; scrollbar-width: thin; scrollbar-color: var(--lift) transparent;
+    opacity: 0; transition: opacity .14s, display .14s allow-discrete, overlay .14s allow-discrete;
+  }
+  select:open::picker(select) { opacity: 1 }
+  @starting-style { select:open::picker(select) { opacity: 0 } }
+  option {
+    display: flex; align-items: center; gap: 14px; min-height: 42px; padding: 9px 16px; border-radius: 18px;
+    background: transparent; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; cursor: pointer;
+  }
+  option:checked { color: var(--step); font-weight: 680 }
+  option::checkmark {
+    content: ''; order: 1; flex: none; width: 17px; height: 17px; margin-left: auto; background: var(--step); mask: url('./icons/check.svg') center / contain no-repeat;
+  }
+  option:is(:hover, :focus-visible):not(:disabled) { background: color-mix(in srgb, var(--step-fill) 15%, var(--menu)); outline: none }
+  option:disabled { color: var(--muted); opacity: .6; cursor: default }
+  optgroup { background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; text-indent: 6px }
+  optgroup option { color: var(--fg); font-size: 15px; font-weight: 550; text-indent: 0 }
+  optgroup option:checked { color: var(--step); font-weight: 680 }
+}
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1 }
-input { accent-color: var(--step) }
+input { accent-color: var(--step-fill) }
 input[type='range'] { width: 100%; height: 30px }
-input[type='checkbox'], input[type='radio'] { cursor: pointer; width: 17px; height: 17px }
+input[type='checkbox'], input[type='radio'] { flex: none; width: 20px; height: 20px; margin: 0; cursor: pointer }
+@media (forced-colors: none) {
+  input[type='checkbox'], input[type='radio'] {
+    appearance: none; display: inline-grid; place-items: center; border-radius: 7px; background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--edge); transition: background-color .14s, box-shadow .14s;
+  }
+  input[type='radio'] { border-radius: 50% }
+  input:is([type='checkbox'], [type='radio'])::before { content: ''; width: 14px; height: 14px; scale: .4; opacity: 0; background: var(--on); transition: scale .14s, opacity .14s }
+  input[type='checkbox']::before { mask: url('./icons/check.svg') center / contain no-repeat }
+  input[type='radio']::before { width: 8px; height: 8px; border-radius: 50% }
+  input:is([type='checkbox'], [type='radio']):checked { background: var(--step-fill); box-shadow: inset 0 0 0 1.5px var(--step-line) }
+  input:is([type='checkbox'], [type='radio']):checked::before { scale: 1; opacity: 1 }
+  label:hover > input:is([type='checkbox'], [type='radio']):not(:checked, :disabled) { box-shadow: inset 0 0 0 1.5px var(--step-line) }
+}
 main[data-step='Sweep'] { padding-bottom: 12px }
 [role='alert'], .notice { color: var(--warn) }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
@@ -115,9 +186,9 @@ main[data-step='Sweep'] { padding-bottom: 12px }
   position: absolute; inset-block: 0; left: 50%; width: 100vw; transform: translateX(-50%); pointer-events: none;
   mask-image: linear-gradient(90deg, transparent, #000 var(--fade, 13vw), #000 calc(100% - var(--fade, 13vw)), transparent);
 }
-.ribbon svg {
-  position: absolute; inset-block: 0; left: 50%; width: 100cqw; height: 100%; transform: translateX(-50%); overflow: visible;
-}
+.ribbon canvas { position: absolute; inset: 0; width: 100%; height: 100% }
+/* The ruler spans the axis, so the canvas knows where it lies. */
+.ribbon svg, .ribbon-axis { position: absolute; inset-block: 0; left: 50%; width: 100cqw; height: 100%; transform: translateX(-50%); overflow: visible }
 .notice { display: flex; margin-bottom: 20px; font-size: 14px }
 
 /* Keep volume and session controls in reach during playback. */
@@ -127,12 +198,11 @@ main[data-step='Sweep'] { padding-bottom: 12px }
   width: calc(100% - var(--gutter) * 2);
 }
 .wordmark { display: flex; align-items: center; gap: 10px; white-space: nowrap; font-size: 18px; font-weight: 740; letter-spacing: -.035em }
-.wordmark img { width: 28px; height: 28px }
 .masthead nav { display: flex; gap: 2px }
 .masthead nav button {
   padding: 0 15px; min-height: 38px; background: transparent; color: var(--muted); white-space: nowrap; font-weight: 600;
 }
-.masthead nav [aria-current] { color: var(--step); background: color-mix(in srgb, var(--step) 11%, transparent); font-weight: 680 }
+.masthead nav [aria-current] { color: var(--step); background: color-mix(in srgb, var(--step-fill) calc(var(--tint) * .62), transparent); font-weight: 680 }
 .appControls, .masterLevel { display: flex; align-items: center; color: var(--muted) }
 .appControls { justify-self: end; gap: 4px; margin-right: -12px }
 .sessionsButton { padding-inline: 10px; color: var(--fg) }
@@ -151,20 +221,20 @@ main[data-step='Sweep'] { padding-bottom: 12px }
 
 dialog {
   padding: 0; width: min(496px, 100% - 28px); max-width: none; max-height: calc(100dvh - 32px);
-  color: var(--fg); background: var(--panel); border: 0; border-radius: 28px; box-shadow: 0 32px 90px #000a;
+  color: var(--fg); background: var(--panel); border: 0; border-radius: 28px; box-shadow: var(--pop);
   overscroll-behavior: contain;
 }
-dialog::backdrop { background: #06070acc }
+dialog::backdrop { background: var(--veil) }
 .dialogBody { padding: clamp(20px, 4vw, 32px) }
 .dialogBody > .row:first-child { margin-top: -4px }
 .dialogBody h3 + p { margin-top: -10px }
 .dialogBody .notice { margin: 0 }
-.dialogBody .danger { color: #ffb1a7; background: #3a2226 }
+.dialogBody .danger { color: var(--danger); background: var(--danger-bg) }
 
 .guideExamples { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
 .guideExamples button:first-child, .guideExamples small { grid-column: 1 / -1 }
 .guideExamples button { min-height: 44px; padding-inline: 6px; gap: 5px; text-wrap: balance }
-.guideExamples button[aria-pressed='true'] { color: var(--step); background: color-mix(in srgb, var(--step) 16%, var(--panel)) }
+.guideExamples button[aria-pressed='true'] { color: var(--step); background: color-mix(in srgb, var(--step-fill) var(--tint), var(--panel)) }
 @media (max-width: 359px) {
   .guideExamples button { font-size: 13px }
 }
@@ -185,14 +255,14 @@ input[aria-invalid='true'] { box-shadow: inset 0 0 0 1.5px var(--warn) }
 @media (forced-colors: none) {
   .settingsScale input[type='range'] {
     appearance: none;
-    background: linear-gradient(to right, var(--mint) var(--fill), var(--lift) var(--fill)) center / 100% 4px no-repeat;
+    background: linear-gradient(to right, var(--mint-fill) var(--fill), var(--lift) var(--fill)) center / 100% 4px no-repeat;
   }
   .settingsScale input::-webkit-slider-thumb {
-    appearance: none; width: 16px; height: 16px; background: var(--mint); border-radius: 50%;
+    appearance: none; width: 16px; height: 16px; background: var(--mint-fill); border-radius: 50%;
   }
-  .settingsScale input::-moz-range-thumb { width: 16px; height: 16px; border: 0; background: var(--mint); border-radius: 50% }
+  .settingsScale input::-moz-range-thumb { width: 16px; height: 16px; border: 0; background: var(--mint-fill); border-radius: 50% }
 }
-.settingsForm .upperLimit small { padding-left: 25px }
+.settingsForm .upperLimit small { padding-left: 28px }
 .settingsForm .upperLimit label.upperToggle { font-size: 15px; font-weight: 680 }
 .settingsForm .upperLimit > .row { column-gap: 8px }
 .settingsActions { margin-top: 4px }
@@ -214,7 +284,7 @@ input[aria-invalid='true'] { box-shadow: inset 0 0 0 1.5px var(--warn) }
 .stats > .research { margin-top: 8px }
 .stats .siteStats { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 16px }
 .stats .siteStats label { font-size: 15px; margin-bottom: 4px }
-.stats .siteStats label ~ p { margin-left: 27px }
+.stats .siteStats label ~ p { margin-left: 30px }
 .stats label, .research label {
   display: flex; align-items: flex-start; gap: 10px; width: fit-content; min-height: 24px;
   font-size: 14px; font-weight: 680; cursor: pointer;
@@ -225,7 +295,7 @@ input[aria-invalid='true'] { box-shadow: inset 0 0 0 1.5px var(--warn) }
 .research ul { margin-bottom: 0; padding-left: 18px }
 .research li + li { margin-top: 3px }
 .research label { font-size: 15px; margin-bottom: 4px }
-.research > p, .research > div { margin-left: 27px }
+.research > p, .research > div { margin-left: 30px }
 .research > div { max-width: 80ch; margin-top: 8px }
 .research .ghost { padding: 6px 8px; color: var(--step); margin: 4px 0 0 19px }
 .research .ghost[aria-expanded=true] svg { transform: rotate(180deg) }
@@ -235,10 +305,10 @@ input[aria-invalid='true'] { box-shadow: inset 0 0 0 1.5px var(--warn) }
 
 @media (hover: hover) {
   :where(button, .button):not(:disabled):hover { background-color: var(--lift) }
-  .ghost:not(:disabled):hover { color: var(--fg); background-color: #ffffff0d }
-  .primary:not(:disabled):hover { background-color: color-mix(in srgb, var(--step) 78%, white) }
-  .seg button:not(:disabled):not([aria-pressed='true']):hover { color: var(--fg); background-color: #ffffff0a }
-  .masthead nav button:hover { color: var(--step); background-color: color-mix(in srgb, var(--step) 8%, transparent) }
+  .ghost:not(:disabled):hover { color: var(--fg); background-color: var(--wash) }
+  .primary:not(:disabled):hover { background-color: color-mix(in srgb, var(--step-fill) 82%, var(--fg)) }
+  .seg button:not(:disabled):not([aria-pressed='true']):hover { color: var(--fg); background-color: var(--wash) }
+  .masthead nav button:not([aria-current]):hover { color: var(--step); background-color: color-mix(in srgb, var(--step-fill) 8%, transparent) }
 }
 @media (max-width: 1200px) {
   .masthead nav button { padding-inline: 11px }

@@ -226,7 +226,7 @@ export function StartingSound({ session, update, dialog }: Props) {
           </label>}
         </div>
         {model && <details className="preset-about">
-          <summary>What is PEQdB Diamond?</summary>
+          <summary>What is PEQdB Diamond? <Icon name="chevron" size={15} /></summary>
           <p><a href={diamondSource} target="_blank" rel="noreferrer">PEQdB Diamond</a> is a target curve based on listening tests. If you select this target, we download a <a href="https://github.com/jaakkopasanen/AutoEq/tree/7ae0f56d53074872b028649617a22bbb4232feb7/measurements" target="_blank" rel="noreferrer">measurement of your model</a> from AutoEq and use it to calculate a starting EQ. The sweep then plays through it, so you only correct what’s left.</p>
           <p>In the upper treble, even a small change in fit can move a peak or dip, so we smooth the correction and fade it out from 4 to 10 kHz.</p>
           <p>We use AutoEq’s measurements, not its presets. <a href="./autoeq-license.txt" target="_blank" rel="noreferrer">AutoEq license</a></p>

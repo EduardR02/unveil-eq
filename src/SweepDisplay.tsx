@@ -52,7 +52,8 @@ function markBands(marks: Mark[], low: number, high: number, span: number, chart
   // Pack only colliding badges into another row, keeping each over its own band.
   const ends: number[] = []
   return bands.sort((a, b) => a.center - b.center).map(({ mark, left, right, center }, i) => {
-    const icon = mark.excluded ? 'flag' : mark.db < 0 ? 'peak' : 'dip'
+    // A saved mark shows its correction, so a cut points down and a boost up.
+    const icon = mark.excluded ? 'flag' : mark.db < 0 ? 'cut' : 'boost'
     let row = 0
     if (chart) {
       const x = center * chart.width

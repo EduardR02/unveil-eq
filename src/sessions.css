@@ -1,5 +1,5 @@
 .sessions {
-  --step: var(--mint);
+  --step: var(--mint); --step-line: var(--mint-line); --step-fill: var(--mint-fill);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 18px;
@@ -19,7 +19,7 @@
 .sessionHeading { display: flex; align-items: center; margin: -8px -10px -2px 0 }
 .sessionHeading h3 { margin-right: auto }
 .sessionHeading button:not(.icon) { padding-inline: 8px }
-.sessionHeading .sessionDelete:is(:hover, :focus-visible) { color: #ffb1a7 }
+.sessionHeading .sessionDelete:is(:hover, :focus-visible) { color: var(--danger) }
 .sessions .sessionTitle { font-size: 18px; font-weight: 720; line-height: 1.35; letter-spacing: -.015em }
 .sessionCurrent small strong { color: var(--fg); font-variant-numeric: tabular-nums }
 .sessionCurrent .sessionButtons { margin-top: 10px; justify-content: flex-start }

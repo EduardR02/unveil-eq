@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { add, clamp, type Curve } from './grid'
+import { BlendRibbon } from './BlendRibbon'
 import { focusDirection, focusOf, guidedCount, preference, propose, rangeDirection, roundLimit, widen, type ChoiceRange, type Focus } from './inference'
 import { reviewableMarks, reviewedLayers, reviewStrengths } from './sweepReview'
 import { restoreMarks, reviewCurve, reviewDue, reviewPair, selectReview, strengthAt, turnOffMarks, withReview, type ReviewRound } from './reviewRound'
@@ -17,7 +18,7 @@ import { usesMusicMatch, type Comparison as MatchComparison, type MatchMode } fr
 import { center, choiceLimit, idCurve, number as formatNumber, player, type Session, type Stage, type Update } from './session'
 import { CompareEQ, type Comparison } from './CompareEQ'
 import { CompareResponse } from './CompareResponse'
-import { Icon } from './ui'
+import { Icon, reveal } from './ui'
 import { useDeck } from './MusicDeck'
 import { MusicSpectrum } from './MusicSpectrum'
 import { fileNumbers, type TrackKey } from './listening'
@@ -92,10 +93,12 @@ function BroadPresets({ onChoose }: { onChoose: (kind: Focus, variant: number) =
   const [open, setOpen] = useState(false)
   return <section className="mu-presets">
     <div className="mu-preset-bar">
-      <button className="mu-preset-toggle" aria-expanded={open} aria-controls="mu-presets" onClick={() => setOpen(!open)}>
+      <button className="mu-preset-toggle" aria-expanded={open} aria-controls="mu-presets" title="Try a change to the bass, vocals or treble" onClick={() => {
+        setOpen(!open)
+        if (!open) reveal('mu-presets')
+      }}>
         Browse presets <Icon name="chevron" size={16} />
       </button>
-      <small>Try a change to the bass, vocals or treble.</small>
     </div>
     <div id="mu-presets" hidden={!open}>
       <div className="mu-areas">
@@ -121,31 +124,6 @@ function CenterRail({ position }: { position: number }) {
   return <span aria-hidden="true"><i style={{ left: `${50 + Math.min(offset, 0)}%`, width: `${Math.abs(offset)}%` }} /></span>
 }
 
-// The two sounds as one ribbon: open at A and B, crossing at the point where neither leads.
-const strands = Array.from({ length: 29 }, (_, i) => {
-  const u = i / 14 - 1, open = 80 + 74 * u, over = 80 - 74 * u
-  return <path key={i} vectorEffect="non-scaling-stroke" strokeWidth={i % 14 ? 1 : 1.6} opacity={0.42 + 0.5 * Math.abs(u)}
-    d={`M -700 ${80 - 30 * u} S -330 ${80 + 24 * u} -200 ${80 + 24 * u} C -70 ${80 + 24 * u} -40 ${open} 110 ${open}
-      C 270 ${open} 390 ${80 + 26 * u} 500 80 S 730 ${over} 890 ${over}
-      C 1040 ${over} 1070 ${80 - 24 * u} 1200 ${80 - 24 * u} S 1520 ${80 + 30 * u} 1700 ${80 + 30 * u}`} />
-})
-const beam = <svg viewBox="0 0 1000 160" preserveAspectRatio="none">
-  <defs>
-    <linearGradient id="mu-beam" gradientUnits="userSpaceOnUse" x1="0" x2="1000">
-      <stop offset=".12" stopColor="var(--mint)" /><stop offset=".5" stopColor="var(--soft)" /><stop offset=".88" stopColor="var(--pink)" />
-    </linearGradient>
-  </defs>
-  <g stroke="url(#mu-beam)" fill="none">{strands}</g>
-</svg>
-
-function Beam({ position }: { position: number }) {
-  const at = 50 + position * 50
-  return <div className="mu-beam" aria-hidden>
-    <div className="ribbon">{beam}</div>
-    <div className="ribbon is-lit" style={{ '--from': `${Math.min(at, 50)}%`, '--to': `${100 - Math.max(at, 50)}%` } as React.CSSProperties}>{beam}</div>
-  </div>
-}
-
 function useSliderWheel(change: (value: number) => void, steps = 1) {
   const slider = useRef<HTMLInputElement>(null)
   const wheel = useEffectEvent((event: WheelEvent) => {
@@ -169,15 +147,16 @@ function BalanceSlider({ value, move, ready, play = move, strength }: {
 }) {
   const slider = useSliderWheel(move, 4)
   return <div className="row mu-slide" data-strength={!!strength || undefined}
-    data-toward={strength ? undefined : value < 0 ? 'A' : value > 0 ? 'B' : undefined}>
+    data-toward={value < 0 ? 'A' : value > 0 ? 'B' : undefined}>
     <button data-side="A" disabled={!ready} aria-pressed={value === -1} aria-label={strength ? 'Play A: Off' : 'Play A'}
       onClick={() => play(-1)}>A{strength && <span>Off</span>}</button>
     <div className="mu-track">
-      {strength ? <span aria-hidden><i style={{ left: 0, width: `${(value + 1) * 50}%` }} /></span> : <Beam position={value} />}
+      <div className="mu-beam"><BlendRibbon position={value} /></div>
       <input ref={slider} type="range" min={-1} max={1} step={0.01} value={value} disabled={!ready}
         aria-label={strength ? 'Correction strength' : 'Blend between A and B'}
         aria-valuetext={strength ?? (value ? `${Math.round(Math.abs(value) * 100)}% toward ${value < 0 ? 'A' : 'B'}` : 'Center')}
         onChange={e => move(e.target.valueAsNumber)} />
+      <svg className="mu-knob" viewBox="0 0 32 32" aria-hidden style={{ '--at': (1 + value) / 2 } as React.CSSProperties}><path d="M12 10l-6 6 6 6M20 10l6 6-6 6" /></svg>
     </div>
     <button data-side="B" disabled={!ready} aria-pressed={value === 1} aria-label={strength ? 'Play B: Full' : 'Play B'}
       onClick={() => play(1)}>B{strength && <span>Full</span>}</button>
@@ -563,7 +542,7 @@ export function Music({ session, update, correction, rawPreference, compensation
     countAction('review_start')
   }
   const manualStrength = review && !review.guided ? strengthAt(review, value) : null
-  const strengthSlider = manualStrength === null ? undefined : `${Math.round(manualStrength * 1000) / 10}% of the sweep amount`
+  const strengthSlider = manualStrength === null ? undefined : `${Math.round(manualStrength * 100)}% of the sweep amount`
   const changedStrength = review && manualStrength !== null && Math.abs(manualStrength - strengths[review.indices[0]]) > 1e-8
   function saveReview(strength: number | null) {
     if (!review || (strength !== null && (!reviewReady || (review.guided ? heard !== 3 : !changedStrength)))) return
@@ -692,6 +671,8 @@ export function Music({ session, update, correction, rawPreference, compensation
         pointerButton.current = null
       }
     }
+    // Escape closes an open list. It shouldn’t stop the music as well.
+    if (target.closest('select')) return
     if (key === 'escape') { clearPointerFocus(); deck.stop(); return }
     if (target.closest('select,textarea,input:not([type=range]),[contenteditable]')) return
     if (key === ' ' && deck.hasSource && (!target.closest('button,label,summary') || target === pointerButton.current)) {
@@ -720,8 +701,10 @@ export function Music({ session, update, correction, rawPreference, compensation
   const spectrum = fine && deck.audible && <MusicSpectrum />
   const addEQ = compare && onImport && !trial && <CompareEQ key={`${pair[0]}:${pair[1]}`}
     onImport={profile => { changeTest(null); onImport(profile) }} />
+  // Only the digits may change while a slider moves, never the place of the words around them.
   const playback = <span className="mu-playing" data-side={currentSide}>
-    {deck.playing ? 'Playing' : 'Selected'} · {compare ? letters[channel] : position}
+    {compare || review ? <>{deck.playing ? 'Playing' : 'Selected'} · {compare ? letters[channel] : position}</>
+      : value ? <><span className="mu-percent">{Math.round(Math.abs(value) * 100)}%</span> toward {value < 0 ? 'A' : 'B'}</> : 'Center'}
   </span>
   const modes = compare && diff && !same && <div className="seg" role="group" aria-label="Listening mode">
     {(['Listen', 'Blind pick', 'Match X'] as const).map(mode => <button key={mode} aria-pressed={mode === (trial?.mode ?? 'Listen')}
@@ -741,7 +724,8 @@ export function Music({ session, update, correction, rawPreference, compensation
     {redoStep && <button className="ghost" onClick={redoFine}><Icon name="redo" size={15}/> Redo</button>}
   </>
   // Undo doesn't cover manual filters, so don't offer it while they're being edited.
-  const result = exploring && !manualOpen && fineControls && <div className="row wrap mu-result">
+  // Keep its place, so opening the filters doesn't move the page.
+  const result = exploring && fineControls && <div className="row wrap mu-result" style={manualOpen ? { visibility: 'hidden' } : undefined}>
     {fineControls}
     {canUndoFine && (lastReview ? <>
       <span role="status"><Icon name="check" size={16}/> {lastReview.second
@@ -763,7 +747,7 @@ export function Music({ session, update, correction, rawPreference, compensation
   const keys = deck.hasSource && <span className="mu-keys"><kbd>Space</kbd> {deck.live ? 'Mute' : 'Play'} <kbd data-side="A">A</kbd><kbd data-side="B">B</kbd>{abx && <kbd>X</kbd>} Switch</span>
   const heardAll = heard === (abx ? 7 : 3)
   // Space controls playback after a pointer click, but activates a button reached by Tab.
-  return <div className="mu" onBlurCapture={() => { pointerButton.current = null }}
+  return <div className="mu" data-fine={fine || undefined} onBlurCapture={() => { pointerButton.current = null }}
     onClickCapture={e => { pointerButton.current = e.detail ? (e.target as Element).closest('button') : null }}>
     <header className="stage-head">
       <div className="row wrap mu-title">
@@ -803,13 +787,12 @@ export function Music({ session, update, correction, rawPreference, compensation
             ? 'Mixed keeps each mark’s saved strength. Move that axis or enter a percentage to set the whole group.'
             : 'Drag the dot or enter percentages. At 100% you hear the amount you set in Sweep.'}</p>
         </div>
-        <div className="seg" role="group" aria-label="Listen to sweep adjustments">
-          <button aria-pressed={hearSaved} disabled={!deck.ready} onClick={() => { setHearSaved(true); void deck.start() }}>A · Saved</button>
-          <button aria-pressed={!hearSaved} disabled={!deck.ready} onClick={() => { setHearSaved(false); void deck.start() }}>B · Preview</button>
-        </div>
       </div>
       <RefinePad {...(point ?? pad.start)} labels={pad.labels} members={pad.members} original={total} current={padCurve}
-        ceiling={pad.ceiling} backdrop={spectrum} onChange={movePad}>
+        ceiling={pad.ceiling} backdrop={spectrum} onChange={movePad} listen={<div className="seg" role="group" aria-label="Listen to sweep adjustments">
+          <button aria-pressed={hearSaved} disabled={!deck.ready} onClick={() => { setHearSaved(true); void deck.start() }}>A · Saved</button>
+          <button aria-pressed={!hearSaved} disabled={!deck.ready} onClick={() => { setHearSaved(false); void deck.start() }}>B · Preview</button>
+        </div>}>
         <div className="row mu-decide">
           <small role="status">{pad.inaudible ? 'These marks have no effect within your EQ limits.'
             : hearSaved ? 'Switch to Preview to hear and save your changes.'
@@ -874,7 +857,7 @@ export function Music({ session, update, correction, rawPreference, compensation
           <Icon name="play" size={17} /> {letters[side]}
         </button>)}</div> : <BalanceSlider value={value} move={move} play={playSide} ready={reviewReady} strength={strengthSlider} />}
       <div className="row mu-decide">
-        <div>{strengthSlider ? <span className="mu-playing">{strengthSlider}</span> : playback}
+        <div>{strengthSlider ? <span className="mu-playing"><span className="mu-percent">{Math.round(manualStrength! * 100)}%</span> of the sweep amount</span> : playback}
           <small role="status">{checkedPair?.same ? 'These marks have no effect within your EQ limits.'
             : weakPassage ? 'The difference may be hard to hear here. Try another passage or song.'
             : !review.guided ? null
@@ -979,6 +962,7 @@ export function Music({ session, update, correction, rawPreference, compensation
           <span>Listening options <Icon name="chevron" size={15} /></span>
           <small>Loudness: {matchNames[match.mode]}</small>
         </summary>
+        <div className="mu-panel">
         <div className="mu-match">
           <div>
             <strong id="mu-match-label">Loudness matching</strong>
@@ -1020,6 +1004,7 @@ export function Music({ session, update, correction, rawPreference, compensation
             <small>Skip this pair without saving a choice.</small>
           </div>
         </div>}
+        </div>
       </details>
       {direction && fine && fineControls && <div className="row mu-undo">{fineControls}</div>}
     </div>}

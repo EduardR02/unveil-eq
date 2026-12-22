@@ -3,7 +3,7 @@ import { position } from './EQPlot'
 import { at, clamp, index, N, OCT, type Curve } from './grid'
 import { manualLimits, maxManualFilters, type ManualFilter } from './manual'
 import { number } from './session'
-import { Icon } from './ui'
+import { Icon, reveal } from './ui'
 
 export type ManualProps = {
   filters: ManualFilter[]; onFilters: (next: ManualFilter[], preview?: boolean) => void
@@ -202,11 +202,13 @@ export function ManualFilters({ filters, onFilters, manualOpen, setManualOpen, s
   const full = filters.length >= maxManualFilters
   return <>
     <div className="mu-preset-bar">
-      <button className="mu-preset-toggle" aria-expanded={manualOpen} aria-controls={`${panel}-add ${panel}`} onClick={() => setManualOpen(!manualOpen)}>
+      <button className="mu-preset-toggle" aria-expanded={manualOpen} aria-controls={`${panel}-add ${panel}`} title="For when you already know the filter you want" onClick={() => {
+        setManualOpen(!manualOpen)
+        if (!manualOpen) reveal(filters.length ? panel : `${panel}-add`)
+      }}>
         Manual filters <Icon name="chevron" size={16} />
       </button>
       {filters.length > 0 && <small>{enabled} of {filters.length} on</small>}
-      {!filters.length && <small className="mf-advice">For when you already know the filter you want.</small>}
     </div>
     <div className="mf-tools" hidden={!manualOpen} id={`${panel}-add`}>
       <div className="mf-add" role="group" aria-label="Add filter">

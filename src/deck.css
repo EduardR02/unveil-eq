@@ -25,7 +25,7 @@
 .dk-picker strong { display: flex; min-width: 0; white-space: nowrap }
 .dk-picker strong span { overflow: hidden; text-overflow: ellipsis }
 .dk-picker select { opacity: 0; position: absolute; inset: -4px 0 0; width: 100%; height: calc(100% + 4px); padding: 0 }
-.dk-picker:has(:focus-visible) { outline: 2px solid var(--step); outline-offset: 3px }
+.dk-picker:has(:focus-visible) { outline: 2px solid var(--step-line); outline-offset: 3px }
 .dk-picker > svg { color: var(--muted) }
 .dk-picker:has(select):hover, .dk-info[aria-expanded='true'] { color: var(--step) }
 .dk-upload, .dk-tab { flex: none; white-space: nowrap; font-size: 14px }
@@ -67,7 +67,7 @@
 }
 .dk-live-meter i {
   display: block; width: 100%; height: 100%; border-radius: inherit;
-  background: linear-gradient(90deg, var(--mint), var(--balance));
+  background: linear-gradient(90deg, var(--mint-fill), var(--balance-fill));
   transform: scaleX(0); transform-origin: left center; transition: transform 75ms linear;
 }
 .dk-live-status { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
@@ -79,16 +79,16 @@
 .dk-freeze { font-variant-numeric: tabular-nums }
 .dk-freeze:not(:disabled) {
   color: var(--step);
-  background: color-mix(in srgb, var(--step) 16%, var(--panel));
+  background: color-mix(in srgb, var(--step-fill) 16%, var(--panel));
 }
 .dk-freeze:disabled { opacity: .45 }
 .dk-back-live .dk-dot {
-  width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--balance);
+  width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--balance-fill);
 }
 @media (hover: hover) {
   .dk-live-btn:hover:not(:disabled) { background: var(--lift) }
   .dk-freeze:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--step) 26%, var(--panel));
+    background: color-mix(in srgb, var(--step-fill) 26%, var(--panel));
   }
 }
 .dk-live-cue {
@@ -104,10 +104,10 @@
 .mu-wave[data-dragging='move'] { cursor: grabbing }
 .mu-wave[data-dragging='start'], .mu-wave[data-dragging='end'] { cursor: ew-resize }
 .mu-bleed { opacity: .5 }
-.mu-bleed svg { fill: #4a5563 }
-.mu-wave > svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; fill: #64707e }
+.mu-bleed svg { fill: var(--wave-far) }
+.mu-wave > svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; fill: var(--wave) }
 .mu-selection {
-  position: absolute; inset-block: 0; touch-action: none; background: color-mix(in srgb, var(--step) 9%, transparent); border-radius: 10px;
+  position: absolute; inset-block: 0; touch-action: none; background: color-mix(in srgb, var(--step-fill) 9%, transparent); border-radius: 10px;
 }
 /* Leave a move target between the grips even on a short loop. */
 .mu-grip {
@@ -119,14 +119,14 @@
 .mu-start { left: -14px }
 .mu-end { right: -14px }
 .mu-grip::before { content: ''; position: absolute; top: 50%; transform: translateY(-50%) }
-.mu-grip::before { width: 5px; height: 100%; border-radius: 99px; background: var(--step) }
+.mu-grip::before { width: 5px; height: 100%; border-radius: 99px; background: var(--step-line) }
 /* The bars stand on the loop's edges, so they never leave the waveform. */
 .mu-start::before { left: 13px }
 .mu-end::before { right: 13px }
-.mu-grip:is(:focus-visible, :hover)::before { background: white }
+.mu-grip:is(:focus-visible, :hover)::before { background: var(--fg) }
 .mu-head {
   position: absolute; inset-block: -5px; left: 0; width: 2px; border-radius: 2px; translate: -50% 0; will-change: transform; pointer-events: none;
-  background: white; box-shadow: 0 0 0 1px #0008;
+  background: var(--fg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--bg) 60%, transparent);
 }
 .dk-times {
   display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 8px;

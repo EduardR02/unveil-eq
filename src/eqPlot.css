@@ -4,7 +4,7 @@
   user-select: none; -webkit-user-select: none;
 }
 .eq-plot { position: relative; height: var(--eq-height, clamp(220px, 31vh, 320px)); cursor: crosshair }
-.eq-spectrum { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
+.eq-spectrum { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; filter: var(--spectrum) }
 @media (prefers-reduced-motion: reduce) {
   .eq-spectrum { display: none }
 }
@@ -12,7 +12,7 @@
 .eq-grid svg, .eq-frequency, .eq-minor, .eq-gain, .eq-grid span { position: absolute }
 .eq-grid svg { inset: 0; width: 100%; height: 100%; overflow: visible }
 .eq-frequency, .eq-minor { height: 100%; border-left: 1px solid var(--line) }
-.eq-frequency { opacity: .7 }
+.eq-frequency { border-color: color-mix(in srgb, var(--line) 70%, transparent) }
 .eq-minor { opacity: .28 }
 .eq-gain { width: 100%; --rule: var(--line) }
 /* Level lines run on past the plot and fade into the page, breaking for their labels. */

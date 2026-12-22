@@ -38,7 +38,7 @@ export function SweepStrength({ session, update, compact, onReset }: {
       <p><strong>Full</strong> uses the amounts you set in Sweep. It’s the default without a starting EQ.</p>
       <p><strong>Estimated</strong> usually keeps 60–75% of cuts and 25–50% of boosts. It’s the default with a starting EQ, which already corrects part of the same response.</p>
       <details>
-        <summary>How the estimate works</summary>
+        <summary>How the estimate works <Icon name="chevron" size={15} /></summary>
         <p>The percentages are a rule of thumb, not a measurement of your ears. Narrow changes in the treble are reduced the most.</p>
         <p>Boosts of 4 dB or more stay off if they’re at most a third of an octave wide and centered between 6.5 and 10.5 kHz, where a deep dip can come from sound waves cancelling out. Opposing marks at the same spot share the lower estimate.</p>
       </details>

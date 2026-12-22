@@ -23,6 +23,7 @@ import { initialVolume } from './audio'
 import { add, clamp } from './grid'
 import { emptyLayer, exportPlan, rememberFit, type FitLookup, type FitRequest, type FitResult, type Scope } from './peq'
 import { createManualLayer, type ManualFilter } from './manual'
+import { saveTheme, storedTheme } from './theme'
 
 declare const FIT_WORKER_URL: string | undefined
 const fitWorkerUrl = typeof FIT_WORKER_URL !== 'undefined' ? FIT_WORKER_URL : './fit.worker.js'
@@ -30,6 +31,21 @@ const fitWorkerUrl = typeof FIT_WORKER_URL !== 'undefined' ? FIT_WORKER_URL : '.
 const titles = { guide: 'What to listen for', headphones: 'Starting sound', settings: 'Settings', sessions: 'Sessions' }
 type Dialog = keyof typeof titles
 const noFilters: ManualFilter[] = []
+
+const mark = <svg width="28" height="28" viewBox="0 0 40 40" fill="none" aria-hidden>
+  <g stroke="var(--mint-line)" strokeWidth="2.6" transform="rotate(26 20 20)">
+    <ellipse cx="12" cy="20" rx="8.5" ry="13" /><ellipse cx="20" cy="20" rx="8.5" ry="18" /><ellipse cx="28" cy="20" rx="8.5" ry="13" />
+  </g>
+</svg>
+
+function ThemeButton() {
+  const [theme, setTheme] = useState(storedTheme)
+  const next = theme === 'dark' ? 'light' : 'dark'
+  return <button className="icon ghost" aria-label={`Switch to ${next} mode`} title={`Switch to ${next} mode`} onClick={() => {
+    saveTheme(next)
+    setTheme(next)
+  }}><Icon name={theme === 'dark' ? 'moon' : 'sun'} size={20} /></button>
+}
 
 function useLayer(request: FitRequest | null, enabled: boolean) {
   const [cache, setCache] = useState<FitLookup[]>([])
@@ -342,7 +358,7 @@ function App({ store }: { store: SessionStore }) {
   return <>
     <header className="topBar">
       <div className="masthead">
-        <div className="wordmark"><img src="./mark.svg" width="33" height="33" alt="" /><span>Unveil EQ</span></div>
+        <div className="wordmark">{mark}<span>Unveil EQ</span></div>
         <nav aria-label="Tuning steps">{stages.map(name =>
           <button key={name} data-step={name} aria-current={stage === name ? 'step' : undefined} onClick={() => go(name)}>
             {name}
@@ -350,9 +366,10 @@ function App({ store }: { store: SessionStore }) {
         <div className="appControls">{output}
           <button className="ghost sessionsButton" aria-haspopup="dialog" onClick={sessions}>Sessions</button>
           <button className="icon ghost" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={() => openDialog('settings')}><Icon name="settings" size={20} /></button>
+          <ThemeButton />
           <a className="button icon ghost" href="https://github.com/EduardR02/unveil-eq" target="_blank" rel="noopener noreferrer"
             title="View source on GitHub" aria-label="View source on GitHub">
-            <img src="./github.svg" width="20" height="20" alt="" />
+            <i className="github" style={{ maskImage: 'url(./github.svg)' }} />
           </a>
         </div>
       </div>

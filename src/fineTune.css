@@ -1,27 +1,25 @@
 .ft {
   container: editor / inline-size;
-  --eq-height: clamp(220px, 44svh, 480px);
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px;
 }
-.ft[data-review] { --step: var(--mint) }
+.ft[data-review] { --step: var(--mint); --step-line: var(--mint-line); --step-fill: var(--mint-fill); }
 .ft-review-guide { display: flex; align-items: center; justify-content: space-between; gap: 6px 20px }
 .ft-review-guide .mu-strength { flex: none }
 .ft p { font-size: 14px }
 .ft-modes { justify-self: center }
-.ft-modes button { --step: var(--fine); min-height: 42px; padding-inline: 20px }
+.ft-modes button { --step: var(--fine); --step-line: var(--fine-line); --step-fill: var(--fine-fill); min-height: 42px; padding-inline: 20px }
 .ft-modes button, .ft-adjust { scroll-margin-top: calc(var(--header-height) + 16px) }
-.ft-modes button + button { --step: var(--mint) }
+.ft-modes button + button { --step: var(--mint); --step-line: var(--mint-line); --step-fill: var(--mint-fill); }
 .ft-modes svg { color: var(--step) }
 .ft-guidance { text-align: center; text-wrap: balance }
 .ft .ft-guidance { font-size: 15px }
 .ft-guidance .lead { display: block; margin-bottom: 2px }
 .ft-guidance b, .ft[data-review] strong { color: var(--step) }
 /* The range you drew, in words, with the button that opens it. */
-.ft-dock { display: grid; justify-items: center; gap: 10px; text-align: center }
 .ft-detail {
-  display: flex; align-items: center; gap: 6px 18px; padding: 8px; border-radius: 99px; background: var(--panel); box-shadow: 0 18px 50px -12px #000;
+  display: flex; align-items: center; gap: 6px 18px; padding: 8px; border-radius: 99px; background: var(--panel); box-shadow: var(--shade);
 }
-.ft-detail select { width: 190px; min-height: 52px; padding-left: 20px; border-radius: 99px; font-weight: 640; background-color: transparent }
+.ft-detail select { width: 234px; min-height: 52px; padding-left: 20px; border-radius: 99px; font-weight: 640; background-color: transparent }
 .ft-detail select:hover { background-color: var(--raise) }
 .ft-adjust { min-width: 236px; min-height: 52px; justify-content: space-between; font-variant-numeric: tabular-nums; font-size: 15.5px }
 .ft-bounds, .ft-bounds label { display: flex; align-items: center }
@@ -32,20 +30,20 @@
   font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; text-align: center;
 }
 .ft input::-webkit-inner-spin-button, .ft input::-webkit-outer-spin-button { appearance: none; margin: 0 }
-.ft-bounds input:is(:hover, :focus) { box-shadow: inset 0 -2px var(--step); outline: none }
+.ft-bounds input:is(:hover, :focus) { box-shadow: inset 0 -2px var(--step-line); outline: none }
 .ft-bounds input[aria-invalid='true'] { box-shadow: inset 0 -2px var(--warn) }
 .ft-warning { color: var(--warn) }
 
 .ft-layers { flex: none }
-.ft[data-layer='preference'] { --trace: var(--balance) }
-.ft[data-layer='correction'] { --trace: var(--mint) }
-.ft-layers, .ft .eq-graph, .ft-info { --step: var(--trace, var(--fine)) }
+.ft[data-layer='preference'] { --trace: var(--balance); --trace-line: var(--balance-line); --trace-fill: var(--balance-fill); }
+.ft[data-layer='correction'] { --trace: var(--mint); --trace-line: var(--mint-line); --trace-fill: var(--mint-fill); }
+.ft-layers, .ft .eq-graph, .ft-info { --step: var(--trace, var(--fine)); --step-line: var(--trace-line, var(--fine-line)); --step-fill: var(--trace-fill, var(--fine-fill)) }
 .ft-layers { background: transparent; padding: 0 }
 .ft-layers button[aria-pressed='true'] { background: var(--raise) }
 .ft:not([data-review]) .eq-graph { padding-top: 44px }
 .ft-track { touch-action: pan-y pinch-zoom; -webkit-tap-highlight-color: transparent; outline: none }
 .ft-window [data-grip] { touch-action: none }
-.ft-track .eq-saved, .ft-guide, .ft-window { color: var(--step) }
+.ft-track .eq-saved, .ft-guide, .ft-window { color: var(--step-line) }
 .ft-track .eq-before { color: var(--muted); opacity: .8 }
 .ft-track .eq-before polyline { stroke-width: 1.5; stroke-dasharray: 4 4 }
 .ft-track .eq-saved polyline { stroke-width: 2.5 }
@@ -95,7 +93,7 @@
 .ft-info { flex: none; display: flex; align-items: center; gap: 4px 20px }
 .ft-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 13px }
 .ft-legend span { display: inline-flex; align-items: center; gap: 6px }
-.ft-legend span::before { content: ''; width: 15px; border-top: 2px solid var(--step) }
+.ft-legend span::before { content: ''; width: 15px; border-top: 2px solid var(--step-line) }
 .ft-legend .ft-legend-before::before { border-top: 1px dashed var(--muted) }
 .ft-readout { font-size: 14px; color: var(--muted); white-space: nowrap; flex-wrap: wrap }
 .ft .ft-readout strong, .ft-readout b { font-weight: 650; font-variant-numeric: tabular-nums; color: var(--fg) }
@@ -106,11 +104,11 @@
   display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
 }
 .ft-dot::before {
-  content: ''; width: 14px; height: 14px; border: 2px solid var(--step);
+  content: ''; width: 14px; height: 14px; border: 2px solid var(--step-line);
   background: var(--bg); border-radius: 50%; outline: 2px solid var(--bg);
 }
 .ft-dot[data-picked] { z-index: 1 }
-.ft-dot[data-picked]::before { background: var(--step) }
+.ft-dot[data-picked]::before { background: var(--step-fill) }
 .ft-dot:hover::before { border-color: var(--fg) }
 @media (pointer: coarse) {
   .ft-dot { width: 44px; height: 44px }
@@ -134,18 +132,9 @@
 .ft-gain { margin-left: auto; color: var(--mint) }
 .ft-gain[data-cut] { color: var(--pink) }
 .ft-marks [data-off] :is(span, small) { color: var(--muted) }
-.ft-marks input[type='checkbox'] {
-  appearance: none; flex: none; display: grid; place-items: center; margin: 0;
-  border: 1.5px solid var(--muted); border-radius: 50%; background: transparent;
-}
-.ft-marks input:checked::after {
-  content: ''; width: 5px; height: 9px; border: solid var(--bg); border-width: 0 2px 2px 0;
-  transform: translateY(-1px) rotate(45deg);
-}
 .ft-marks label:is(:hover, :focus-within) { background: var(--raise) }
-.ft-marks label:hover input { border-color: var(--mint) }
-.ft-marks label:has(:checked) { background: color-mix(in srgb, var(--mint) 15%, var(--panel)) }
-.ft-marks input[type='checkbox']:checked { background: var(--mint); border-color: var(--mint) }
+.ft-marks label:has(:checked) { background: color-mix(in srgb, var(--mint-fill) 15%, var(--panel)) }
+.ft-marks input[type='checkbox'] { --step: var(--mint); --step-line: var(--mint-line); --step-fill: var(--mint-fill); }
 @container editor (width < 920px) {
   .ft-marks { grid-template-columns: repeat(2, minmax(0, 1fr)) }
 }
@@ -162,17 +151,26 @@
   display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
   font: 400 13px/1 var(--mono); background: var(--bg);
 }
-.mf-point span { border: 1.5px solid var(--step); box-shadow: 0 0 0 2px var(--bg) }
+.mf-point span { border: 1.5px solid var(--step-line); box-shadow: 0 0 0 2px var(--bg) }
 .mf-point { z-index: 2 }
 .mf-point:is([aria-pressed='true'], :focus-visible, :hover) { z-index: 3 }
 .mf-point:is([aria-pressed='true'], :focus-visible, :hover) span,
-.mf-row[data-selected] .mf-index { color: var(--bg); background: var(--step) }
+.mf-row[data-selected] .mf-index { color: var(--on); background: var(--step-fill) }
 .mf-point:active { cursor: grabbing }
-/* Two ways past the usual range, side by side until one opens. */
-.ft-more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px; margin-top: 18px }
-.ft-more > :is(.mf-tools, .mf-list), .ft-more > :has(> [aria-expanded='true']), .mu-presets:has([aria-expanded='true']) { grid-column: 1 / -1 }
+/* The range in the middle, the two ways past it on either side. Whatever those open lands below. */
+.ft-more { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px 20px }
+.ft-more .mu-presets, .ft-more .ft-dock { display: contents }
+.ft-more .mu-preset-bar { grid-area: 1 / 3; flex-direction: row-reverse; justify-content: flex-start }
+.ft-more .mu-preset-bar small { flex: none; min-width: 0 }
+.ft-more .mu-presets > .mu-preset-bar { grid-column: 1; flex-direction: row }
+.ft-detail { grid-area: 1 / 2 }
+.ft-dock > p { grid-area: 2 / 1 / auto / -1; text-align: center }
+.ft-more > :not(.mu-preset-bar, .mu-presets, .ft-dock), #mu-presets { grid-column: 1 / -1; margin-top: 10px }
+#mu-presets, .mf-tools, .mf-list { scroll-margin-bottom: 26px }
+#mu-presets, .mf-list { padding: 14px; border-radius: 32px; background: var(--panel) }
+.mf-list { padding: 20px 28px 26px }
 .mf-tools, .mf-add { display: flex; align-items: center }
-.mf-tools { flex-wrap: wrap; justify-content: space-between; gap: 4px 16px }
+.mf-tools { flex-wrap: wrap; justify-content: center; gap: 4px 28px }
 .mf-add { gap: 8px }
 .mf-add > span { color: var(--muted); font-size: 14px; margin-right: 4px }
 .mf-add button { padding-inline: 10px; color: var(--fg); white-space: nowrap }
@@ -190,9 +188,8 @@
   width: 100%; height: 42px; padding-inline: 0; box-shadow: inset 0 -1px var(--lift);
   border-radius: 0; background-color: transparent;
 }
-.mf-row select option { background: var(--panel) }
 .mf-row input[type='number'] { appearance: textfield; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums }
-.mf-row :is(input[type='number'], select):is(:hover, :focus) { box-shadow: inset 0 -2px var(--step) }
+.mf-row :is(input[type='number'], select):is(:hover, :focus) { box-shadow: inset 0 -2px var(--step-line) }
 .mf-row input[type='number'][aria-invalid='true'] { box-shadow: inset 0 -2px var(--warn) }
 .mf-row small { grid-column: 1 / -1 }
 .mf-power { background: transparent; padding-inline: 6px; gap: 6px; color: var(--muted) }
@@ -224,6 +221,12 @@
   .ft { gap: 10px }
   .ft .eq-graph { padding-bottom: 26px }
 }
+@container editor (width < 1080px) {
+  .ft-more { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .ft-detail { grid-area: 1 / 1 / auto / -1; justify-self: center }
+  .ft-more .mu-preset-bar { grid-area: 3 / 2; justify-content: center }
+  .ft-more .mu-presets > .mu-preset-bar { grid-column: 1; justify-content: center }
+}
 @container editor (width < 980px) {
   .ft-caption { flex-wrap: wrap; gap: 8px 16px }
   .ft-caption > small { order: 1; flex-basis: 100% }
@@ -241,16 +244,17 @@
   .ft-actions .ft-clear { margin-right: auto }
 }
 @container editor (width < 700px) {
-  .ft-dock { justify-items: stretch }
   .ft-detail { flex-direction: column; align-items: stretch; border-radius: 30px; padding: 10px }
+  .ft-detail { justify-self: stretch }
   .ft-detail select { width: 100%; font-size: 16px }
   .ft-bounds { justify-content: center }
-  .ft-more { grid-template-columns: minmax(0, 1fr) }
+  #mu-presets { padding: 6px }
+  .mf-list { padding: 16px }
 }
 @container editor (width < 570px) {
   .ft-modes { justify-self: stretch }
   .ft-modes button { font-size: 13.5px; gap: 6px; padding-inline: 8px }
-  .ft-guidance { text-align: left }@container editor (width < 570px) {
+  .ft-guidance { text-align: left }
   .ft-modes { justify-content: space-between }
   .ft-modes button { font-size: 15px; gap: 6px }
   .ft .ft-guidance { font-size: 14px }
@@ -264,7 +268,6 @@
 }
 @container editor (width < 380px) {
   .ft-modes button svg { display: none }
-  .ft .mu-preset-bar .mf-advice { min-width: 100% }
   .ft-layers button { padding-inline: 5px }
 }
 @container editor (width < 340px) {

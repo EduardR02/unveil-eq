@@ -8,7 +8,7 @@ import { countAction } from './traffic'
 import './upperLimit.css'
 
 const paths = {
-  play: 'M6 4L20 12 6 20Z', pause: 'M8 5v14M16 5v14', next: 'M4 12h16m-7-7 7 7-7 7',
+  play: 'M6 4L20 12 6 20Z', pause: 'M8 5v14M16 5v14', next: 'M4 12h16m-7-7 7 7-7 7', axis: 'M3 12h18M8 7l-5 5 5 5M16 7l5 5-5 5',
   back: 'M20 12H4m7-7-7 7 7 7', close: 'M6 6l12 12M6 18 18 6', plus: 'M5 12h14M12 5v14',
   headphones: 'M3 15v-3a9 9 0 0 1 18 0v3M3 13h3q2 0 2 2v4q0 2-2 2H5q-2 0-2-2ZM21 13h-3q-2 0-2 2v4q0 2 2 2h1q2 0 2-2Z',
   audio: 'M3 9h4l5-4v14l-5-4H3ZM16 8q4 4 0 8m3-11q7 7 0 14', muted:'M3 9h4l5-4v14l-5-4H3ZM16 10l5 5m0-5-5 5',
@@ -22,14 +22,23 @@ const paths = {
   wave:'M2 10v4m4-8v12m4-16v20m4-15v10m4-13v16m4-10v4',
   music:'M9 17V5l12-2v12M9 17a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0m12-2a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0',
   flag:'M5 21V4C10 0 15 8 20 4v10C15 18 10 10 5 14', copy:'M9 9h12v12H9zM5 15H3V3h12v2',
+  cut:'M12 5v14m-6.5-6.5L12 19l6.5-6.5', boost:'M12 19V5m-6.5 6.5L12 5l6.5 6.5',
   peak:'M2 18c7 0 6-13 10-13s3 13 10 13',dip:'M2 6c7 0 6 13 10 13s3-13 10-13',
   trash:'M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3M10 10v7m4-7v7',
   info:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v5m0-9v.25',
   skip:'M5 5l11 7-11 7ZM19 5v14',
+  moon:'M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5',
+  sun:'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0M12 3v1.5m0 15V21M3 12h1.5m15 0H21M5.6 5.6l1.1 1.1m10.6 10.6 1.1 1.1m0-12.8-1.1 1.1M6.7 17.3l-1.1 1.1',
   tab:'M2 8V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-6M2 8h20M9 3v5M2 12a8 8 0 0 1 8 8M2 16a4 4 0 0 1 4 4M2 20h.01',
 }
 export function Icon({name, size=18}: {name: keyof typeof paths; size?: number}) {
   return <svg width={size} height={size} viewBox="0 0 24 24" stroke="currentColor" strokeWidth={name === 'pause' ? 4 : 1.8} fill={name === 'play' ? 'currentColor' : 'none'} strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={paths[name]} /></svg>
+}
+/** Bring what a button just opened onto the screen, once it has been laid out. */
+export function reveal(id: string) {
+  requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({
+    block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+  }))
 }
 export function Modal({title, close, children}: {title:string; close:()=>void; children:ReactNode}) {
   const ref = useRef<HTMLDialogElement>(null)

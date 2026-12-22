@@ -1,7 +1,7 @@
-.sw-stage { --spot: var(--soft); --hero: clamp(210px, 45svh, 580px) }
-.sw-stage[data-spot=peak] { --spot: var(--pink) }
-.sw-stage[data-spot=dip] { --spot: var(--mint) }
-.sw-stage[data-spot=protected] { --spot: var(--guard) }
+.sw-stage { --spot: var(--soft); --spot-line: var(--soft); --spot-fill: var(--soft); --hero: clamp(210px, 45svh, 580px) }
+.sw-stage[data-spot=peak] { --spot: var(--pink); --spot-line: var(--pink-line); --spot-fill: var(--pink-fill); }
+.sw-stage[data-spot=dip] { --spot: var(--mint); --spot-line: var(--mint-line); --spot-fill: var(--mint-fill); }
+.sw-stage[data-spot=protected] { --spot: var(--soft); --spot-line: var(--guard); --spot-fill: var(--guard) }
 
 .sw-intro { text-align: center; text-wrap: balance }
 .sw-intro .lead { margin-top: 4px }
@@ -26,7 +26,7 @@
   user-select: none; -webkit-user-select: none; touch-action: pan-y; cursor: crosshair;
 }
 .sw-chart:focus-visible { outline: none }
-.sw-chart:focus-visible .sw-head { outline: 2px solid var(--mint); outline-offset: 4px; border-radius: 4px }
+.sw-chart:focus-visible .sw-head { outline: 2px solid var(--mint-line); outline-offset: 4px; border-radius: 4px }
 .sw-axis, .sw-progress, .sw-head, .sw-band, .sw-selection { position: absolute; pointer-events: none }
 .sw-chart:has(.sw-selection) .ribbon { opacity: .5 }
 .sw-axis { inset: 0; font-size: 13px; line-height: 1; font-weight: 550; color: var(--muted) }
@@ -39,7 +39,7 @@
 .sw-axis > :first-child span { transform: none }
 .sw-axis > :last-child span { transform: translateX(-100%) }
 
-.sw-progress { inset-inline: 0; bottom: 0; height: 2px; background: var(--mint) }
+.sw-progress { inset-inline: 0; bottom: 0; height: 2px; background: var(--mint-line) }
 .sw-head { inset-block: -8px 0; left: 0; width: 2px; border-radius: 2px; background: var(--fg) }
 .is-moving .sw-progress, .is-moving .sw-head { will-change: transform }
 .sw-head::after {
@@ -47,19 +47,19 @@
   border-radius: 50%; background: var(--fg); border: 3px solid var(--bg);
 }
 .sw-band, .sw-selection { inset-block: 0; min-width: 2px }
-.sw-band { color: var(--mint); background: linear-gradient(color-mix(in srgb, currentColor 34%, transparent), color-mix(in srgb, currentColor 7%, transparent)); border-radius: 14px 14px 0 0 }
-.sw-band span { position: absolute; left: 50%; transform: translateX(-50%); z-index: 1; display: grid; padding: 4px; border-radius: 50%; color: var(--bg); background: currentColor }
-.sw-band svg { stroke-width: 2.4; color: var(--bg) }
-.sw-band.is-peak { color: var(--pink) }
+.sw-band { color: var(--mint-line); background: linear-gradient(color-mix(in srgb, currentColor 40%, transparent), color-mix(in srgb, currentColor 9%, transparent)); border-radius: 14px 14px 0 0 }
+.sw-band span { position: absolute; left: 50%; transform: translateX(-50%); z-index: 1; display: grid; padding: 4px; border-radius: 50%; color: var(--on); background: currentColor }
+.sw-band svg { stroke-width: 2.4; color: var(--on) }
+.sw-band.is-cut { color: var(--pink-line) }
 .sw-band.is-protected, .sw-selection.is-protected { color: var(--guard) }
 .sw-band.is-protected {
   background: repeating-linear-gradient(-45deg, color-mix(in srgb, currentColor 24%, transparent) 0 2px, transparent 2px 9px);
 }
-.sw-band.is-peak span { background: var(--pink) }
-.sw-band.is-dip span { background: var(--mint) }
+.sw-band.is-cut span { background: var(--pink-fill) }
+.sw-band.is-boost span { background: var(--mint-fill) }
 .sw-band.is-protected span { background: var(--guard) }
 .sw-selection {
-  color: var(--spot); border-inline: 2px solid;
+  color: var(--spot-line); border-inline: 2px solid;
   background: linear-gradient(color-mix(in srgb, currentColor 30%, transparent), color-mix(in srgb, currentColor 9%, transparent));
 }
 
@@ -75,7 +75,7 @@
 }
 .sw-grip[data-grip=lo] { clip-path: inset(0 calc(50% - 10px) 0 0) }
 .sw-grip[data-grip=hi] { clip-path: inset(0 0 0 calc(50% - 10px)) }
-.sw-grip i { display: grid; place-items: center; width: 16px; height: 44px; border-radius: 99px; background: var(--spot) }
+.sw-grip i { display: grid; place-items: center; width: 16px; height: 44px; border-radius: 99px; background: var(--spot-line) }
 .sw-grip i::before { content: ''; width: 2px; height: 16px; border-radius: 2px; background: var(--bg) }
 .sw-grip[data-grip=center] { top: 26px; height: 44px; cursor: grab }
 .sw-grip[data-grip=center] i { width: 40px; height: 20px }
@@ -91,7 +91,7 @@ small.sw-side { margin: 0; font-size: 14px }
 .sw-side button { white-space: nowrap }
 .sw-dock {
   display: flex; align-items: center; gap: 4px; padding: 8px; border-radius: 99px; background: var(--panel);
-  box-shadow: 0 18px 50px -12px #000;
+  box-shadow: var(--shade);
 }
 .sw-dock button { min-height: 52px; font-size: 15.5px; padding-inline: 24px }
 .sw-dock .ghost { padding-inline: 18px }
@@ -101,7 +101,7 @@ small.sw-side { margin: 0; font-size: 14px }
 .sw-play[data-quiet]:focus-visible { outline: none }
 .sw-mark { touch-action: none; -webkit-touch-callout: none }
 .sw-mark kbd { background: color-mix(in srgb, currentColor 14%, transparent); white-space: nowrap; font-size: 12px; margin-left: 4px }
-.sw-mark.is-marking { min-width: 208px; color: var(--mint); background: color-mix(in srgb, var(--mint) 20%, var(--panel)) }
+.sw-mark.is-marking { min-width: 208px; color: var(--mint); background: color-mix(in srgb, var(--mint-fill) var(--tint), var(--panel)) }
 .sw-reverse[aria-pressed=true] { color: var(--mint) }
 .sw-cue { grid-column: 1 / -1; text-align: center; font-size: 15px; color: var(--soft); text-wrap: balance }
 .sw-cue strong { color: var(--fg) }
@@ -121,7 +121,7 @@ small.sw-side { margin: 0; font-size: 14px }
   .sw-controls input[type=number] { field-sizing: content; width: auto; min-width: 2.2ch }
 }
 .sw-controls input::-webkit-inner-spin-button { appearance: none }
-.sw-controls input:is(:hover, :focus) { box-shadow: inset 0 -2px var(--step); outline: none }
+.sw-controls input:is(:hover, :focus) { box-shadow: inset 0 -2px var(--step-line); outline: none }
 .sw-controls small { order: 1; width: 100%; text-align: center }
 .sw-options .seg { background: transparent; padding: 0; gap: 0 }
 .sw-options .seg button { min-height: 32px; padding: 4px 11px }
@@ -133,21 +133,24 @@ small.sw-side { margin: 0; font-size: 14px }
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: 16px clamp(18px, 2.4vw, 36px);
   padding: 20px 24px 24px 28px; border-radius: 32px; background: var(--panel);
 }
-.sw-questions h3 { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; line-height: 22px; font-size: 15px }
+.sw-questions h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; line-height: 22px; font-size: 15px }
+.sw-questions h3 svg { margin-right: -2px; color: var(--spot) }
 .sw-questions h3 span { color: var(--spot); font-size: 18px; font-variant-numeric: tabular-nums; white-space: nowrap }
 .sw-editor .seg { width: 100%; padding: 0; gap: 4px; background: transparent }
-.sw-editor .seg button, .sw-refine button { flex: 1; min-height: 48px; padding-inline: 10px; white-space: nowrap; background: #ffffff0a }
-.sw-editor .seg button[aria-pressed=true] { color: var(--spot); background: color-mix(in srgb, var(--spot) 18%, var(--panel)) }
+.sw-editor .seg button, .sw-refine button { flex: 1; min-height: 48px; padding-inline: 10px; white-space: nowrap; background: var(--wash) }
+.sw-editor .seg button[aria-pressed=true] { color: var(--spot); background: color-mix(in srgb, var(--spot-fill) var(--tint), var(--panel)) }
 .sw-refine { display: flex; gap: 4px }
 .sw-editor .sw-compare button { min-width: max-content }
 .sw-save { min-height: 48px; min-width: 156px }
-.sw-guard { grid-column: span 2; color: var(--guard); padding-block: 13px; font-weight: 650 }
+.sw-guard { grid-column: span 2; color: var(--soft); padding-block: 13px; font-weight: 650 }
 /* Nothing to compare until the listener has answered, so ask only that. */
-.sw-questions[data-open] { justify-self: center; width: min(100%, 560px); padding: 8px; border-radius: 99px; grid-template-columns: minmax(0, 1fr) }
-.sw-questions[data-open] .seg button { min-height: 60px; font-size: 17px; color: var(--fg) }
-.sw-questions[data-open] .seg button { --tone: var(--pink); background: color-mix(in srgb, var(--tone) 17%, var(--panel)) }
-.sw-questions[data-open] .seg button:last-child { --tone: var(--mint) }
-.sw-questions[data-open] .seg button:hover { background: color-mix(in srgb, var(--tone) 28%, var(--panel)) }
+.sw-questions[data-open] { justify-self: center; width: min(100%, 660px); padding: 16px 12px 12px; grid-template-columns: minmax(0, 1fr) }
+.sw-questions[data-open] h3 { justify-content: center; margin-bottom: 12px; font-size: 18px }
+.sw-questions[data-open] small { color: var(--soft); font-size: 14px; font-weight: 500 }
+.sw-questions[data-open] .seg button { min-height: 60px; gap: 6px; font-size: 17px; color: var(--fg) }
+.sw-questions[data-open] .seg button { --tone: var(--pink); --tone-line: var(--pink-line); --tone-fill: var(--pink-fill); background: color-mix(in srgb, var(--tone-fill) var(--tint), var(--panel)) }
+.sw-questions[data-open] .seg button:last-child { --tone: var(--mint); --tone-line: var(--mint-line); --tone-fill: var(--mint-fill); }
+.sw-questions[data-open] .seg button:hover { background: color-mix(in srgb, var(--tone-fill) calc(var(--tint) * 1.5), var(--panel)) }
 .sw-questions[data-open] .seg svg { color: var(--tone) }
 
 .sw-warning { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 16px; color: var(--warn); font-size: 14px }
@@ -160,29 +163,38 @@ small.sw-side { margin: 0; font-size: 14px }
 .sw-fine > button { min-height: 48px }
 
 .sw-protection-help { grid-column: 1/-1; color: var(--muted); font-size: 14px }
-.sw-protection-help summary { width: fit-content; padding-block: 10px; cursor: pointer; font-weight: 600 }
+.sw-protection-help summary { display: flex; align-items: center; gap: 6px; width: fit-content; padding-block: 10px; cursor: pointer; font-weight: 600 }
 .sw-protection-help summary:is(:hover, :focus-visible), .sw-protection-help[open] summary { color: var(--fg) }
+.sw-protection-help[open] summary svg { transform: rotate(180deg) }
 .sw-protection-help p { max-width: 68ch; margin-bottom: 8px }
 
-/* Saved spots read left to right, like the bands above them. */
-.sw-history { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 10px; list-style: none; padding: 0; margin: 24px 0 6px }
-.sw-history li { position: relative; display: flex; justify-content: flex-end; align-items: flex-end; gap: 0; min-height: 122px; padding: 8px }
-.sw-history li > button:not(.sw-history-mark) { position: relative; min-height: 36px; font-size: 13.5px; padding-inline: 12px }
+/* Saved spots read left to right, like the bands above them. Each one says what it
+   does to the sound; color marks only the direction and the amount. */
+.sw-history { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; list-style: none; padding: 0; margin: 20px 0 4px }
+.sw-history li { position: relative; flex: 0 1 auto; display: flex; align-items: center; gap: 0; padding: 7px 8px 7px 0 }
+.sw-history li > button:not(.sw-history-mark) { position: relative; min-height: 36px; font-size: 13.5px; padding-inline: 11px; color: var(--muted) }
 .sw-history li > .icon { width: 36px; padding: 0 !important }
+.sw-history li > button:not(.sw-history-mark):hover:not(:disabled) { color: var(--fg); background: var(--lift) }
+/* The first button's surface is the card; its own box ends before the other two. */
 .sw-history .sw-history-mark {
-  --tone: var(--mint);
-  position: absolute; inset: 0; border-radius: 24px; padding: 16px 20px; text-align: left;
-  display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto 1fr; align-items: start; gap: 2px 10px;
-  background: color-mix(in srgb, var(--tone) 6%, var(--panel));
+  --tone: var(--mint); --tone-fill: var(--mint-fill);
+  position: static; display: grid; grid-template-columns: auto minmax(8.5ch, auto) auto; align-items: center; gap: 0 12px;
+  min-height: 48px; padding: 0 0 0 9px; background: none; text-align: left;
 }
-.sw-history .sw-history-mark:hover:not(:disabled) { background: color-mix(in srgb, var(--tone) 13%, var(--panel)) }
-.sw-history-mark[data-kind=peak] { --tone: var(--pink) }
-.sw-history-mark[data-kind=protected] { --tone: var(--guard) }
-.sw-history-mark svg { color: var(--tone); align-self: center }
-.sw-history-mark strong { color: var(--fg); font-size: 18px; letter-spacing: -.02em; font-variant-numeric: tabular-nums }
-.sw-history-mark small { grid-column: 2; font-weight: 500 }
-.sw-history-mark span { grid-column: 2; align-self: end; line-height: 24px; font-size: 13.5px; color: var(--soft) }
-.sw-protect[aria-pressed=true] { color: var(--guard) }
+.sw-history-mark::before { content: ''; position: absolute; inset: 0; border-radius: 99px; background: var(--panel); transition: background-color .16s }
+.sw-history-mark:hover:not(:disabled)::before { background: var(--raise) }
+.sw-history-mark:focus-visible { outline: none }
+.sw-history-mark:focus-visible::before { outline: 2px solid var(--step-line); outline-offset: 2px }
+.sw-history-mark > * { position: relative }
+.sw-history-mark[data-kind=cut] { --tone: var(--pink); --tone-fill: var(--pink-fill) }
+.sw-history-mark[data-kind=protected] { --tone: var(--soft); --tone-fill: var(--guard) }
+.sw-history-mark i { grid-row: span 2; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--tone); background: color-mix(in srgb, var(--tone-fill) var(--tint), transparent) }
+.sw-history-mark svg { stroke-width: 2.4 }
+.sw-history-mark strong { align-self: end; color: var(--fg); font-size: 15.5px; line-height: 20px; font-weight: 640; letter-spacing: -.015em; font-variant-numeric: tabular-nums }
+.sw-history-mark b { color: var(--tone); font-weight: 720 }
+.sw-history-mark small { grid-area: 2 / 2; align-self: start; font-weight: 550; line-height: 18px; color: var(--muted); font-variant-numeric: tabular-nums }
+.sw-history-mark span { grid-area: 1 / 3 / span 2; padding: 6px 13px; margin-left: 10px; border-radius: 99px; line-height: 24px; font-size: 13.5px; color: var(--soft); transition: background-color .16s, color .16s }
+.sw-history-mark:hover:not(:disabled) span { color: var(--on); background: var(--tone-fill) }
 
 @media (max-width: 1100px) {
   .sw-axis .sw-minor span { display: none }
@@ -213,10 +225,13 @@ small.sw-side { margin: 0; font-size: 14px }
   .sw-side button { padding-inline: 10px }
   .sw-side { margin-left: -10px; flex-wrap: wrap }
   .sw-next span span { display: none }
+  .sw-history li { flex: 1 1 100% }
+  .sw-history .sw-history-mark { flex: 1; grid-template-columns: auto minmax(0, 1fr) auto }
   .sw-options { gap: 6px 18px }
   .sw-controls input[type=number] { font-size: 16px }
   .sw-questions, .sw-fine { grid-template-columns: minmax(0, 1fr); gap: 14px }
   .sw-questions { padding: 16px; border-radius: 26px }
+  .sw-questions[data-open] small { display: none }
   .sw-questions h3 { margin-bottom: 6px }
   .sw-fine { padding-inline: 16px }
   .sw-guard { grid-column: auto }

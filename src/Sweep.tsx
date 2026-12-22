@@ -1,6 +1,6 @@
 import { memo, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { clamp, type Curve } from './grid'
-import { center, markLimit, number, player, sweepCurve, type Session, type Settings, type Stage, type Update } from './session'
+import { center, signed, markLimit, number, player, sweepCurve, type Session, type Settings, type Stage, type Update } from './session'
 import { channels } from './musicProfile'
 import { commonPeak } from './playback-dsp'
 import { suspect } from './sweep-strength'
@@ -28,7 +28,7 @@ const treblePeak = 'High-treble peaks can move with fit. If this one does, skip 
 
 function ProtectionHelp({ protection }: { protection: string }) {
   return <details className="sw-protection-help">
-    <summary>When should I use Protect?</summary>
+    <summary>When should I use Protect? <Icon name="chevron" size={15} /></summary>
     <p>{protection}</p>
     <p>Try Protect if a spot moves when you reposition your headphones.</p>
   </details>
@@ -471,7 +471,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
       if (selected && upperHz !== undefined && selected.lo >= upperHz) return imported
         ? `You can save this spot. Above ${limit(upperHz)}, you’ll hear only your imported EQ.`
         : `You can save this spot, but your EQ stops at ${limit(upperHz)}.`
-      if (!sign) return 'Was this spot louder or quieter than both sides? If neither, skip it.'
+      if (!sign) return 'What did you hear at this spot? If it wasn’t louder or quieter, skip it.'
       if (protectedSpot) return protection
       return 'Adjust until this spot blends evenly with both sides.'
     }
@@ -532,12 +532,12 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
         </div>
         <div className="sw-questions" data-open={!sign || undefined}>
           <div role="group" aria-labelledby="sw-sound">
-            <h3 id="sw-sound" className={sign ? undefined : 'sr-only'}>{sign ? 'You heard' : 'What did you hear?'}</h3>
+            <h3 id="sw-sound">{sign ? 'You heard' : 'You heard a spot that was…'}</h3>
             <div className="seg">
               {[-1, 1].map(choice => <button key={choice} aria-pressed={sign === choice} onClick={() => {
                 if (choice !== sign) change({ ...review, ...describe(review, choice) })
               }}>
-                <Icon name={choice < 0 ? 'peak' : 'dip'} />{choice < 0 ? 'Louder' : 'Quieter'}
+                <Icon name={choice < 0 ? 'peak' : 'dip'} />{choice < 0 ? 'Louder' : 'Quieter'}{!sign && <small> than both sides</small>}
               </button>)}
             </div>
           </div>
@@ -552,8 +552,8 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
               </div>
               <div role="group" aria-labelledby="sw-strength">
                 <h3 id="sw-strength" aria-live="polite">
-                  {sign < 0 ? 'Cut' : 'Boost'}
-                  <span>{selected.db > 0 ? '+' : ''}{selected.db} dB</span>
+                  <Icon name={sign < 0 ? 'cut' : 'boost'} size={17} />{sign < 0 ? 'Cut' : 'Boost'}
+                  <span>{signed(selected.db)}</span>
                 </h3>
                 <div className="sw-refine">
                   <button disabled={weakest} onClick={() => change({ ...review, ...refine(review, sign < 0 ? 1 : -1) })}>Weaker</button>
@@ -657,14 +657,15 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
       </fieldset>
       <ol className="sw-history" id="sw-marks" hidden={!historyOpen || !marks.length}>
         {historyOpen && marks.map((m, i) => ({ m, i })).sort((a, b) => center(a.m) - center(b.m)).map(({ m, i }) => <li key={i}>
-          <button className="ghost sw-history-mark" data-kind={m.excluded ? 'protected' : m.db < 0 ? 'peak' : 'dip'} disabled={!!holding || pending} title="Edit and loop this spot" onClick={() => {
+          <button className="ghost sw-history-mark" data-kind={m.excluded ? 'protected' : m.db < 0 ? 'cut' : 'boost'} disabled={!!holding || pending}
+            title={`You heard this spot ${m.db < 0 ? 'louder' : 'quieter'} than both sides. Click to edit and loop it.`} onClick={() => {
             if (playing) setPosition(player.frequency || end)
             change(spot(m, i))
             if (!playing) void play()
           }}>
-            <Icon name={m.excluded ? 'flag' : m.db < 0 ? 'peak' : 'dip'} size={20} />
-            <strong>{number(center(m))} Hz</strong>
-            <small>{m.db < 0 ? 'Louder' : 'Quieter'}{!m.excluded && ` · ${m.db > 0 ? '+' : ''}${m.db} dB`} · Pass {m.pass}</small>
+            <i><Icon name={m.excluded ? 'flag' : m.db < 0 ? 'cut' : 'boost'} size={18} /></i>
+            <strong>{m.excluded ? 'No change' : <>{m.db < 0 ? 'Cut' : 'Boost'} <b>{signed(m.db)}</b></>}</strong>
+            <small>{number(center(m))} Hz</small>
             <span>Edit</span>
           </button>
           <button className="ghost sw-protect" disabled={!!holding || pending} aria-label={`Protect ${number(center(m))} Hz`} title={m.excluded ? 'Edit protection' : 'Protect this spot'} aria-pressed={m.excluded}

@@ -26,7 +26,7 @@ function Amount({ axis, label, members, value, onChange }: {
   // Preview arrow steps immediately, but not the partial numbers typed on the way to an exact value.
   return <label className={`rp-axis rp-${axis}`}>
     <span>
-      <span className="rp-name"><Icon name="next" />{label}</span>
+      <span className="rp-name"><Icon name="axis" />{label}</span>
       {members && <small>{members}</small>}
     </span>
     <span className="rp-amount">
@@ -69,8 +69,8 @@ export function RefineGraph({ original, current, ceiling, backdrop }: Curves) {
   </div>
 }
 
-export function RefinePad({ x, y, labels, members, original, current, ceiling, backdrop, onChange, children }: Curves & Point & {
-  children: React.ReactNode
+export function RefinePad({ x, y, labels, members, original, current, ceiling, backdrop, onChange, listen, children }: Curves & Point & {
+  children: React.ReactNode; listen: React.ReactNode
   labels: readonly [string, string]; members?: readonly [string, string]
   onChange: (point: Point) => void
 }) {
@@ -148,6 +148,7 @@ export function RefinePad({ x, y, labels, members, original, current, ceiling, b
 
   return <div className="rp">
     <div className="rp-layout">
+      <div className="rp-listen">{listen}</div>
       <div className="rp-controls">
         <Amount axis="y" label={labels[1]} members={members?.[1]} value={y} onChange={next => change(x, next)} />
         <div className="rp-pad" role="group" tabIndex={0} onKeyDown={key}

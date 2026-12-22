@@ -1,13 +1,14 @@
 .rp { container: refine / inline-size }
 .rp-layout, .rp-controls { display: grid; grid-template-columns: minmax(0, 1fr) }
-.rp-layout { --side-length: clamp(212px, 29svh, 252px); gap: 8px }
+.rp-layout { --side-length: clamp(240px, 44svh, 380px); gap: 8px }
 .rp-controls { row-gap: 22px }
 .rp-axis {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   font-size: 14px; font-weight: 680; color: var(--axis); cursor: text;
 }
-.rp-y { --axis: var(--mint) }
-.rp-x { --axis: var(--pink) }
+/* Mint and pink mean boost and cut, and either axis can be a cut. */
+.rp-y { --axis: var(--balance); --axis-line: var(--balance-line); --axis-fill: var(--balance-fill); }
+.rp-x { --axis: var(--lilac); --axis-line: var(--lilac-line); --axis-fill: var(--lilac-fill); }
 .rp-name { display: flex; align-items: center; gap: 5px }
 .rp-y svg { transform: rotate(-90deg) }
 .rp-axis small { display: block; font-weight: 500; font-variant-numeric: tabular-nums }
@@ -16,7 +17,7 @@
 .rp-amount input[type='number'] {
   appearance: textfield; width: 100%; height: 44px; padding: 0 23px 0 4px; text-align: right;
   border: 0; background: transparent; border-radius: 4px;
-  font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--fg); outline-color: var(--axis);
+  font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--fg); outline-color: var(--axis-line);
 }
 .rp-amount input[type='number']:placeholder-shown { padding-right: 4px }
 .rp-amount input::placeholder { color: var(--axis); font: 600 14px/1.3 'Manrope Variable', system-ui, sans-serif }
@@ -24,9 +25,9 @@
 .rp-amount input::-webkit-inner-spin-button, .rp-amount input::-webkit-outer-spin-button { appearance: none; margin: 0 }
 .rp-amount::after {
   content: ''; position: absolute; inset: auto 0 5px; pointer-events: none;
-  border-bottom: 1px solid color-mix(in srgb, var(--axis) 55%, var(--line));
+  border-bottom: 1px solid color-mix(in srgb, var(--axis-line) 55%, var(--line));
 }
-.rp-axis:is(:hover, :focus-within) .rp-amount::after { border-color: var(--axis) }
+.rp-axis:is(:hover, :focus-within) .rp-amount::after { border-color: var(--axis-line) }
 .rp-axis .rp-amount:has(:invalid)::after { border-color: var(--warn) }
 
 .rp-pad {
@@ -43,8 +44,8 @@
 .rp-pad:focus-visible { outline-offset: 6px }
 .rp-level { position: absolute; bottom: 0; left: 0; pointer-events: none }
 .rp-level::before, .rp-level::after { content: ''; position: absolute; inset: 0 }
-.rp-level::before { border-left: 3px solid var(--mint); border-right: 1px dashed var(--pink) }
-.rp-level::after { bottom: -1px; border-bottom: 3px solid var(--pink); border-top: 1px dashed var(--mint) }
+.rp-level::before { border-left: 3px solid var(--balance-line); border-right: 1px dashed var(--lilac-line) }
+.rp-level::after { bottom: -1px; border-bottom: 3px solid var(--lilac-line); border-top: 1px dashed var(--balance-line) }
 .rp-level i {
   position: absolute; z-index: 1; top: 0; right: 0; transform: translate(50%, -50%);
   width: 44px; height: 44px; cursor: grab; pointer-events: auto;
@@ -56,38 +57,45 @@
 .rp-level i:hover::after, .rp-pad:active i::after { background: var(--bg) }
 .rp-pad:active, .rp-pad:active i { cursor: grabbing }
 
-.rp-graph { min-width: 0; --eq-height: clamp(130px, 22svh, 238px) }
-.rp-layout .rp-graph { --eq-height: clamp(130px, 19svh, 176px) }
-.rp-layout .mu-decide { margin-top: 12px }
+.rp-graph { min-width: 0 }
+.rp-listen { display: grid; justify-items: center }
+.rp-layout .mu-decide { flex-direction: column; margin-top: 12px }
 .rp-layout .mu-decide small:empty { display: none }
-.rp-layout .mu-actions { margin-left: auto }
 .rp-bar, .rp-bar label, .rp-key, .rp-key span { display: flex; align-items: center }
-.rp-bar { flex-wrap: wrap; justify-content: space-between; gap: 0 12px; font-size: 13px }
+/* The toggle holds the center line, whether or not the graph and its key are there. */
+.rp-bar { position: relative; flex-wrap: wrap; justify-content: center; gap: 0 20px; font-size: 14px }
 .rp-bar label { gap: 8px; min-height: 44px; cursor: pointer; font-weight: 650 }
 .rp-key { gap: 14px; color: var(--muted) }
 .rp-key span { gap: 6px }
 .rp-key span::before { content: ''; width: 16px; border-top: 1px dashed }
-.rp-key span:last-child::before { border-top: 2px solid var(--pink) }
+.rp-key span:last-child::before { border-top: 2px solid var(--pink-line) }
 .rp-response { cursor: default }
 .rp-response .eq-rp-original { color: var(--muted) }
 .rp-response .eq-rp-original polyline { stroke-width: 1.5; stroke-dasharray: 4 4 }
-.rp-response .eq-rp-current { color: var(--pink) }
+.rp-response .eq-rp-current { color: var(--pink-line) }
 .rp-response .eq-rp-current polyline { stroke-width: 2.5 }
 
-/* Share the header row even when a group takes several lines to describe. */
-@container refine (width >= 560px) {
-  .rp-layout {
-    --side-length: clamp(212px, 29svh, 268px);
-    grid-template-columns: calc(var(--side-length) + 24px) minmax(0, 1fr);
-    gap: 22px clamp(16px, 3cqi, 36px); justify-content: center;
-  }
-  .rp-layout .mu-decide { grid-column: 1 / -1; grid-row: 4; margin-top: 0 }
-  .rp-controls, .rp-layout .rp-graph { display: grid; grid-row: 1 / 4; grid-template-rows: subgrid }
-  .rp-controls { grid-column: 1; padding-inline: 12px }
-  .rp-layout .rp-graph { grid-column: 2; --eq-height: var(--side-length) }
-  .rp-y, .rp-layout .rp-bar { align-self: end }
-  .rp-layout .rp-graph .eq-graph { grid-row: 2 / 4; padding-block: 0 32px }
+@container refine (width >= 640px) {
+  .rp-key { position: absolute; right: 0 }
 }
-@container refine (560px <= width < 640px) {
-  .rp-layout { --side-length: 212px }
+/* The square and the graph share one top and one height. Without the graph, the square takes the middle. */
+@container refine (width >= 760px) {
+  .rp-layout {
+    --side-length: clamp(212px, 32svh, 300px);
+    grid-template-columns: calc(var(--side-length) + 24px) minmax(0, 1fr);
+    gap: 6px clamp(16px, 3cqi, 48px); justify-content: center;
+  }
+  .rp-layout:not(:has(.eq-graph)) { grid-template-columns: minmax(0, 1fr) calc(var(--side-length) + 24px) minmax(0, 1fr) }
+  .rp-layout:not(:has(.eq-graph)) .rp-controls { grid-column: 2 }
+  .rp-layout .rp-graph { display: contents; --eq-height: var(--side-length) }
+  .rp-listen { grid-area: 1 / 1 / auto / -1; justify-self: center; z-index: 1 }
+  .rp-layout .rp-bar { grid-area: 1 / 1 / auto / -1; justify-content: start }
+  .rp-controls { grid-area: 2 / 1 / 5; display: grid; grid-template-rows: subgrid; row-gap: 6px; padding-inline: 12px }
+  .rp-layout .eq-graph { grid-area: 3 / 2 / 5; padding-block: 0 34px }
+  .rp-layout .mu-decide { grid-area: 5 / 1 / auto / -1; flex-direction: row; justify-content: center; margin-top: 2px }
+  .rp-layout .eq-gain::after { display: none }
+  .rp-layout .eq-gain::before { width: 100% }
+}
+@container refine (width >= 1000px) {
+  .rp-layout { --side-length: clamp(220px, 100svh - 562px, 620px) }
 }

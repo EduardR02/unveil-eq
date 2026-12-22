@@ -18,14 +18,14 @@
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px 22px;
 }
 .song-traits li {
-  --tone: var(--step);
+  --tone: var(--step); --tone-line: var(--step-line); --tone-fill: var(--step-fill);
   display: flex; align-items: center; gap: 10px;
 }
-.song-traits li::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--tone) }
-.song-traits [data-tone='mint'] { --tone: var(--mint) }
-.song-traits [data-tone='balance'] { --tone: var(--balance) }
-.song-traits [data-tone='lilac'] { --tone: var(--lilac) }
-.song-traits [data-tone='pink'] { --tone: var(--pink) }
+.song-traits li::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--tone-fill) }
+.song-traits [data-tone='mint'] { --tone: var(--mint); --tone-line: var(--mint-line); --tone-fill: var(--mint-fill); }
+.song-traits [data-tone='balance'] { --tone: var(--balance); --tone-line: var(--balance-line); --tone-fill: var(--balance-fill); }
+.song-traits [data-tone='lilac'] { --tone: var(--lilac); --tone-line: var(--lilac-line); --tone-fill: var(--lilac-fill); }
+.song-traits [data-tone='pink'] { --tone: var(--pink); --tone-line: var(--pink-line); --tone-fill: var(--pink-fill); }
 .song-traits strong { font-size: 15px; font-weight: 620; color: var(--fg); line-height: 1.35 }
 
 .song-actions { display: grid; gap: 14px; margin-top: 8px }
@@ -34,14 +34,14 @@
 .song-method > :first-child { width: 100%; min-height: 56px; padding-inline: 8px; font-size: 16px }
 .song-method small { display: block; margin-top: 9px; line-height: 1.5 }
 .song-method strong { color: var(--fg); font-weight: 650 }
-.song-method.is-tab { --step: var(--mint) }
+.song-method.is-tab { --step: var(--mint); --step-line: var(--mint-line); --step-fill: var(--mint-fill); }
 .song-methods .is-tab + .is-files .button {
-  background: color-mix(in srgb, var(--step) 17%, var(--bg)); color: var(--step);
+  background: color-mix(in srgb, var(--step-fill) var(--tint), var(--bg)); color: var(--step);
 }
-.song-methods .is-tab + .is-files .button:hover { background: color-mix(in srgb, var(--step) 27%, var(--bg)) }
+.song-methods .is-tab + .is-files .button:hover { background: color-mix(in srgb, var(--step-fill) calc(var(--tint) * 1.5), var(--bg)) }
 .song-alert, .song-note { font-size: 14px }
 .song-choice[data-drop] .is-files .button, .dk-player[data-drop] {
-  outline: 2px solid var(--step); outline-offset: 3px;
+  outline: 2px solid var(--step-line); outline-offset: 3px;
 }
 .song-back {
   justify-self: start; padding-inline: 8px; margin: -8px 0 -10px -8px;

@@ -287,6 +287,8 @@ export function load(storage: Pick<Storage, 'getItem'> = localStorage): Session 
 }
 export const number = (f: number) => Math.round(f).toLocaleString('en-US')
 export const db = (gain: number) => `${gain > 0 ? '+' : ''}${gain.toFixed(2)} dB`
+/** A mark's correction, as the listener set it: −3 dB, +1.25 dB. */
+export const signed = (gain: number) => `${gain > 0 ? '+' : '−'}${Math.abs(gain)} dB`
 export const short = (f: number) => f < 1000 ? `${Math.round(f)}` : `${+(f / 1000).toFixed(2)}k`
 export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 export const idCurve = flat()

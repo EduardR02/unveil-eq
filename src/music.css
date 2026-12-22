@@ -19,13 +19,14 @@
 .mu-result .ghost, .mu-history .ghost, .mu-extras .ghost { padding-inline: 10px }
 
 .mu-strength {
-  --step: var(--mint); display: grid; align-items: center; column-gap: 20px;
+  --step: var(--mint); --step-line: var(--mint-line); --step-fill: var(--mint-fill); display: grid; align-items: center; column-gap: 20px;
   grid-template-columns: auto minmax(0, 1fr) auto; font-size: 14px;
 }
 .mu > .mu-strength { margin-top: 16px }
 .mu-strength > .ghost { color: var(--step); padding: 0; justify-self: start; font-weight: 640 }
 .mu-strength strong { color: var(--fg) }
-.mu-strength summary { color: var(--step); font-weight: 650; cursor: pointer; padding-block: 4px }
+.mu-strength summary { display: flex; align-items: center; gap: 6px; width: fit-content; color: var(--step); font-weight: 650; cursor: pointer; padding-block: 4px }
+.mu-strength details[open] summary svg { transform: rotate(180deg) }
 .mu-strength details p { margin-top: 10px }
 .mu-strength[data-compact] { grid-template-columns: auto }
 .mu-strength[data-compact] > .ghost { color: var(--muted); font-weight: 600 }
@@ -48,7 +49,6 @@
 .mu-preset-toggle { flex: none }
 .mu-preset-toggle[aria-expanded=true] { color: var(--step) }
 .mu-preset-toggle[aria-expanded=true] svg { transform: rotate(180deg) }
-#mu-presets { margin-top: 16px }
 .mu-areas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px }
 .mu-areas .ghost { width: 100%; justify-content: space-between; text-align: left; padding: 12px 18px; border-radius: 20px; color: var(--fg) }
 .mu-areas small { display: block; margin-top: 4px }
@@ -66,63 +66,71 @@
 .mu-balance .mu-decide, .mu-complete .mu-decide { flex-direction: column }
 .mu-decide small, .mu-settings small { display: block; margin-top: 2px; font-size: 14px }
 .mu-actions { flex-shrink: 0 }
-.mu-balance .mu-actions, .mu-complete .mu-actions, .mu-vote .mu-actions {
-  gap: 6px; padding: 8px; border-radius: 99px; background: var(--panel); box-shadow: 0 18px 50px -12px #000;
+.mu-balance .mu-actions, .mu-complete .mu-actions, .mu-vote .mu-actions, .rp .mu-actions {
+  gap: 6px; padding: 8px; border-radius: 99px; background: var(--panel); box-shadow: var(--shade);
 }
-.mu-balance .mu-actions button, .mu-complete .mu-actions button, .mu-vote .mu-actions button { min-height: 52px; padding-inline: 26px; font-size: 15.5px }
+.mu-balance .mu-actions button, .mu-complete .mu-actions button, .mu-vote .mu-actions button, .rp .mu-actions button { min-height: 52px; padding-inline: 26px; font-size: 15.5px }
 .mu-balance .mu-actions .primary { min-width: 178px }
-.mu-playing { font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums }
+.mu-playing { font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap }
+/* Room for 100%, so the words beside it hold still. */
+.mu-percent { display: inline-block; width: 4.6ch; text-align: right }
 .mu-keys { display: inline-flex; align-items: center; flex: none; gap: 6px; color: var(--muted); font-size: 13px }
 .mu-keys kbd:nth-child(2) { margin-left: 10px }
 .mu-balance > .mu-keys { margin-top: 16px }
 
-.mu [data-side='A'], .mu [data-toward='A'] { --side: var(--mint) }
-.mu [data-side='B'], .mu [data-toward='B'] { --side: var(--pink) }
-.mu [data-side='X'] { --side: var(--lilac) }
+.mu [data-side='A'], .mu [data-toward='A'] { --side: var(--mint); --side-line: var(--mint-line); --side-fill: var(--a-fill) }
+.mu [data-side='B'], .mu [data-toward='B'] { --side: var(--pink); --side-line: var(--pink-line); --side-fill: var(--b-fill) }
+.mu [data-side='X'] { --side: var(--lilac); --side-line: var(--lilac-line); --side-fill: var(--lilac-fill); }
 .mu :is(span,kbd)[data-side] { color: var(--side) }
 .mu button[data-side] {
   flex: none; width: var(--node, 88px); min-height: var(--node, 88px); padding: 0; border-radius: 99px;
   font-size: calc(var(--node, 88px) * .36); font-weight: 640; letter-spacing: -.02em;
-  color: var(--side); background: color-mix(in srgb, var(--side) 17%, var(--bg));
+  color: var(--side); background: color-mix(in srgb, var(--side-fill) var(--tint), var(--bg));
 }
-.mu button[data-side]:hover:not(:disabled) { background: color-mix(in srgb, var(--side) 28%, var(--bg)) }
-.mu button[data-side][aria-pressed='true'] { color: var(--bg); background: var(--side) }
+.mu button[data-side]:hover:not(:disabled, [aria-pressed='true']) { background: color-mix(in srgb, var(--side-fill) calc(var(--tint) * 1.5), var(--bg)) }
+.mu button[data-side][aria-pressed='true'] { color: var(--on); background: var(--side-fill) }
 .mu button[data-side]:disabled { opacity: 1; color: color-mix(in srgb, var(--side) 55%, var(--muted)) }
-.mu button[data-side]:focus-visible, .mu-pair select:focus-visible { outline-color: var(--side) }
+.mu button[data-side]:focus-visible, .mu-pair select:focus-visible { outline-color: var(--side-line) }
 
 .mu-slide {
   --node: clamp(64px, min(8.4vw, 15svh), 172px); --thumb: clamp(48px, 4.5vw, 88px);
   position: relative; isolation: isolate; gap: clamp(8px, 1.4vw, 20px); margin-block: clamp(28px, 4.2svh, 60px) clamp(24px, 3.8svh, 56px);
 }
 .mu-slide > button { position: relative; z-index: 1 }
-.mu-slide[data-strength] button[data-side] { flex-direction: column; gap: 0; font-size: 26px; line-height: 1.2 }
-.mu-slide[data-strength] button span { font-size: 13px; font-weight: 600; letter-spacing: 0 }
-.mu-slide[data-strength] .mu-track { --side: var(--mint) }
-.mu-slide[data-strength] .mu-track > span { height: 10px; border-radius: 99px }
-.mu-slide[data-strength] .mu-track > span::before { display: none }
+.mu-slide[data-strength] button[data-side] { flex-direction: column; gap: 0; font-size: calc(var(--node) * .28); line-height: 1.15 }
+.mu-slide[data-strength] button span { font-size: 14px; font-weight: 600; letter-spacing: 0 }
 .mu-track { position: relative; flex: 1; min-width: 0; display: flex; align-items: center }
 /* Inset the rail by half a thumb so its fill follows the exact input position. */
 .mu-track > span { position: absolute; inset: 50% calc(var(--thumb, 22px) / 2) auto; transform: translateY(-50%); height: 4px; background: var(--lift); pointer-events: none }
 .mu-track > span::before { content: ''; position: absolute; left: calc(50% - 1px); top: -6px; width: 2px; height: 16px; background: var(--muted) }
-.mu-track i { position: absolute; height: 100%; border-radius: inherit; background: var(--side) }
+.mu-track i { position: absolute; height: 100%; border-radius: inherit; background: var(--side-fill) }
 .mu-beam {
-  position: absolute; top: 50%; height: calc(var(--node) * 1.4); transform: translateY(-50%); inset-inline: calc(var(--thumb) / 2);
+  position: absolute; top: 50%; height: calc(var(--node) * 1.9); transform: translateY(-50%); inset-inline: calc(var(--thumb) / 2);
   container-type: inline-size; pointer-events: none;
 }
-.mu-beam .ribbon { --fade: 16vw }
-.mu-beam .ribbon:not(.is-lit) { opacity: .6 }
-.mu-beam .is-lit svg { clip-path: inset(-10% var(--to) -10% var(--from)) }
-.mu-beam .is-lit g { stroke-width: 1.4 }
+/* The canvas fades its own ends, so there is no mask to composite while the handle moves. */
+.mu-beam .ribbon { mask-image: none }
+/* Two ticks mark the center, so it can be found again once the handle has left. */
+.mu-slide:not([data-strength]) .mu-track::before, .mu-slide:not([data-strength]) .mu-track::after {
+  content: ''; position: absolute; z-index: 1; left: calc(50% - 1px); width: 2px; height: 12px; border-radius: 2px; background: var(--fg); pointer-events: none;
+}
+.mu-slide .mu-track::before { bottom: calc(50% + var(--thumb) / 2 + 12px) }
+.mu-slide .mu-track::after { top: calc(50% + var(--thumb) / 2 + 12px) }
 .mu-track input[type='range'] { position: relative; appearance: none; height: max(44px, var(--thumb)); padding: 0; background: transparent; cursor: grab }
 .mu-track input:active { cursor: grabbing }
-.mu-track input::-webkit-slider-thumb { appearance: none; width: var(--thumb, 22px); height: var(--thumb, 34px); background: var(--side, var(--fg)); border-radius: 99px }
-.mu-track input::-moz-range-thumb { border: 0; width: var(--thumb, 22px); height: var(--thumb, 34px); background: var(--side, var(--fg)); border-radius: 99px }
-.mu-slide { --grip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32' fill='none' stroke='%230b0d11' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 10l-6 6 6 6M20 10l6 6-6 6'/%3E%3C/svg%3E") center / 50% no-repeat }
-.mu-slide input::-webkit-slider-thumb { background: var(--grip) var(--side, var(--fg)); box-shadow: 0 0 0 6px var(--bg), 0 12px 30px #000 }
-.mu-slide input::-moz-range-thumb { background: var(--grip) var(--side, var(--fg)); box-shadow: 0 0 0 6px var(--bg) }
+.mu-track input::-webkit-slider-thumb { appearance: none; width: var(--thumb, 22px); height: var(--thumb, 34px); background: var(--side-fill, var(--fg)); border-radius: 99px }
+.mu-track input::-moz-range-thumb { border: 0; width: var(--thumb, 22px); height: var(--thumb, 34px); background: var(--side-fill, var(--fg)); border-radius: 99px }
+.mu-slide input::-webkit-slider-thumb { box-shadow: 0 0 0 6px var(--bg) }
+.mu-slide input::-moz-range-thumb { box-shadow: 0 0 0 6px var(--bg) }
+/* The arrows sit over the native thumb and follow the same value. */
+.mu-knob {
+  position: absolute; pointer-events: none; top: 50%; left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--at)); width: calc(var(--thumb) / 2); height: calc(var(--thumb) / 2); transform: translate(-50%, -50%);
+  fill: none; stroke: var(--bg); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round;
+}
+[data-toward] .mu-knob { stroke: var(--on) }
 .mu-track input:focus-visible { outline: none }
-.mu-track input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--side, var(--step)); outline-offset: 3px }
-.mu-track input:focus-visible::-moz-range-thumb { outline: 2px solid var(--side, var(--step)); outline-offset: 3px }
+.mu-track input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--side-line, var(--step-line)); outline-offset: 3px }
+.mu-track input:focus-visible::-moz-range-thumb { outline: 2px solid var(--side-line, var(--step-line)); outline-offset: 3px }
 
 .mu .mu-complete { margin-top: clamp(28px, 7svh, 72px) }
 .mu-history { justify-content: center; margin-top: 16px; gap: 4px 16px }
@@ -131,11 +139,11 @@
 .mu-check button { color: var(--mint) }
 .mu-check-play { margin-block: 24px }
 
-.mu-extras { display: grid; align-items: start; grid-template-columns: minmax(0, 1fr) auto }
+.mu-extras { display: grid; align-items: start; grid-template-columns: minmax(0, 1fr) auto; text-align: center }
 .mu-extras .mu-more { grid-area: 1 / 1 / 2 / -1 }
 .mu-undo { grid-area: 1 / 2; justify-self: end; gap: 4px; margin-right: -10px }
 .mu-more summary {
-  display: flex; align-items: center; gap: 8px; width: fit-content; min-height: 42px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: fit-content; min-height: 42px; margin-inline: auto; cursor: pointer;
   list-style: none; color: var(--muted); font-size: 14px; font-weight: 620;
 }
 .mu-more summary::-webkit-details-marker { display: none }
@@ -143,29 +151,27 @@
 .mu-settings button[aria-pressed='true'] { color: var(--step) }
 .mu-more[open] > summary svg { transform: rotate(180deg) }
 .mu-extras summary { flex-wrap: wrap; row-gap: 0 }
-.mu-extras:has(.mu-undo) summary { max-width: calc(100% - 90px) }
-.mu-extras:has(.mu-undo button + button) summary { max-width: calc(100% - 168px) }
+.mu-extras .mu-undo { position: relative; z-index: 1 }
 .mu-extras summary span { display: inline-flex; align-items: center; gap: 4px }
 .mu-extras summary small { font-weight: 500 }
-.mu-match, .mu-settings { display: flex; gap: 16px 32px; margin-top: 12px }
-.mu-match { align-items: center }
-.mu-match:has(.mu-trim) { align-items: baseline }
-.mu-match > div:first-child { display: grid; flex: none; gap: 8px; font-size: 14px }
+.mu-panel { display: grid; justify-items: center; gap: 22px; width: min(100%, 780px); margin: 10px auto 0; padding: 24px 28px 28px; border-radius: 32px; background: var(--panel) }
+.mu-match { display: grid; justify-items: center; gap: 14px; width: 100% }
+.mu-match > div:first-child { display: grid; justify-items: center; gap: 10px; font-size: 15px }
+.mu-match > small { max-width: 74ch; text-wrap: balance }
 .mu-match strong { color: var(--fg) }
-.mu-match .seg { flex-wrap: wrap }
-.mu-match-lock { display: block; margin-top: 8px }
-.mu-trim { flex: 1; min-width: 0; max-width: 640px; --thumb: 18px }
+.mu-match .seg { flex-wrap: wrap; justify-content: center; background: var(--bg) }
+.mu-trim { width: 100%; --thumb: 18px }
 .mu-trim-readout { font-size: 14px; font-weight: 650 }
 .mu-trim-readout label { margin-right: auto }
 .mu-trim-readout button { margin-right: -8px; font-size: 13px }
-.mu-trim output { font-variant-numeric: tabular-nums; white-space: nowrap }
+.mu-trim output { min-width: 10ch; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap }
 .mu-trim-control { margin: -4px 0 2px; font-size: 13px; font-weight: 650 }
 .mu-trim .mu-track > span::before { top: -4px; height: 12px }
 .mu-trim:not([data-toward]) .mu-track { --side: var(--fg) }
 .mu-trim small { display: block }
-.mu-settings { margin-top: 20px }
-.mu-settings > div { flex: 1 }
-.mu-settings strong { display: inline-flex; align-items: center; min-height: 42px }
+.mu-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 300px)); justify-content: center; gap: 12px 24px; width: 100%; padding-top: 22px; border-top: 1px solid var(--line) }
+.mu-settings strong { display: inline-flex; align-items: center; min-height: 44px }
+.mu-settings small { margin-top: 8px; text-wrap: balance }
 
 .mu-listen { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px }
 .mu-review-graph { margin-top: 28px; text-align: left }
@@ -176,10 +182,10 @@
 .mu-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px }
 .mu-pair > div {
   position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; gap: 0 22px;
-  padding: 26px 28px; border-radius: 36px; background: color-mix(in srgb, var(--side) 6%, var(--panel)); transition: background-color .18s;
+  padding: 26px 28px; border-radius: 36px; background: color-mix(in srgb, var(--side-fill) 6%, var(--panel)); transition: background-color .18s;
 }
-.mu-pair > div:has(button:not(:disabled)):hover { background: color-mix(in srgb, var(--side) 10%, var(--panel)) }
-.mu-pair > div:has([aria-pressed='true']) { background: color-mix(in srgb, var(--side) 18%, var(--panel)) }
+.mu-pair > div:has(button:not(:disabled, [aria-pressed='true'])):hover { background: color-mix(in srgb, var(--side-fill) 10%, var(--panel)) }
+.mu-pair > div:has([aria-pressed='true']) { background: color-mix(in srgb, var(--side-fill) var(--tint), var(--panel)) }
 .mu-pair button[data-side] { grid-row: span 2 }
 .mu-pair button[data-side]:active { scale: none }
 .mu-pair button[data-side]::after { content: ''; position: absolute; inset: 0; border-radius: 36px }
@@ -188,7 +194,7 @@
   background-color: transparent; background-position: right 8px center; font-size: 22px; font-weight: 660; letter-spacing: -.025em; cursor: pointer;
 }
 .mu-pair small { font-size: 14px; color: var(--soft) }
-.mu-listen > .mu-question { justify-content: center; text-align: center; margin-top: 8px }
+.mu-listen > .mu-question { flex-direction: column; justify-content: center; text-align: center; margin-top: 8px }
 .mu-listen > .mu-keys { justify-self: center }
 .mu-switch { display: flex; justify-content: center; gap: clamp(20px, 4vw, 56px); margin-block: 12px; --node: clamp(92px, 15svh, 172px) }
 .mu-vote { flex-direction: column; justify-content: center }
@@ -196,6 +202,47 @@
 .mu-imports .mu-keys { min-height: 44px; margin-left: auto }
 .mu-imports .eq-invite, .mu-empty .eq-invite { flex: 1 1 240px }
 
+/* Fine tune is a page about one graph. The player closes up to a single line,
+   and the graph takes the height that everything else leaves. */
+.mu[data-fine] { --eq-height: clamp(230px, 44svh, 480px) }
+@media (min-width: 1100px) {
+  .mu[data-fine] { --eq-height: clamp(240px, 100svh - 632px, 640px) }
+  .mu[data-fine] .stage-head { margin-bottom: 4px }
+  .mu[data-fine] > :not(.stage-head) + * { margin-top: 18px }
+  .mu[data-fine] .dk-player:not(.is-live):has(.dk-editor) {
+    --wave-height: 44px;
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: start; gap: 0 18px;
+  }
+  .mu[data-fine] .dk-player:not(.is-live):has(.dk-editor) {
+    .dk-head { display: contents }
+    .dk-source { grid-area: 1 / 1 }
+    .dk-editor { grid-area: 1 / 2; margin: 2px 0 0 }
+    .dk-tools { grid-area: 1 / 3 }
+    .dk-info { grid-area: 1 / 4 }
+    .dk-details, .dk-error { grid-column: 1 / -1 }
+    .dk-times { margin-top: 3px }
+    .mu-bleed { display: none }
+    :is(.dk-upload, .dk-tab) { width: 44px; padding: 0 }
+    :is(.dk-upload, .dk-tab) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  }
+  /* One mark: slider, decision and graph on one screen. */
+  .mu[data-fine] .mu-balance {
+    --eq-height: clamp(180px, 100svh - 592px, 620px);
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; margin-top: 12px;
+  }
+  .mu[data-fine] .mu-balance > * { grid-column: 1 / -1 }
+  .mu[data-fine] .mu-question h2 { font-size: 27px }
+  .mu[data-fine] .mu-question p { margin-top: 1px; font-size: 15px }
+  .mu[data-fine] .mu-slide { --node: clamp(72px, 10.5svh, 124px); --thumb: clamp(44px, 5.4svh, 60px); margin-block: 22px 20px }
+  /* The decision keeps the page’s center line, with its value to the left. */
+  .mu[data-fine] .mu-balance .mu-decide { display: contents }
+  .mu[data-fine] .mu-balance .mu-decide > :first-child { grid-area: 3 / 1; justify-self: end; margin-right: 24px; text-align: right }
+  .mu[data-fine] .mu-balance .mu-actions { grid-area: 3 / 2 }
+  .mu[data-fine] .mu-balance .mu-keys { grid-area: 3 / 3; justify-self: end; margin: 0 }
+  .mu[data-fine] .mu-review-graph { margin-top: 6px }
+  .mu[data-fine] .mu-actions button { min-height: 46px }
+  .mu[data-fine] .mu-actions { padding: 6px }
+}
 @media (max-width: 760px), (pointer: coarse) {
   .mu-keys { display: none }
 }
@@ -204,10 +251,8 @@
   .mu-result { order: 1; width: 100% }
   .mu-result > span { margin-inline: auto 0 }
   .mu-result > button { font-size: 13px; padding-inline: 5px }
-  .mu-match, .mu-settings { flex-direction: column; align-items: stretch }
   .mu-decide { flex-direction: column; align-items: stretch }
-  .mu-match, .mu-match:has(.mu-trim) { gap: 8px; align-items: stretch }
-  .mu-match > div:first-child { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px }
+  .mu-panel { padding: 18px 16px; border-radius: 26px }
   .mu-areas { grid-template-columns: minmax(0, 1fr) }
   .mu-pair { gap: 8px }
   .mu-pair > div { grid-template-columns: minmax(0, 1fr); justify-items: start; align-content: start; gap: 6px; padding: 16px; border-radius: 26px }
@@ -215,7 +260,7 @@
   .mu-pair button[data-side]::after { border-radius: 26px }
   .mu-pair select { width: 100%; font-size: 16px }
   .mu-actions button { flex: 1 1 auto }
-  .mu-balance .mu-actions button, .mu-complete .mu-actions button, .mu-vote .mu-actions button { padding-inline: 14px }
+  .mu-balance .mu-actions button, .mu-complete .mu-actions button, .mu-vote .mu-actions button, .rp .mu-actions button { padding-inline: 14px }
   .mu-balance .mu-actions .primary { min-width: 0 }
   .mu-vote .mu-actions { width: 100% }
 }
@@ -229,5 +274,5 @@
   .mu-mode { grid-template-columns: minmax(0, 1fr) }
   .mu-mode > * { grid-column: 1 !important; justify-self: stretch !important; text-align: center }
   .mu-undo .ghost, .mu-extras summary { column-gap: 4px; font-size: 13px }
-  .mu-extras:has(.mu-undo button + button) summary { max-width: calc(100% - 146px) }
+  .mu-extras:has(.mu-undo) summary { margin-left: 0; justify-content: start; max-width: calc(100% - 146px); text-align: left }
 }

@@ -298,7 +298,7 @@ const Waveform = memo(function Waveform({ track, loop, playhead, select, seek }:
           <rect x={start * width / duration} y={-100} width={(end - start) * width / duration} height={200} />
         </clipPath>
         {envelope}
-        <use href={`#${id}`} clipPath={`url(#${id}-loop)`} fill="var(--step)" />
+        <use href={`#${id}`} clipPath={`url(#${id}-loop)`} fill="var(--step-line)" />
       </svg>
       <div className="mu-selection" style={{ left: percent(start), right: percent(duration - end) }}>{grip('start')}{grip('end')}</div>
       <div className="mu-head" ref={head} />

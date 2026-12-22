@@ -7,7 +7,7 @@ import { ManualFilters, ManualPoints, type Editor, type ManualProps } from './Ma
 import { Icon } from './ui'
 import type { Scope } from './peq'
 import type { Axes } from './refinement'
-import { center, db, number } from './session'
+import { center, signed, db, number } from './session'
 import './fineTune.css'
 
 type PlotProps = {
@@ -55,7 +55,7 @@ function useSweepMarks({ marks, strengths, fixed, picked, setPicked, pairSuggest
     for (const { i, hz } of available) {
       const mark = marks[i], frequency = number(hz)
       const kept = strengths[i] ? `${Math.round(strengths[i] * 1000) / 10}% kept` : 'Off'
-      const gain = `${mark.db > 0 ? '+' : ''}${mark.db} dB`
+      const gain = `${mark.db > 0 ? 'Boost' : 'Cut'} ${signed(mark.db)}`
       spots.push({ i, id: `${group}-${i}`, hz, frequency, gain, kept,
         label: `Sweep mark ${i + 1}, ${frequency} Hz, ${gain}, ${kept}` })
     }
@@ -382,8 +382,10 @@ export function FineTune({ onRangeChange, onSoloPreview, onTry, upperHz, setLaye
     <FrequencyPlot key={sweep ? 'review' : 'range'} {...plot} range={displayRange} committedRange={range}
       onRangeChange={change} onRangePreview={previewRange} onPreviewEnd={clearPreview} sweep={sweep} layers={layers} hasBase={hasBase}
       minTop={filters.length && editable ? 10 : 0} editor={manualOpen && editable ? editor : undefined} />
-    {!sweep && <div className="ft-dock">
-    <div className="ft-detail">
+    {sweep ? sweep.list : <div className="ft-more">
+      {presets}
+      <div className="ft-dock">
+        <div className="ft-detail">
       <select aria-label="Choose an example sound" aria-describedby={hint} value={example?.name ?? ''} onChange={e => {
         const { lowHz, highHz } = sounds.find(s => s.name === e.currentTarget.value)!
         change({ lowHz, highHz })
@@ -403,9 +405,7 @@ export function FineTune({ onRangeChange, onSoloPreview, onTry, upperHz, setLaye
       <p id={hint} role="status">{warning ? <span className="ft-warning">{warning}</span>
         : outside ? <>Start below {number(upperHz)} Hz or raise the upper EQ limit in Settings.</>
         : <>Listen for {sound.cue}</>}</p>
-    </div>}
-    {sweep ? sweep.list : <div className="ft-more">
-      {presets}
+      </div>
       <ManualFilters {...editor} manualOpen={manualOpen} upperHz={upperHz} setManualOpen={open => {
         if (open && !editable) setLayer?.('both')
         setManualOpen(open)

@@ -26,14 +26,15 @@ function gitBuild(): string | null {
 }
 const appBuild = production ? gitBuild() : 'dev'
 
-const externalFonts: Bun.BunPlugin = {
-  name: 'external-fonts',
+// Fonts and the few icons used by the stylesheet stay files. The page's security policy blocks inlined images.
+const externalAssets: Bun.BunPlugin = {
+  name: 'external-assets',
   setup(build) {
-    build.onResolve({ filter: /\.woff2$/ }, async args => {
+    build.onResolve({ filter: /\.(woff2|svg)$/ }, async args => {
       const full = resolve(args.resolveDir, args.path)
       const bytes = await Bun.file(full).bytes()
-      const stem = basename(full, '.woff2')
-      const name = production ? `${stem}-${shortHash(bytes)}.woff2` : `${stem}.woff2`
+      const ext = extname(full), stem = basename(full, ext)
+      const name = `${stem}${production ? `-${shortHash(bytes)}` : ''}${ext}`
       await Bun.write(join(outdir, name), bytes)
       return { path: `./${name}`, external: true }
     })
@@ -59,12 +60,14 @@ async function copyPublic() {
 
 let mainJs = 'main.js'
 let mainCss = 'main.css'
+let themeJs = 'theme.boot.js'
 
 async function writePage() {
   const html = (await Bun.file('index.html').text())
     .replace('./main.css', `./${mainCss}`)
     .replace('./main.js', `./${mainJs}`)
-  if (!html.includes(`./${mainCss}`) || !html.includes(`./${mainJs}`)) {
+    .replace('./theme.boot.js', `./${themeJs}`)
+  if (![mainCss, mainJs, themeJs].every(file => html.includes(`./${file}`))) {
     throw new Error('Could not inject bundle URLs into index.html')
   }
   await Bun.write(join(outdir, 'index.html'), html)
@@ -89,18 +92,19 @@ async function bundle() {
     APP_BUILD: JSON.stringify(appBuild),
   }
   const workers = await Bun.build({
-    entrypoints: ['src/fit.worker.ts', 'src/track.worker.ts', 'src/live-ring.worklet.ts'],
+    entrypoints: ['src/fit.worker.ts', 'src/track.worker.ts', 'src/live-ring.worklet.ts', 'src/theme.boot.ts'],
     outdir, target: 'browser', naming, minify: production, define: baseDefine,
   })
   if (!workers.success) throw new AggregateError(workers.logs, 'Worker bundle failed')
   const fitWorker = outputName(workers, 'fit.worker', '.js')
   const trackWorker = outputName(workers, 'track.worker', '.js')
   const liveRingWorklet = outputName(workers, 'live-ring.worklet', '.js')
+  themeJs = outputName(workers, 'theme.boot', '.js')
 
   const app = await Bun.build({
     entrypoints: ['src/main.tsx'],
     outdir, target: 'browser', publicPath: './', naming, minify: production,
-    plugins: [externalFonts],
+    plugins: [externalAssets],
     define: {
       ...baseDefine,
       FIT_WORKER_URL: JSON.stringify(`./${fitWorker}`),

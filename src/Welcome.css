@@ -33,7 +33,7 @@ main[data-step='Start'] {
 .start-model > span:last-child { display: inline-flex; align-items: center; gap: 6px; color: var(--step); font-size: 14px }
 .start-action { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px }
 .start-next {
-  gap: 14px; min-height: 60px; padding-inline: 32px 26px; background: var(--step); color: var(--bg); font-size: 18px; font-weight: 720;
+  gap: 14px; min-height: 60px; padding-inline: 32px 26px; background: var(--step-fill); color: var(--on); font-size: 18px; font-weight: 720;
 }
 .start-action .ghost { padding-inline: 14px }
 .start-secondary { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px 18px }
@@ -49,7 +49,7 @@ main[data-step='Start'] {
 }
 @media (hover: hover) {
   .start .start-model:hover { background: var(--raise) }
-  .start .start-next:hover { background: color-mix(in srgb, var(--step) 78%, white) }
+  .start .start-next:hover { background: color-mix(in srgb, var(--step-fill) 82%, var(--fg)) }
   .start .start-privacy:hover {
     background: transparent;
     color: var(--fg); text-decoration-color: currentColor;
@@ -61,7 +61,7 @@ main[data-step='Start'] {
   z-index: -1; inset-block: 26% auto; height: 54%;
   mask-image: linear-gradient(90deg, #0001, #0002 40%, #000 64%, #000 82%, transparent);
 }
-.start-ribbon svg { width: 82vw }
+.start-ribbon .ribbon-axis { width: 82vw }
 
 @media (max-width: 800px) {
   .start {
@@ -73,7 +73,7 @@ main[data-step='Start'] {
   .start-setup > :not(h1) { grid-column: 1 / -1 }
   .start-art { grid-area: 1 / 2 }
   .start-ribbon { opacity: .22 }
-  .start-ribbon svg { width: 92vw }
+  .start-ribbon .ribbon-axis { width: 92vw }
 }
 @media (max-width: 480px) {
   /* Keep Start tuning on the first screen. */

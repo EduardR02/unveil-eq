@@ -752,6 +752,7 @@ export function Music({ session, update, correction, rawPreference, compensation
   // Space controls playback after a pointer click, but activates a button reached by Tab.
   return <div className="mu" data-fine={fine || undefined} onBlurCapture={() => { pointerButton.current = null }}
     onClickCapture={e => { pointerButton.current = e.detail ? (e.target as Element).closest('button') : null }}>
+    <div className="mu-screen">
     <header className="stage-head">
       <div className="row wrap mu-title">
         <h1 ref={heading} tabIndex={-1}>{compare ? 'Compare' : fine ? 'Fine tune' : 'Balance'}</h1>
@@ -963,6 +964,7 @@ export function Music({ session, update, correction, rawPreference, compensation
     </section>}
     {compare && !empty && !trial && diff && <CompareResponse session={session} a={diff.a.curve} b={diff.b.curve}
       rightA={diff.a.right} rightB={diff.b.right} />}
+    </div>
     {!empty && <div className="mu-extras">
       <details className="mu-more" key={resume}>
         <summary>

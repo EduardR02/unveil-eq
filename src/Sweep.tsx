@@ -77,7 +77,7 @@ function SweepControls({ settings, change }: {
       <SweepMode settings={settings} change={change} />
       {linearSeconds === undefined
         ? <>{field('pace', 'Seconds per octave', pace, 2, 20, 0.5)} s/octave</>
-        : <>{field('linearSeconds', 'Seconds per pass', linearSeconds, 2, 200)} s/pass</>}
+        : <>{field('linearSeconds', 'Seconds per sweep', linearSeconds, 2, 200)} s/sweep</>}
     </span>
     {warning && <small role="alert">{warning}</small>}
   </div>
@@ -630,15 +630,13 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
           {!complete && reverseButton}
           </div>
           <div className="sw-side">
-            {(!!marks.length || canUndo) && !complete && <button className="ghost" disabled={!!holding || pending} onClick={verify} title="Start a new pass in reverse with your saved marks"><Icon name="loop" />New pass</button>}
             {!complete && nextStage}
           </div>
           {!complete && <div className="sw-cue" id="sw-cue">
             {atCapacity ? `This session has ${markLimit} marks. Delete one below to mark a new spot.`
-              : holding ? 'Release when the change ends.' : !playing && cursor !== start
-              ? 'Drag across the graph to listen, then mark the exact spot.'
+              : holding ? 'Release when the change ends.'
               : playing ? 'Hold through any jump or dip.'
-              : <>Hold <strong>Mark spot</strong><span className="sw-shortcut"> or <strong>Space</strong></span> through any jump or dip.</>}
+              : cursor === start && <>Hold <strong>Mark spot</strong><span className="sw-shortcut"> or <strong>Space</strong></span> through any jump or dip.</>}
           </div>}
         </div>}
     </div>

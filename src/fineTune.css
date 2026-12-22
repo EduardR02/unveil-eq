@@ -1,12 +1,11 @@
 .ft {
   container: editor / inline-size;
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px;
+  flex: 1; display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: clamp(8px, 1.4svh, 14px) 0;
 }
+.ft > * { grid-column: 1 / -1 }
+.ft > .eq-graph { grid-row: 3; align-self: stretch }
 .ft[data-review] { --step: var(--mint); --step-line: var(--mint-line); --step-fill: var(--mint-fill); }
-.ft-review-guide { display: flex; align-items: center; justify-content: space-between; gap: 6px 20px }
-.ft-review-guide .mu-strength { flex: none }
 .ft p { font-size: 14px }
-.ft-modes { justify-self: center }
 .ft-modes button { --step: var(--fine); --step-line: var(--fine-line); --step-fill: var(--fine-fill); min-height: 42px; padding-inline: 20px }
 .ft-modes button, .ft-adjust { scroll-margin-top: calc(var(--header-height) + 16px) }
 .ft-modes button + button { --step: var(--mint); --step-line: var(--mint-line); --step-fill: var(--mint-fill); }
@@ -40,7 +39,7 @@
 .ft-layers, .ft .eq-graph, .ft-info { --step: var(--trace, var(--fine)); --step-line: var(--trace-line, var(--fine-line)); --step-fill: var(--trace-fill, var(--fine-fill)) }
 .ft-layers { background: transparent; padding: 0 }
 .ft-layers button[aria-pressed='true'] { background: var(--raise) }
-.ft:not([data-review]) .eq-graph { padding-top: 44px }
+.ft:not([data-review]) .eq-graph { padding-top: 36px }
 .ft-track { touch-action: pan-y pinch-zoom; -webkit-tap-highlight-color: transparent; outline: none }
 .ft-window [data-grip] { touch-action: none }
 .ft-track .eq-saved, .ft-guide, .ft-window { color: var(--step-line) }
@@ -87,10 +86,13 @@
   .ft-window [data-grip='lowHz'] { top: 28% }
 }
 
-.ft-caption, .ft-readout { display: flex; align-items: center; justify-content: space-between; gap: 12px }
-.ft-caption { min-height: 46px; column-gap: 20px }
-.ft-caption > small { flex: 1; text-wrap: pretty }
-.ft-info { flex: none; display: flex; align-items: center; gap: 4px 20px }
+/* One line above the graph: what it shows, which task it serves, what it reads. */
+.ft-caption { display: contents }
+.ft > .ft-modes { grid-area: 2 / 2 }
+.ft-side { grid-area: 2 / 1; display: flex; align-items: center; gap: 4px 14px; min-width: 0; padding-right: 20px }
+.ft-side small { flex: 1; min-width: 0; text-wrap: pretty; line-height: 1.4 }
+.ft-info { grid-area: 2 / 3; justify-self: end; padding-left: 20px; display: grid; justify-items: end; gap: 2px }
+.ft-readout { display: flex; align-items: center; justify-content: space-between; gap: 12px }
 .ft-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 13px }
 .ft-legend span { display: inline-flex; align-items: center; gap: 6px }
 .ft-legend span::before { content: ''; width: 15px; border-top: 2px solid var(--step-line) }
@@ -98,6 +100,8 @@
 .ft-readout { font-size: 14px; color: var(--muted); white-space: nowrap; flex-wrap: wrap }
 .ft .ft-readout strong, .ft-readout b { font-weight: 650; font-variant-numeric: tabular-nums; color: var(--fg) }
 .ft-readout > b, .ft[data-solo] .ft-readout { color: var(--step) }
+/* Mint means boost, so a single reading that may be a cut stays neutral. */
+.ft[data-review] .ft-readout > b { color: var(--fg) }
 
 .ft-dot {
   position: absolute; transform: translate(-50%, -50%); cursor: pointer;
@@ -113,7 +117,7 @@
 @media (pointer: coarse) {
   .ft-dot { width: 44px; height: 44px }
 }
-.ft-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 10px }
+.ft-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 10px }
 .ft-actions .ft-suggest, .ft-actions .ft-on { color: var(--mint) }
 .ft-actions .ghost { padding-inline: 6px }
 .ft-actions .ft-clear { color: var(--step); font-variant-numeric: tabular-nums }
@@ -164,7 +168,7 @@
 .ft-more .mu-preset-bar small { flex: none; min-width: 0 }
 .ft-more .mu-presets > .mu-preset-bar { grid-column: 1; flex-direction: row }
 .ft-detail { grid-area: 1 / 2 }
-.ft-dock > p { grid-area: 2 / 1 / auto / -1; text-align: center }
+.ft-dock > p { grid-area: 2 / 1 / auto / -1; align-self: center; text-align: center }
 .ft-more > :not(.mu-preset-bar, .mu-presets, .ft-dock), #mu-presets { grid-column: 1 / -1; margin-top: 10px }
 #mu-presets, .mf-tools, .mf-list { scroll-margin-bottom: 26px }
 #mu-presets, .mf-list { padding: 14px; border-radius: 32px; background: var(--panel) }
@@ -217,31 +221,30 @@
   .mf-add > span { font-size: 12px; margin-right: 0 }
 }
 
-@media (min-width: 800px) and (max-height: 820px) {
-  .ft { gap: 10px }
-  .ft .eq-graph { padding-bottom: 26px }
-}
-@container editor (width < 1080px) {
-  .ft-more { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+/* Narrower, the two ways out drop under the dock and the listening cue sits between them. */
+@container editor (width < 1180px) {
+  .ft-more { grid-template-columns: auto minmax(0, 1fr) auto }
   .ft-detail { grid-area: 1 / 1 / auto / -1; justify-self: center }
+  .ft-more .mu-preset-bar { grid-area: 2 / 3 }
+  .ft-more .mu-presets > .mu-preset-bar { grid-column: 1 }
+  .ft-dock > p { grid-area: 2 / 2 }
+  .ft-more .mu-preset-bar small { display: none }
+}
+@container editor (width < 1000px) {
+  .ft-side small { display: none }
+  .ft > .ft-modes button { padding-inline: 13px }
+  .ft-side, .ft-info { padding-inline: 0 }
+  .ft-info, .ft-readout { gap: 2px 8px }
+}
+@container editor (width < 760px) {
+  .ft > .ft-modes, .ft-side, .ft-info, .ft > .eq-graph { grid-area: auto / 1 / auto / -1; justify-self: stretch; padding-inline: 0 }
+  .ft-info { justify-items: start }
+  .ft-side { flex-wrap: wrap }
+  .ft-side small { display: block; flex-basis: 100% }
+  .ft-more { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .ft-dock > p { grid-area: 2 / 1 / auto / -1 }
   .ft-more .mu-preset-bar { grid-area: 3 / 2; justify-content: center }
   .ft-more .mu-presets > .mu-preset-bar { grid-column: 1; justify-content: center }
-}
-@container editor (width < 980px) {
-  .ft-caption { flex-wrap: wrap; gap: 8px 16px }
-  .ft-caption > small { order: 1; flex-basis: 100% }
-  .ft-actions { flex-grow: 1 }
-}
-@container editor (width < 730px) {
-  .ft-caption { flex-direction: column; align-items: stretch }
-  .ft-caption > small { flex-basis: auto }
-  .ft-info { order: -1 }
-  .ft-readout { justify-content: flex-start }
-  .ft-readout:not(:has(.ft-change)) strong { margin-left: auto }
-  .ft-actions { justify-content: flex-start }
-  .ft-review-guide { flex-direction: column; align-items: flex-start }
-  .ft-actions .primary { margin-left: auto }
-  .ft-actions .ft-clear { margin-right: auto }
 }
 @container editor (width < 700px) {
   .ft-detail { flex-direction: column; align-items: stretch; border-radius: 30px; padding: 10px }

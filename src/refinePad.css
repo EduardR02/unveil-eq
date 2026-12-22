@@ -78,24 +78,51 @@
 @container refine (width >= 640px) {
   .rp-key { position: absolute; right: 0 }
 }
-/* The square and the graph share one top and one height. Without the graph, the square takes the middle. */
-@container refine (width >= 760px) {
-  .rp-layout {
-    --side-length: clamp(212px, 32svh, 300px);
-    grid-template-columns: calc(var(--side-length) + 24px) minmax(0, 1fr);
-    gap: 6px clamp(16px, 3cqi, 48px); justify-content: center;
-  }
-  .rp-layout:not(:has(.eq-graph)) { grid-template-columns: minmax(0, 1fr) calc(var(--side-length) + 24px) minmax(0, 1fr) }
-  .rp-layout:not(:has(.eq-graph)) .rp-controls { grid-column: 2 }
-  .rp-layout .rp-graph { display: contents; --eq-height: var(--side-length) }
+/* The pad's box is sized by the column it sits in, so the square can be as large as the
+   height allows without ever taking more than its share of the width. */
+@media (min-width: 760px) {
+  .rp { --around: 190px; container-type: size; flex: 1 0 auto; display: flex; min-height: 430px }
+  .rp-layout { flex: 1; display: grid; gap: 6px clamp(20px, 3cqi, 48px); align-content: start }
+  .rp-graph { display: contents }
   .rp-listen { grid-area: 1 / 1 / auto / -1; justify-self: center; z-index: 1 }
-  .rp-layout .rp-bar { grid-area: 1 / 1 / auto / -1; justify-content: start }
-  .rp-controls { grid-area: 2 / 1 / 5; display: grid; grid-template-rows: subgrid; row-gap: 6px; padding-inline: 12px }
-  .rp-layout .eq-graph { grid-area: 3 / 2 / 5; padding-block: 0 34px }
-  .rp-layout .mu-decide { grid-area: 5 / 1 / auto / -1; flex-direction: row; justify-content: center; margin-top: 2px }
+  .rp-bar { grid-area: 1 / 1 / auto / -1; justify-content: start }
+  .rp-layout .mu-decide { margin: 0; flex-direction: row; justify-content: center }
+  .rp-layout .mu-decide small { text-align: right; text-wrap: balance }
+  .rp-layout .eq-graph { min-width: 0; padding: 8px 14px 34px 44px }
   .rp-layout .eq-gain::after { display: none }
   .rp-layout .eq-gain::before { width: 100% }
+
+  /* Side by side: the graph runs from the top of the column to the foot of the square, and the decision closes it. */
+  .rp-layout { grid-template: auto auto auto auto / auto minmax(0, 1fr) }
+  .rp-controls { grid-area: 2 / 1 / 5; display: grid; grid-template-rows: subgrid; justify-self: center }
+  .rp-pad { width: min(38cqi, 100cqh - var(--around)) }
+  .rp-layout .eq-graph { grid-area: 2 / 2 / 4 }
+  .rp-layout .mu-decide { grid-area: 4 / 2 }
+
+  /* Without the graph, the square takes the middle. */
+  .rp-layout:not(:has(.eq-graph)) {
+    grid-template-columns: minmax(0, 1fr);
+    .rp-controls { grid-column: 1 }
+    .rp-pad { width: min(60cqi, 100cqh - 222px) }
+    .mu-decide { grid-area: 5 / 1 }
+  }
 }
-@container refine (width >= 1000px) {
-  .rp-layout { --side-length: clamp(220px, 100svh - 491px - var(--deck, 71px), 760px) }
+@media (min-width: 760px) and (max-height: 860px) {
+  .rp { --around: 164px; min-height: 350px }
+  .rp-controls { row-gap: 8px }
+}
+/* On a narrow page that is tall enough, the graph gets the full width, and the square works from below with its amounts and the decision beside it. */
+@media (min-width: 760px) and (max-width: 1120px) and (min-height: 900px) {
+  .rp { min-height: 520px }
+  .rp-layout:has(.eq-graph) {
+    grid-template: auto minmax(0, 1fr) auto auto auto / auto minmax(0, 1fr); align-content: stretch;
+    .eq-graph { grid-area: 2 / 1 / auto / -1; padding-inline: 44px }
+    .rp-controls { display: contents }
+    .rp-pad { grid-area: 3 / 1 / 6; width: min(36cqi, 50cqh); margin-left: 12px }
+    .rp-axis { grid-column: 2; justify-self: center; width: min(100%, 340px) }
+    .rp-y { grid-row: 3; align-self: end }
+    .rp-x { grid-row: 4 }
+    .mu-decide { grid-area: 5 / 2; flex-direction: column; justify-content: center; gap: 8px }
+    .mu-decide small { text-align: center }
+  }
 }

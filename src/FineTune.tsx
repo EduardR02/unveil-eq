@@ -118,9 +118,9 @@ function useSweepMarks({ marks, strengths, fixed, picked, setPicked, pairSuggest
 }
 
 function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, onRangeChange, onRangePreview, onPreviewEnd, enabled, solo, onSoloChange, ready,
-  editor, manualReference, minTop, sweep, layers, hasBase }: PlotProps & {
+  editor, manualReference, minTop, sweep, left, hasBase }: PlotProps & {
   committedRange: ChoiceRange; onRangePreview: (range: ChoiceRange) => void; onPreviewEnd: () => void
-  minTop: number; editor?: Editor; sweep?: SweepPlot; layers?: React.ReactNode; hasBase: boolean
+  minTop: number; editor?: Editor; sweep?: SweepPlot; left?: React.ReactNode; hasBase: boolean
 }) {
   const { lowHz, highHz } = range
   const low = index(lowHz), high = index(highHz)
@@ -235,14 +235,14 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, 
   }
 
   const caption = <div className="ft-caption">
-    {!sweep && <>
-      {layers}
-      <small id={hint}>{solo ? 'Release to hear the full mix again.'
+    <div className="ft-side">
+      {left}
+      {!sweep && <small id={hint}>{solo ? 'Release to hear the full mix again.'
         : layer === 'preference' ? 'Showing Balance and Fine tune only (playback is still the full EQ).'
         : layer === 'manual' ? 'Adjusting a range doesn’t change your manual filters.'
         : layer === 'correction' ? `Range adjustments don’t alter your ${hasBase ? 'starting EQ' : 'sweep corrections'}.`
-        : 'Drag the top handle to shift the range.'}</small>
-    </>}
+        : 'Drag the top handle to shift the range.'}</small>}
+    </div>
     <div className="ft-info">
       {before && <div className="ft-legend">
         <span className="ft-legend-before">{manualReference ? 'Without manual filters' : 'Before last change'}</span><span>Current</span>
@@ -253,10 +253,9 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, 
             {delta !== undefined && <span className="ft-change">Change <b>{db(Math.abs(delta) < .005 ? 0 : delta)}</b></span>}</>}
       </div>
     </div>
-    {sweep?.actions}
   </div>
   return <>
-    {!sweep && caption}
+    {caption}
     <EQPlot traces={traces} minTop={minTop} backdrop={backdrop} className="ft-track" role="group"
       aria-label={sweep ? 'Correction: select sweep marks' : `${layerNames[layer]}: select a frequency range`}
       tabIndex={-1} aria-describedby={sweep ? undefined : hint} onPointerDown={sweep ? inspect : start} onPointerMove={pointer}
@@ -280,7 +279,7 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, 
         {editor && <ManualPoints {...editor} {...{ enabled, curve, top }} />}
       </>}
     </EQPlot>
-    {sweep && caption}
+    {sweep?.actions}
   </>
 }
 
@@ -360,6 +359,11 @@ export function FineTune({ onRangeChange, onSoloPreview, onTry, upperHz, setLaye
   </div>
 
   return <section className="ft" aria-label="Fine tune" data-layer={layer} data-review={!!sweep || undefined} data-solo={solo || undefined}>
+    {sweep ? <p className="ft-guidance">{sweep.guidance}</p> : <p className="ft-guidance">
+      <strong className="lead">Does anything still sound off?</strong>{' '}
+      {ready ? <>Drag across the graph to hear a range on its own. Choose <b>Adjust</b> to tune it in the full mix.</>
+        : 'Choose music above to hear a range on its own and adjust it in the full mix.'}
+    </p>}
     {canCheck && setLayer && <div className="seg ft-modes" role="group" aria-label="Fine tune mode">
       <button aria-pressed={!sweep} onClick={() => { if (sweep) setLayer('both') }}>
         <Icon name="peak" size={20} />Adjust a range
@@ -371,16 +375,8 @@ export function FineTune({ onRangeChange, onSoloPreview, onTry, upperHz, setLaye
         <Icon name="wave" size={20} />Review sweep marks
       </button>
     </div>}
-    {sweep ? <div className="ft-review-guide">
-      <p className="ft-guidance">{sweep.guidance}</p>
-      {review.options}
-    </div> : <p className="ft-guidance">
-      <strong className="lead">Does anything still sound off?</strong>{' '}
-      {ready ? <>Drag across the graph to hear a range on its own. Choose <b>Adjust</b> to tune it in the full mix.</>
-        : 'Choose music above to hear a range on its own and adjust it in the full mix.'}
-    </p>}
     <FrequencyPlot key={sweep ? 'review' : 'range'} {...plot} range={displayRange} committedRange={range}
-      onRangeChange={change} onRangePreview={previewRange} onPreviewEnd={clearPreview} sweep={sweep} layers={layers} hasBase={hasBase}
+      onRangeChange={change} onRangePreview={previewRange} onPreviewEnd={clearPreview} sweep={sweep} left={sweep ? review.options : layers} hasBase={hasBase}
       minTop={filters.length && editable ? 10 : 0} editor={manualOpen && editable ? editor : undefined} />
     {sweep ? sweep.list : <div className="ft-more">
       {presets}

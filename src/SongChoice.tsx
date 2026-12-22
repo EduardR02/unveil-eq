@@ -60,9 +60,9 @@ export function SongPicker({ add, primary = false, compact = false, label }: {
   add: AddSongs; primary?: boolean; compact?: boolean; label?: string
 }) {
   const text = label ?? (compact ? 'Use files' : primary ? 'Choose music files' : 'Add song')
-  const style = compact ? 'ghost dk-live-btn' : primary ? 'primary' : 'ghost dk-upload'
+  const style = compact ? 'ghost dk-live-btn' : primary ? 'primary' : 'ghost dk-live-btn dk-upload'
   return <label className={`button ${style}`} title="Add one or more songs · files stay on this device">
-    <Icon name={primary || compact ? 'music' : 'plus'} size={compact ? 15 : undefined} /><span>{text}</span>
+    <Icon name={primary || compact ? 'music' : 'plus'} size={compact ? 15 : primary ? undefined : 16} /><span>{text}</span>
     <input aria-label={text} type="file" accept={formats} multiple onChange={e => {
       const files = Array.from(e.target.files ?? [])
       e.target.value = ''
@@ -71,12 +71,12 @@ export function SongPicker({ add, primary = false, compact = false, label }: {
   </label>
 }
 
-export function SongArea({ add, children, intro = false, live = false }: {
-  add: AddSongs; children: ReactNode; intro?: boolean; live?: boolean
+export function SongArea({ add, children, intro = false }: {
+  add: AddSongs; children: ReactNode; intro?: boolean
 }) {
   const [dragging, setDragging] = useState(false)
   const [invalid, setInvalid] = useState(false)
-  return <section className={intro ? 'song-choice' : `panel dk-player${live ? ' is-live' : ''}`}
+  return <section className={intro ? 'song-choice' : 'panel dk-player'}
     aria-label={intro ? 'Choose music' : 'Music player'}
     data-drop={dragging || undefined} onChangeCapture={() => setInvalid(false)} onDragOver={e => {
       if (!e.dataTransfer.types.includes('Files')) return
@@ -119,7 +119,7 @@ export function MusicPrompt({ add, captureTab, resumeFiles, ended, liveError }: 
   add: AddSongs; captureTab: () => void; resumeFiles?: () => void; ended: boolean; liveError: string
 }) {
   const tabCapture = canCaptureTab() ? captureTab : undefined
-  return <SongArea add={add} live>
+  return <SongArea add={add}>
     <div className="song-prompt">
       <div>
         <strong role="status">{ended ? 'Tab sharing ended' : 'Add music to continue'}</strong>

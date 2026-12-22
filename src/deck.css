@@ -1,6 +1,7 @@
-.dk-player { --wave-height: clamp(52px, 8svh, 78px) }
-.dk-player.is-live {
-  padding: 14px 18px;
+/* One player for files, a shared tab and a captured loop: who plays and what you can do on one line, the waveform across the full width below. */
+.dk-player {
+  --wave-height: clamp(44px, 7.4svh, 84px);
+  container: deck / inline-size; padding: 14px 18px;
   background: var(--panel);
   border-radius: 28px;
 }
@@ -8,8 +9,8 @@
   display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px;
 }
 .dk-source, .dk-tools { display: flex; align-items: center; gap: 8px; min-width: 0 }
-.dk-source { justify-self: start; max-width: 100%; gap: 4px }
-.dk-head-live .dk-source { gap: 10px }
+.dk-source { justify-self: start; max-width: 100%; gap: 10px }
+.dk-next { margin-inline: -6px }
 .dk-play { width: 48px; height: 48px }
 .dk-play[aria-label='Play'] svg { transform: translateX(1px) }
 /* Once music plays, the choice below is the main action. */
@@ -17,10 +18,9 @@
 .dk-play[aria-label='Pause']:hover:not(:disabled) { background: var(--lift) }
 .dk-mute { flex: none }
 .dk-mute:not(.primary) { background: var(--bg); color: var(--muted) }
-.dk-track { min-width: 0; margin-inline: 8px }
 .dk-picker {
-  position: relative; display: flex; align-items: center; gap: 7px; width: fit-content; max-width: 100%; min-height: 24px;
-  font-size: 17px; line-height: 1.25; letter-spacing: -.02em;
+  position: relative; display: flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%;
+  font-size: 15.5px; line-height: 1.25; letter-spacing: -.015em;
 }
 .dk-picker strong { display: flex; min-width: 0; white-space: nowrap }
 .dk-picker strong span { overflow: hidden; text-overflow: ellipsis }
@@ -28,15 +28,15 @@
 .dk-picker:has(:focus-visible) { outline: 2px solid var(--step-line); outline-offset: 3px }
 .dk-picker > svg { color: var(--muted) }
 .dk-picker:has(select):hover, .dk-info[aria-expanded='true'] { color: var(--step) }
-.dk-upload, .dk-tab { flex: none; white-space: nowrap; font-size: 14px }
+.dk-loop { display: flex; align-items: center; gap: 6px }
 .dk-tools .seg { background: transparent; padding: 0 }
+.dk-tools .seg button { min-height: 36px; padding-inline: 13px; font-size: 13px }
 .dk-tools .seg button[aria-pressed='true'] { background: var(--raise) }
-.dk-tab { padding-inline: 10px }
 .dk-info { grid-column: -2 }
 .dk-error { margin-top: 16px; overflow-wrap: anywhere }
 .dk-error button { flex: none }
 
-.dk-live-meta { min-width: 0; margin-inline: 2px; display: grid; gap: 6px }
+.dk-live-meta { min-width: 0; grid-template-columns: minmax(0, 1fr); margin-inline: 2px; display: grid; gap: 6px }
 .dk-live-title {
   display: flex; align-items: center; gap: 7px; min-width: 0;
   font-size: 15.5px; line-height: 1.25; letter-spacing: -.015em;
@@ -136,33 +136,31 @@
 .dk-range { display: inline-flex; align-items: center; gap: 8px; color: var(--step); margin-left: auto }
 .dk-details {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px; padding: 20px 24px; margin-top: 14px; border-radius: 24px; background: var(--panel); font-size: 14px; overflow-wrap: anywhere;
+  gap: 24px; padding: 20px 24px; margin: 12px -18px 0; border-top: 1px solid var(--line); font-size: 14px; overflow-wrap: anywhere;
 }
 .dk-details h3 { font-size: 15px }
 .dk-details strong { color: var(--step); font-weight: 650 }
 .dk-details p { max-width: 70ch; margin-top: 6px }
 
-@media (max-width: 820px) {
+/* The song's name comes before the words on the buttons. */
+@container deck (width < 960px) {
+  .dk-file-tools .dk-live-btn { width: 36px; padding: 0 }
+  .dk-file-tools .dk-live-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+}
+@container deck (width < 780px) {
   .dk-head, .dk-tools { gap: 4px }
-  .dk-track, .dk-live-meta { margin-inline: 4px }
   .dk-details { grid-template-columns: minmax(0, 1fr); gap: 16px }
 }
-@media (max-width: 720px) {
-  .dk-player { --wave-height: 60px }
+@container deck (width < 640px) {
   .dk-head { grid-template-columns: minmax(0, 1fr) auto; row-gap: 8px }
   .dk-source { grid-column: 1 / -1; justify-self: stretch }
-  .dk-track, .dk-live-meta { flex: 1 }
-  .dk-picker { font-size: 16px; gap: 5px }
+  .dk-live-meta { flex: 1 }
+  .dk-file-tools, .dk-loop { flex: 1 }
   .dk-tools .seg { flex: 1; min-width: 0; white-space: nowrap }
   .dk-tools .seg button { padding-inline: 6px }
-  .dk-editor, .dk-loading { margin-top: 14px }
   .dk-times { font-size: 12px }
 }
-@media (max-width: 540px) {
-  .dk-player .dk-tab { width: 42px; padding: 0 }
-  .dk-player .dk-tab span { display: none }
-}
-@media (max-width: 440px) {
-  .dk-player .dk-upload { width: 42px; padding: 0 }
-  .dk-player .dk-upload span { display: none }
+@media (max-width: 720px) {
+  .dk-player { --wave-height: 56px; padding: 12px 14px; border-radius: 24px }
+  .dk-details { margin-inline: -14px }
 }

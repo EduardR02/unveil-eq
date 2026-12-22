@@ -1,5 +1,6 @@
 .mu { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere }
-.mu > :not(.stage-head) + * { margin-top: 24px }
+.mu-screen { display: grid; grid-template-columns: minmax(0, 1fr) }
+.mu-screen > :not(.stage-head) + *, .mu-extras { margin-top: 24px }
 .mu h1, .mu-question h2, .mu-pair { scroll-margin-top: calc(var(--header-height) + 24px) }
 .mu h1, .mu-question h2 { outline: none }
 .mu-progress, .mu-result > span {
@@ -23,7 +24,7 @@
   --step: var(--mint); --step-line: var(--mint-line); --step-fill: var(--mint-fill); display: grid; align-items: center; column-gap: 20px;
   grid-template-columns: auto minmax(0, 1fr) auto; font-size: 14px;
 }
-.mu > .mu-strength { margin-top: 16px }
+.mu-screen > .mu-strength { margin-top: 16px }
 .mu-strength > .ghost { color: var(--step); padding: 0; justify-self: start; font-weight: 640 }
 .mu-strength strong { color: var(--fg) }
 .mu-strength summary { display: flex; align-items: center; gap: 6px; width: fit-content; color: var(--step); font-weight: 650; cursor: pointer; padding-block: 4px }
@@ -35,12 +36,12 @@
 .mu-strength-reset { border-top: 1px solid var(--line); padding-top: 16px }
 .mu-strength-reset button { margin-top: 10px }
 @media (max-width: 1040px) {
-  .mu > .mu-strength { grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px }
+  .mu-screen > .mu-strength { grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px }
   .mu-strength > .ghost { min-height: 28px }
   .mu-strength > .seg { grid-column: 2; grid-row: 1 / 3 }
 }
 @media (max-width: 600px) {
-  .mu > .mu-strength { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between }
+  .mu-screen > .mu-strength { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between }
   .mu-strength > p { order: 1 }
   .mu-strength > .seg { flex: 1 1 auto }
 }
@@ -204,65 +205,36 @@
 .mu-imports .mu-keys { min-height: 44px; margin-left: auto }
 .mu-imports .eq-invite, .mu-empty .eq-invite { flex: 1 1 240px }
 
-/* Fine tune is a page about one graph. The player closes up to a single line,
-   and the graph takes the height that everything else leaves. */
-.mu[data-fine] { --eq-height: clamp(230px, 44svh, 480px) }
-@media (min-width: 1100px) {
-  /* --deck is the player's height: a line for files, more for a shared tab and its loop. */
-  .mu[data-fine] { --strip: clamp(46px, 7.4svh, 96px); --deck: calc(var(--strip) + 27px); --eq-height: clamp(204px, 100svh - 561px - var(--deck), 760px) }
-  .mu[data-fine]:has(.dk-player.is-live) { --deck: 72px }
-  .mu[data-fine]:has(.dk-player.is-live .dk-editor) { --deck: calc(var(--strip) + 116px) }
-  .mu[data-fine] .dk-player.is-live { --wave-height: var(--strip) }
+/* Fine tune is about one graph. Its screen is a column as tall as the window, and the
+   graph is the part that stretches: whatever the player and the controls need, it takes
+   the rest. When that is too little it keeps its own least height and the page scrolls. */
+@media (min-width: 760px) {
+  .mu[data-fine] .mu-screen { display: flex; flex-direction: column; min-height: calc(100svh - var(--header-height) - var(--page-top) - 10px) }
   .mu[data-fine] .stage-head { margin-bottom: 4px }
-  .mu[data-fine] > :not(.stage-head) + * { margin-top: 18px }
-  .mu[data-fine] .dk-player:not(.is-live):has(.dk-editor) {
-    --wave-height: var(--strip);
-    display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: start; gap: 0 18px;
-  }
-  .mu[data-fine] .dk-player:not(.is-live):has(.dk-editor) {
-    .dk-head { display: contents }
-    .dk-source { grid-area: 1 / 1 }
-    .dk-editor { grid-area: 1 / 2; margin: 2px 0 0 }
-    .dk-tools { grid-area: 1 / 3 }
-    .dk-info { grid-area: 1 / 4 }
-    .dk-details, .dk-error { grid-column: 1 / -1 }
-    .dk-times { margin-top: 3px }
-    .mu-bleed { display: none }
-    :is(.dk-upload, .dk-tab) { width: 44px; padding: 0 }
-    :is(.dk-upload, .dk-tab) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
-  }
-  /* On a short window a captured loop closes up to one line as well. */
-  @media (max-height: 860px) {
-    .mu[data-fine]:has(.dk-player.is-live .dk-editor) { --deck: calc(var(--strip) + 47px) }
-    .mu[data-fine] .dk-player.is-live:has(.dk-editor) {
-      display: grid; grid-template-columns: minmax(0, 290px) minmax(0, 1fr) auto auto; align-items: center; gap: 0 18px; padding-block: 8px;
-      .dk-head { display: contents }
-      .dk-source { grid-area: 1 / 1 }
-      .dk-editor { grid-area: 1 / 2; margin: 2px 0 0 }
-      .dk-tools { grid-area: 1 / 3 }
-      .dk-info { grid-area: 1 / 4 }
-      .dk-details, .dk-error { grid-column: 1 / -1 }
-      .dk-times { margin-top: 3px }
-      .mu-bleed { display: none }
-    }
-  }
-  /* One mark: slider, decision and graph on one screen. */
-  .mu[data-fine] .mu-balance {
-    --node: clamp(68px, 9svh, 112px); --eq-height: clamp(180px, 100svh - 427px - var(--deck) - var(--node), 760px);
-    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; margin-top: 12px;
-  }
-  .mu[data-fine] .mu-balance > * { grid-column: 1 / -1 }
+  .mu[data-fine] .mu-screen > :not(.stage-head) + * { margin-top: clamp(12px, 2svh, 22px) }
+  .mu[data-fine] .mu-extras { margin-top: 0 }
+  .mu[data-fine] .eq-graph { flex: 1; display: flex; flex-direction: column }
+  .mu[data-fine] .eq-plot { flex: 1; height: auto; min-height: clamp(148px, 20svh, 196px) }
+
   .mu[data-fine] .mu-question h2 { font-size: 27px }
   .mu[data-fine] .mu-question p { margin-top: 1px; font-size: 15px }
-  .mu[data-fine] .mu-slide { --node: inherit; margin-block: 22px 20px }
-  /* The decision keeps the page’s center line, with its value to the left. */
-  .mu[data-fine] .mu-balance .mu-decide { display: contents }
-  .mu[data-fine] .mu-balance .mu-decide > :first-child { grid-area: 3 / 1; justify-self: end; margin-right: 24px; text-align: right }
-  .mu[data-fine] .mu-balance .mu-actions { grid-area: 3 / 2 }
-  .mu[data-fine] .mu-balance .mu-keys { grid-area: 3 / 3; justify-self: end; margin: 0 }
-  .mu[data-fine] .mu-review-graph { margin-top: 6px }
-  .mu[data-fine] .mu-actions button { min-height: 46px }
   .mu[data-fine] .mu-actions { padding: 6px }
+  .mu[data-fine] .mu-actions button { min-height: 46px }
+
+  /* One mark: slider, decision, graph. The decision holds the center line with its value to the left. */
+  .mu-balance:has(> .mu-review-graph) {
+    flex: 1; display: grid; grid-template: auto auto auto minmax(0, 1fr) / minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;
+    > * { grid-column: 1 / -1 }
+    .mu-slide { --node: clamp(66px, 9svh, 112px); margin-block: clamp(16px, 2.3svh, 26px) clamp(14px, 2.1svh, 24px) }
+    .mu-decide { display: contents }
+    .mu-decide > :first-child { grid-area: 3 / 1; justify-self: end; margin-right: 24px; text-align: right }
+    .mu-actions { grid-area: 3 / 2 }
+    .mu-keys { grid-area: 3 / 3; justify-self: end; margin: 0 }
+    .mu-review-graph { grid-row: 4; align-self: stretch; display: flex; margin-top: 4px }
+    .rp-graph { flex: 1; display: flex; flex-direction: column }
+  }
+  .mu[data-fine] .mu-listen { flex: 1; display: flex; flex-direction: column; gap: 10px }
+  .mu[data-fine] .mu-listen > .mu-question { margin-top: 0 }
 }
 @media (max-width: 760px), (pointer: coarse) {
   .mu-keys { display: none }

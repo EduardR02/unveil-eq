@@ -103,7 +103,8 @@ small.sw-side { margin: 0; font-size: 14px }
 .sw-mark kbd { background: color-mix(in srgb, currentColor 14%, transparent); white-space: nowrap; font-size: 12px; margin-left: 4px }
 .sw-mark.is-marking { min-width: 208px; color: var(--mint); background: color-mix(in srgb, var(--mint-fill) var(--tint), var(--panel)) }
 .sw-reverse[aria-pressed=true] { color: var(--mint) }
-.sw-cue { grid-column: 1 / -1; text-align: center; font-size: 15px; color: var(--soft); text-wrap: balance }
+/* Paused has nothing to add, but keeps the line so the settings below stay put. */
+.sw-cue { grid-column: 1 / -1; min-height: 1.5em; text-align: center; font-size: 15px; color: var(--soft); text-wrap: balance }
 .sw-cue strong { color: var(--fg) }
 
 /* Settings read as one quiet line. Each value is still a field. */

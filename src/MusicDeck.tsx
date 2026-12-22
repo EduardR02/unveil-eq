@@ -796,8 +796,8 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   const panel = choosing ? <SongChoice add={addSongs} back={back} captureTab={startTabCapture} liveError={liveError} />
     : !hasSource ? <MusicPrompt add={addSongs} ended={tabEnded} captureTab={startTabCapture}
       resumeFiles={songs.length ? useFiles : undefined} liveError={liveError} />
-    : frozen ? <SongArea add={addSongs} live>
-    <div className="dk-head dk-head-live">
+    : frozen ? <SongArea add={addSongs}>
+    <div className="dk-head">
       <div className="dk-source">
         <button className="primary icon dk-play" disabled={!active} aria-label={requested ? 'Pause' : 'Play'} title="Play or pause (Space)" onClick={toggle}>
           <Icon size={22} name={requested ? 'pause' : 'play'} />
@@ -845,8 +845,8 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       </div>
       {matching}
     </div>
-  </SongArea> : live ? <SongArea add={addSongs} live>
-    <div className="dk-head dk-head-live">
+  </SongArea> : live ? <SongArea add={addSongs}>
+    <div className="dk-head">
       <div className="dk-source">
         <button className={`icon dk-mute ${requested ? 'primary' : ''}`} disabled={!active}
           aria-label={requested ? 'Mute EQ output' : 'Unmute EQ output'}
@@ -900,10 +900,10 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
         <button className="primary icon dk-play" disabled={!active || (!track && !!error)} aria-label={requested ? 'Pause' : 'Play'} title="Play or pause (Space)" onClick={toggle}>
           <Icon size={22} name={requested ? 'pause' : 'play'} />
         </button>
-        {songs.length > 1 && <button className="ghost icon" aria-label="Next track" title={`Next: ${songs[next].name}`} onClick={() => choose(next)}>
+        {songs.length > 1 && <button className="ghost icon dk-next" aria-label="Next track" title={`Next: ${songs[next].name}`} onClick={() => choose(next)}>
           <Icon name="skip" size={21} />
         </button>}
-        <div className="dk-track">
+        <div className="dk-live-meta">
           <div className="dk-picker">
             <strong title={name}><span>{name.slice(0, name.length - extension.length)}</span>{extension}</strong>
             {songs.length > 1 && <>
@@ -911,13 +911,11 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
               <select aria-label="Choose track" value={index} onChange={e => choose(Number(e.target.value))}>{options}</select>
             </>}
           </div>
+          <span className="dk-live-status">{songs.length > 1 ? `Track ${index + 1} of ${songs.length}` : 'Your file'} · stays on this device</span>
         </div>
-        <SongPicker add={addSongs} />
-        {tabSupported && <button className="ghost dk-tab" title="Capture live audio from another browser tab" onClick={() => void startTabCapture()}>
-          <Icon name="tab" size={17} /><span>Capture tab</span>
-        </button>}
       </div>
-      {track && loop && <div className="dk-tools" role="group" aria-label="Loop controls">
+      <div className="dk-tools dk-file-tools">
+        {track && loop && <div className="dk-loop" role="group" aria-label="Loop controls">
         <button className="icon ghost" aria-label="Restart clip" title="Restart clip" onClick={() => seek(loop.start)}><Icon name="rewind" /></button>
         <div className="seg">
           <button aria-pressed={!manual} onClick={() => { setManual(null); setAuto(null) }}
@@ -925,7 +923,12 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
           <button aria-pressed={manual?.start === 0 && manual.end === track.buffer.duration}
             onClick={() => setManual({ start: 0, end: track.buffer.duration })}>Full track</button>
         </div>
-      </div>}
+        </div>}
+        <SongPicker add={addSongs} />
+        {tabSupported && <button className="ghost dk-live-btn dk-tab" title="Capture live audio from another browser tab" onClick={() => void startTabCapture()}>
+          <Icon name="tab" size={16} /><span>Capture tab</span>
+        </button>}
+      </div>
       <button className="dk-info ghost icon" aria-expanded={expanded} aria-controls="track-info"
         aria-label={infoLabel} title={infoLabel} onClick={() => setExpanded(!expanded)}>
         <Icon name="info" size={20} />

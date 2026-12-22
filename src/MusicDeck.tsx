@@ -290,6 +290,9 @@ const Waveform = memo(function Waveform({ track, loop, playhead, select, seek }:
       if (typeof result === 'number') seek(result)
       else if (result) select(result)
     }} onPointerCancel={abort} onLostPointerCapture={e => { if (e.target === e.currentTarget) abort(e) }}>
+      <div className="ribbon mu-bleed" aria-hidden>
+        <svg viewBox={`0 -100 ${width} 200`} preserveAspectRatio="none"><use href={`#${id}`} x={-width} /><use href={`#${id}`} x={width} /></svg>
+      </div>
       <svg viewBox={`0 -100 ${width} 200`} preserveAspectRatio="none" aria-hidden>
         <clipPath id={`${id}-loop`}>
           <rect x={start * width / duration} y={-100} width={(end - start) * width / duration} height={200} />

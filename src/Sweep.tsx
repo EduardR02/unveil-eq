@@ -354,7 +354,14 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   useLayoutEffect(() => () => { manual.current = null }, [])
   // Mark disappears when the loop opens. Keep focus in the editor.
   useLayoutEffect(() => {
-    if (loop) playbackButton.current?.focus({ preventScroll: true })
+    const button = playbackButton.current
+    if (!loop || !button) return
+    // The listener didn't move focus here, so don't ring the button until they do.
+    button.dataset.quiet = ''
+    button.focus({ preventScroll: true })
+    const loud = () => { delete button.dataset.quiet }
+    button.addEventListener('blur', loud, { once: true })
+    return () => button.removeEventListener('blur', loud)
   }, [loop])
   useLayoutEffect(() => {
     if (active && loop) {
@@ -482,6 +489,16 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   </button>
   const reverseButton = <button className="ghost sw-reverse" title={review ? 'Reverse loop direction' : 'Reverse sweep direction'}
     aria-pressed={reverse} disabled={!!holding || pending} onClick={turn}><Icon name={reverse ? 'next' : 'back'} />Reverse</button>
+  // Lead with what to do and let the detail after it recede.
+  const [lead, ...detail] = guidance().split(/(?<=[.?]) /)
+  function nudgeButton(left: boolean) {
+    const label = left !== reverse ? 'Earlier' : 'Later'
+    const key = left ? 'ArrowLeft' : 'ArrowRight'
+    return <button className="ghost" aria-keyshortcuts={key} title={`Move the spot 100 ms ${label.toLowerCase()} (${left ? 'left' : 'right'} arrow)`}
+      disabled={left ? atLow : atHigh} onClick={() => shift(left)}>
+      {left && <Icon name="back" />}{label}{!left && <Icon name="next" />}
+    </button>
+  }
   return <section className="sw-stage" data-spot={protectedSpot ? 'protected' : sign < 0 ? 'peak' : sign > 0 ? 'dip' : undefined}>
     {active && intro && <Modal title={pink ? 'New to pink noise sweeps?' : 'New to tone sweeps?'} close={dismissIntro}>
       <p>Listen for a sudden jump or dip in volume. <strong>Don’t try to make every frequency equally loud.</strong> If nothing stands out, you can go straight to Balance.</p>
@@ -492,40 +509,30 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
         <button className="ghost" onClick={dismissIntro}>Go to sweep <Icon name="next" /></button>
       </div>
     </Modal>}
-    <div className="stage-head" ref={heading}>
-      <div>
-        <h1>{review ? 'Review spot' : pink ? 'Pink noise sweep' : 'Tone sweep'}</h1>
-        <p>{guidance()}</p>
-      </div>
-      {!review && <button className="ghost sw-examples" disabled={!!holding} aria-haspopup="dialog" aria-label="Hear examples" onClick={() => open('guide')}>
-        <Icon name="guide" /><span><span>Hear </span>examples</span>
-      </button>}
+    <div className="sw-intro" ref={heading}>
+      <h1>{review ? 'Review spot' : pink ? 'Pink noise sweep' : 'Tone sweep'}</h1>
+      <p className="lead">{lead}</p>
+      <p>{detail.join(' ')} {!review && <button className="ghost sw-examples" disabled={!!holding} aria-haspopup="dialog" onClick={() => open('guide')}>Hear examples</button>}</p>
     </div>
     <div className="sw-instrument" ref={instrument}>
-      <SweepDisplay key={loop ? 'review' : 'sweep'} settings={bounds} view={view} pass={selected?.pass ?? pass} reverse={reverse}
+      <SweepDisplay key={loop ? 'review' : 'sweep'} settings={bounds} view={view} reverse={reverse}
         playing={playing && !scrubbing} disabled={!active || pending} cursor={playhead} marks={others} selection={selected ?? undefined}
         holding={holding} ended={ended} seek={seek} {...{ scrub, endScrub, scrubbing }} place={range => {
           if (review) change({ ...review, mark: resize(review, range) })
         }} />
       {review && selected ? <div className="sw-editor" role="group" aria-label="Review marked spot" inert={scrubbing}>
-        <div className="sw-editor-top">
-          {playback}
-          {reverseButton}
-          <small>Drag the graph to listen. Drag the edges to fit the spot.</small>
-          <div className="sw-nudge" role="group" aria-label="Move the spot by 100 milliseconds">
-            {[true, false].map(left => {
-              const label = left !== reverse ? 'Earlier' : 'Later'
-              const key = left ? 'ArrowLeft' : 'ArrowRight'
-              return <button key={key} aria-keyshortcuts={key} title={`Move 100 ms ${label.toLowerCase()} (${left ? 'left' : 'right'} arrow)`}
-                disabled={left ? atLow : atHigh} onClick={() => shift(left)}>
-                {left && <Icon name="back" />}{label}{!left && <Icon name="next" />}
-              </button>
-            })}
+        <div className="sw-transport">
+          <small className="sw-side">Drag the graph to listen. Drag the edges to fit the spot.</small>
+          <div className="sw-dock" role="group" aria-label="Play or move the spot">
+            {nudgeButton(true)}
+            {playback}
+            {nudgeButton(false)}
           </div>
+          <div className="sw-side">{reverseButton}</div>
         </div>
-        <div className="sw-questions">
+        <div className="sw-questions" data-open={!sign || undefined}>
           <div role="group" aria-labelledby="sw-sound">
-            <h3 id="sw-sound">{sign ? 'You heard' : 'What did you hear?'}</h3>
+            <h3 id="sw-sound" className={sign ? undefined : 'sr-only'}>{sign ? 'You heard' : 'What did you hear?'}</h3>
             <div className="seg">
               {[-1, 1].map(choice => <button key={choice} aria-pressed={sign === choice} onClick={() => {
                 if (choice !== sign) change({ ...review, ...describe(review, choice) })
@@ -534,7 +541,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
               </button>)}
             </div>
           </div>
-          {!sign ? <button className="ghost" onClick={() => close(false)}>Skip spot</button> :
+          {!sign ? null :
             protectedSpot ? <div className="sw-guard" role="status">Protected</div> : <>
               <div role="group" aria-labelledby="sw-listen">
                 <h3 id="sw-listen">Compare</h3>
@@ -554,18 +561,18 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
                 </div>
               </div>
             </>}
+          {!!sign && <button className="primary sw-save" onClick={() => close(true)}><Icon name="check" />{protectedSpot ? 'Keep protected' : editing ? 'Save changes' : 'Save spot'}</button>}
         </div>
         {(protectedSpot || suspect(selected)) && <div className="sw-warning">
           {(fadingOut || suspect(selected)) && <span role="status">{fadingOut ? 'The highest frequencies can fade out naturally, so Sweep won’t boost them here.' : sign > 0 ? trebleDip : treblePeak}</span>}
           {!fadingOut && <button onClick={() => change({ ...review, override: !!protectedSpot, mark: { ...review.mark, excluded: false } })}>{protectedSpot ? suspect(selected) ? 'Adjust anyway' : 'Remove protection' : 'Protect instead'}</button>}
         </div>}
-        {!!sign && <div className="sw-accept">
-          {!protectedSpot && <button className="ghost sw-more" aria-expanded={fine} aria-controls="sw-fine" onClick={() => setFine(!fine)}>
+        <div className="sw-accept">
+          {!!sign && !protectedSpot && <button className="ghost sw-more" aria-expanded={fine} aria-controls="sw-fine" onClick={() => setFine(!fine)}>
             <span>More<span> options</span></span> <Icon name="chevron" size={15} />
           </button>}
           <button className="ghost" onClick={() => close(false)}>{editing ? 'Cancel' : 'Skip spot'}</button>
-          <button className="primary" onClick={() => close(true)}><Icon name="check" />{protectedSpot ? 'Keep protected' : editing ? 'Save changes' : 'Save spot'}</button>
-        </div>}
+        </div>
         {!!sign && !protectedSpot && <div className="sw-fine" id="sw-fine" ref={finePanel} hidden={!fine}>
           <div role="group" aria-labelledby="sw-size">
             <h3 id="sw-size">Preset</h3>
@@ -587,6 +594,15 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
         </div>}
       </div> :
         <div className="sw-transport" inert={scrubbing}>
+          <div className="sw-side" role="group" aria-label="Sweep marks">
+            {!!marks.length && <button className="ghost" disabled={!!holding} aria-expanded={historyOpen}
+              aria-controls="sw-marks" onClick={() => setHistoryOpen(!historyOpen)}>
+              Review {marks.length} {marks.length === 1 ? 'mark' : 'marks'} <Icon name="chevron" size={16} />
+            </button>}
+            {canUndo && <button className="ghost" disabled={!!holding || pending} onClick={() => revise(undo(session))}><Icon name="undo" />Undo</button>}
+          </div>
+          <div className="sw-dock">
+          {(playing || cursor !== start) && <button className="ghost icon" title="Back to start" aria-label="Back to start" disabled={!!holding || pending} onClick={() => seek(start)}><Icon name="rewind" size={21} /></button>}
           <div className="sw-actions" onPointerDownCapture={() => passEnd.press(performance.now())}
             onKeyDownCapture={e => passEnd.press(performance.now(), e.repeat)}
             onClickCapture={e => { if (complete && passEnd.blocks(performance.now())) e.stopPropagation() }}>
@@ -611,6 +627,12 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
               <Icon name="flag" />{holding ? 'Marking…' : <>Mark spot<kbd>Space</kbd></>}
             </button>}
           </div>
+          {!complete && reverseButton}
+          </div>
+          <div className="sw-side">
+            {(!!marks.length || canUndo) && !complete && <button className="ghost" disabled={!!holding || pending} onClick={verify} title="Start a new pass in reverse with your saved marks"><Icon name="loop" />New pass</button>}
+            {!complete && nextStage}
+          </div>
           {!complete && <div className="sw-cue" id="sw-cue">
             {atCapacity ? `This session has ${markLimit} marks. Delete one below to mark a new spot.`
               : holding ? 'Release when the change ends.' : !playing && cursor !== start
@@ -618,10 +640,6 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
               : playing ? 'Hold through any jump or dip.'
               : <>Hold <strong>Mark spot</strong><span className="sw-shortcut"> or <strong>Space</strong></span> through any jump or dip.</>}
           </div>}
-          <div className="sw-direction-controls">
-            {(playing || cursor !== start) && <button className="ghost icon" title="Back to start" aria-label="Back to start" disabled={!!holding || pending} onClick={() => seek(start)}><Icon name="rewind" size={21} /></button>}
-            {!complete && reverseButton}
-          </div>
         </div>}
     </div>
     {error && <p className="sw-warning" role="alert">{error}</p>}
@@ -636,26 +654,16 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
           <button type="button" aria-pressed={!pink} onClick={() => changeSignal('sine')} title="A single tone at the cursor frequency">Tone</button>
           <button type="button" aria-pressed={pink} onClick={() => changeSignal('pink')} title="Pink noise in a one-third-octave band around the cursor frequency">Pink noise</button>
         </div>
-        {!complete && nextStage}
       </fieldset>
-      {(!!marks.length || canUndo) && <div className="sw-history-actions" role="group" aria-label="Sweep marks">
-        {!!marks.length && <button className="ghost" disabled={!!holding} aria-expanded={historyOpen}
-          aria-controls="sw-marks" onClick={() => setHistoryOpen(!historyOpen)}>
-          Review {marks.length} {marks.length === 1 ? 'mark' : 'marks'} <Icon name="chevron" size={16} />
-        </button>}
-        {canUndo && <button className="ghost" disabled={!!holding || pending} onClick={() => revise(undo(session))}><Icon name="undo" />Undo</button>}
-        {!complete && <button className="ghost" disabled={!!holding || pending} onClick={verify} title="Start a new pass in reverse with your saved marks"><Icon name="loop" />New pass</button>}
-      </div>}
-      {historyOpen && !!marks.length && <ProtectionHelp protection={protection} />}
       <ol className="sw-history" id="sw-marks" hidden={!historyOpen || !marks.length}>
-        {historyOpen && marks.map((m, i) => <li key={i}>
+        {historyOpen && marks.map((m, i) => ({ m, i })).sort((a, b) => center(a.m) - center(b.m)).map(({ m, i }) => <li key={i}>
           <button className="ghost sw-history-mark" data-kind={m.excluded ? 'protected' : m.db < 0 ? 'peak' : 'dip'} disabled={!!holding || pending} title="Edit and loop this spot" onClick={() => {
             if (playing) setPosition(player.frequency || end)
             change(spot(m, i))
             if (!playing) void play()
           }}>
-            <Icon name={m.excluded ? 'flag' : m.db < 0 ? 'peak' : 'dip'} />
-            <span>{number(center(m))} Hz</span>
+            <Icon name={m.excluded ? 'flag' : m.db < 0 ? 'peak' : 'dip'} size={20} />
+            <strong>{number(center(m))} Hz</strong>
             <small>{m.db < 0 ? 'Louder' : 'Quieter'}{!m.excluded && ` · ${m.db > 0 ? '+' : ''}${m.db} dB`} · Pass {m.pass}</small>
             <span>Edit</span>
           </button>
@@ -668,6 +676,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
           <button className="ghost icon" disabled={!!holding || pending} aria-label={`Delete ${number(center(m))} Hz`} onClick={() => revise(remember(session, i, marks.filter((_, n) => n !== i)))}><Icon name="trash" /></button>
         </li>)}
       </ol>
+      {historyOpen && !!marks.length && <ProtectionHelp protection={protection} />}
     </div>}
   </section>
 })

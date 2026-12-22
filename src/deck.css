@@ -1,9 +1,8 @@
-.dk-player { --wave-height: clamp(104px, 14vh, 124px) }
+.dk-player { --wave-height: clamp(52px, 8svh, 78px) }
 .dk-player.is-live {
-  padding: 14px 16px;
+  padding: 14px 18px;
   background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 28px;
 }
 .dk-head {
   display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px;
@@ -11,9 +10,13 @@
 .dk-source, .dk-tools { display: flex; align-items: center; gap: 8px; min-width: 0 }
 .dk-source { justify-self: start; max-width: 100%; gap: 4px }
 .dk-head-live .dk-source { gap: 10px }
+.dk-play { width: 48px; height: 48px }
 .dk-play[aria-label='Play'] svg { transform: translateX(1px) }
+/* Once music plays, the choice below is the main action. */
+.dk-play[aria-label='Pause'] { background: var(--raise); color: var(--step) }
+.dk-play[aria-label='Pause']:hover:not(:disabled) { background: var(--lift) }
 .dk-mute { flex: none }
-.dk-mute:not(.primary) { background: var(--bg); color: var(--muted); border-color: var(--line) }
+.dk-mute:not(.primary) { background: var(--bg); color: var(--muted) }
 .dk-track { min-width: 0; margin-inline: 8px }
 .dk-picker {
   position: relative; display: flex; align-items: center; gap: 7px; width: fit-content; max-width: 100%; min-height: 24px;
@@ -25,7 +28,9 @@
 .dk-picker:has(:focus-visible) { outline: 2px solid var(--step); outline-offset: 3px }
 .dk-picker > svg { color: var(--muted) }
 .dk-picker:has(select):hover, .dk-info[aria-expanded='true'] { color: var(--step) }
-.dk-upload, .dk-tab { flex: none; white-space: nowrap }
+.dk-upload, .dk-tab { flex: none; white-space: nowrap; font-size: 14px }
+.dk-tools .seg { background: transparent; padding: 0 }
+.dk-tools .seg button[aria-pressed='true'] { background: var(--raise) }
 .dk-tab { padding-inline: 10px }
 .dk-info { grid-column: -2 }
 .dk-error { margin-top: 16px; overflow-wrap: anywhere }
@@ -38,7 +43,7 @@
 }
 .dk-live-badge {
   display: inline-flex; align-items: center; gap: 6px; flex: none;
-  font: 500 11.5px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase;
+  font-size: 13px; font-weight: 700; line-height: 1;
   color: var(--balance);
 }
 .dk-live-badge i {
@@ -46,7 +51,7 @@
 }
 .dk-live-badge[data-state='active'] i { animation: dk-pulse 2s ease-out infinite }
 .dk-live-badge[data-state='paused'] { color: var(--muted) }
-.dk-live-badge[data-state='silent'] { color: var(--amber) }
+.dk-live-badge[data-state='silent'] { color: var(--warn) }
 .dk-live-badge[data-state='loop'] { color: var(--step); gap: 5px }
 @keyframes dk-pulse {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 60%, transparent) }
@@ -58,7 +63,7 @@
 .dk-live-sub { display: flex; align-items: center; gap: 10px; min-width: 0 }
 .dk-live-meter {
   position: relative; width: clamp(72px, 12vw, 132px); height: 4px; flex: none;
-  border-radius: 99px; background: var(--bg); border: 1px solid var(--line); overflow: hidden;
+  border-radius: 99px; background: var(--lift); overflow: hidden;
 }
 .dk-live-meter i {
   display: block; width: 100%; height: 100%; border-radius: inherit;
@@ -69,47 +74,41 @@
 .dk-live-tools { gap: 6px; flex-wrap: wrap }
 .dk-live-btn {
   flex: none; white-space: nowrap; min-height: 36px; padding: 6px 11px; font-size: 13px;
-  color: var(--fg); background: var(--bg); border: 1px solid var(--line);
+  color: var(--fg); background: var(--raise);
 }
 .dk-freeze { font-variant-numeric: tabular-nums }
 .dk-freeze:not(:disabled) {
   color: var(--step);
-  border-color: color-mix(in srgb, var(--step) 42%, var(--line));
-  background: color-mix(in srgb, var(--step) 8%, var(--bg));
+  background: color-mix(in srgb, var(--step) 16%, var(--panel));
 }
 .dk-freeze:disabled { opacity: .45 }
 .dk-back-live .dk-dot {
   width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--balance);
 }
 @media (hover: hover) {
-  .dk-live-btn:hover:not(:disabled) { border-color: color-mix(in srgb, var(--step) 40%, var(--line)); background: #232729 }
+  .dk-live-btn:hover:not(:disabled) { background: var(--lift) }
   .dk-freeze:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--step) 70%, var(--line));
-    background: color-mix(in srgb, var(--step) 15%, var(--bg));
+    background: color-mix(in srgb, var(--step) 26%, var(--panel));
   }
 }
 .dk-live-cue {
-  margin-top: 14px; padding: 5px 0 5px 12px; border-left: 2px solid var(--amber);
-  font-size: 13.5px; line-height: 1.5; color: color-mix(in srgb, var(--amber) 80%, var(--fg));
+  margin-top: 12px;
+  font-size: 13.5px; line-height: 1.5; color: color-mix(in srgb, var(--warn) 80%, var(--fg));
 }
 
-.dk-editor, .dk-loading { margin-top: 18px }
+.dk-editor, .dk-loading { margin-top: 12px }
 .dk-loading { display: grid; place-items: center; min-height: calc(var(--wave-height) + 32px); color: var(--muted); font-size: 14px }
 .mu-wave {
-  position: relative; height: var(--wave-height); cursor: grab; user-select: none; -webkit-user-select: none; touch-action: pan-y;
+  position: relative; container-type: inline-size; height: var(--wave-height); cursor: grab; user-select: none; -webkit-user-select: none; touch-action: pan-y;
 }
 .mu-wave[data-dragging='move'] { cursor: grabbing }
 .mu-wave[data-dragging='start'], .mu-wave[data-dragging='end'] { cursor: ew-resize }
-.mu-wave::before { content: ''; position: absolute; inset: 50% 0 auto; height: 1px; background: var(--line) }
-.mu-wave svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; fill: var(--muted) }
+.mu-bleed { opacity: .5 }
+.mu-bleed svg { fill: #4a5563 }
+.mu-wave > svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; fill: #64707e }
 .mu-selection {
-  position: absolute; inset-block: 0; touch-action: none; background: color-mix(in srgb, var(--step) 10%, transparent);
+  position: absolute; inset-block: 0; touch-action: none; background: color-mix(in srgb, var(--step) 9%, transparent); border-radius: 10px;
 }
-.mu-selection::before, .mu-selection::after {
-  content: ''; position: absolute; inset-block: 0; width: 2px; background: var(--step);
-}
-.mu-selection::before { left: 0 }
-.mu-selection::after { right: 0 }
 /* Leave a move target between the grips even on a short loop. */
 .mu-grip {
   position: absolute; inset-block: 0; width: calc(14px + min(8px, 30%)); cursor: ew-resize; z-index: 1;
@@ -119,31 +118,25 @@
 .mu-wave[data-dragging] .mu-grip { cursor: inherit }
 .mu-start { left: -14px }
 .mu-end { right: -14px }
-.mu-grip::before, .mu-grip::after { content: ''; position: absolute; top: 50%; transform: translateY(-50%) }
-.mu-grip::before { width: 12px; height: 32px; border-radius: 4px; background: var(--step) }
-.mu-grip::after { width: 2px; height: 14px; background: var(--bg) }
-.mu-start::before { left: 2px }
-.mu-start::after { left: 7px }
-.mu-end::before { right: 2px }
-.mu-end::after { right: 7px }
+.mu-grip::before { content: ''; position: absolute; top: 50%; transform: translateY(-50%) }
+.mu-grip::before { width: 5px; height: 100%; border-radius: 99px; background: var(--step) }
+/* The bars stand on the loop's edges, so they never leave the waveform. */
+.mu-start::before { left: 13px }
+.mu-end::before { right: 13px }
 .mu-grip:is(:focus-visible, :hover)::before { background: white }
 .mu-head {
-  position: absolute; inset-block: -4px; left: 0; width: 4px; translate: -50% 0; will-change: transform; pointer-events: none;
-  background: white; background-clip: padding-box; border-inline: 1px solid #0008;
-}
-.mu-head::before {
-  content: ''; position: absolute; top: -2px; left: -4px; border-top: 7px solid white; border-inline: 5px solid transparent;
+  position: absolute; inset-block: -5px; left: 0; width: 2px; border-radius: 2px; translate: -50% 0; will-change: transform; pointer-events: none;
+  background: white; box-shadow: 0 0 0 1px #0008;
 }
 .dk-times {
-  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 12px;
-  color: var(--muted); white-space: nowrap; font: 400 13px/20px var(--mono);
+  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 8px;
+  color: var(--muted); white-space: nowrap; font-size: 13px; line-height: 20px; font-weight: 550; font-variant-numeric: tabular-nums;
 }
 .dk-times > span > span { color: var(--fg) }
 .dk-range { display: inline-flex; align-items: center; gap: 8px; color: var(--step); margin-left: auto }
 .dk-details {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px; padding-top: 18px; margin-top: 18px;
-  border-top: 1px solid var(--line); font-size: 14px; overflow-wrap: anywhere;
+  gap: 24px; padding: 20px 24px; margin-top: 14px; border-radius: 24px; background: var(--panel); font-size: 14px; overflow-wrap: anywhere;
 }
 .dk-details h3 { font-size: 15px }
 .dk-details strong { color: var(--step); font-weight: 650 }
@@ -155,7 +148,7 @@
   .dk-details { grid-template-columns: minmax(0, 1fr); gap: 16px }
 }
 @media (max-width: 720px) {
-  .dk-player { --wave-height: 76px }
+  .dk-player { --wave-height: 60px }
   .dk-head { grid-template-columns: minmax(0, 1fr) auto; row-gap: 8px }
   .dk-source { grid-column: 1 / -1; justify-self: stretch }
   .dk-track, .dk-live-meta { flex: 1 }

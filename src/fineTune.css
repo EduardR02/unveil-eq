@@ -1,50 +1,47 @@
 .ft {
   container: editor / inline-size;
-  --eq-height: clamp(200px, 100svh - 550px, 340px);
+  --eq-height: clamp(220px, 44svh, 480px);
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px;
 }
 .ft[data-review] { --step: var(--mint) }
 .ft-review-guide { display: flex; align-items: center; justify-content: space-between; gap: 6px 20px }
 .ft-review-guide .mu-strength { flex: none }
 .ft p { font-size: 14px }
-.ft-modes { display: flex; gap: clamp(16px, 3cqi, 36px); border-bottom: 1px solid var(--line) }
-.ft-modes button {
-  --step: var(--fine);
-  position: relative; min-height: 46px; padding: 6px 0 12px;
-  background: transparent; border: 0; border-radius: 0; color: var(--step);
-  font-size: 17px; font-weight: 720; letter-spacing: -.02em;
-}
+.ft-modes { justify-self: center }
+.ft-modes button { --step: var(--fine); min-height: 42px; padding-inline: 20px }
 .ft-modes button, .ft-adjust { scroll-margin-top: calc(var(--header-height) + 16px) }
 .ft-modes button + button { --step: var(--mint) }
-.ft-modes button:hover { color: var(--step); background: transparent }
-.ft-modes button[aria-pressed='true']::after {
-  content: ''; position: absolute; inset: auto 0 -1px; height: 2px; background: currentColor;
-}
+.ft-modes svg { color: var(--step) }
+.ft-guidance { text-align: center; text-wrap: balance }
 .ft .ft-guidance { font-size: 15px }
-.ft-guidance strong { color: var(--fg); margin-right: 4px }
+.ft-guidance .lead { display: block; margin-bottom: 2px }
 .ft-guidance b, .ft[data-review] strong { color: var(--step) }
+/* The range you drew, in words, with the button that opens it. */
+.ft-dock { display: grid; justify-items: center; gap: 10px; text-align: center }
 .ft-detail {
-  display: grid; align-items: center; gap: 8px 20px;
-  grid-template-columns: 224px auto minmax(0, 1fr) auto;
+  display: flex; align-items: center; gap: 6px 18px; padding: 8px; border-radius: 99px; background: var(--panel); box-shadow: 0 18px 50px -12px #000;
 }
-.ft-detail select { height: 42px; font-weight: 640 }
-.ft-detail p { text-wrap: balance; padding-left: 20px; border-left: 1px solid var(--line) }
-.ft-adjust { min-width: 218px; justify-content: space-between; font-variant-numeric: tabular-nums }
+.ft-detail select { width: 190px; min-height: 52px; padding-left: 20px; border-radius: 99px; font-weight: 640; background-color: transparent }
+.ft-detail select:hover { background-color: var(--raise) }
+.ft-adjust { min-width: 236px; min-height: 52px; justify-content: space-between; font-variant-numeric: tabular-nums; font-size: 15.5px }
 .ft-bounds, .ft-bounds label { display: flex; align-items: center }
 .ft-bounds { gap: 16px; color: var(--muted); font-size: 14px }
 .ft-bounds label { gap: 6px }
 .ft-bounds input[type='number'] {
-  appearance: textfield; padding: 8px; height: 42px; width: calc(5ch + 20px);
-  font: 400 16px/1.3 var(--mono); text-align: center;
+  appearance: textfield; padding: 2px 1px; min-height: 34px; width: 6ch; background: transparent; border-radius: 0; box-shadow: inset 0 -1px var(--lift);
+  font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; text-align: center;
 }
 .ft input::-webkit-inner-spin-button, .ft input::-webkit-outer-spin-button { appearance: none; margin: 0 }
-.ft input[aria-invalid='true'] { border-color: var(--amber) }
-.ft-warning { color: var(--amber) }
+.ft-bounds input:is(:hover, :focus) { box-shadow: inset 0 -2px var(--step); outline: none }
+.ft-bounds input[aria-invalid='true'] { box-shadow: inset 0 -2px var(--warn) }
+.ft-warning { color: var(--warn) }
 
 .ft-layers { flex: none }
 .ft[data-layer='preference'] { --trace: var(--balance) }
 .ft[data-layer='correction'] { --trace: var(--mint) }
 .ft-layers, .ft .eq-graph, .ft-info { --step: var(--trace, var(--fine)) }
+.ft-layers { background: transparent; padding: 0 }
+.ft-layers button[aria-pressed='true'] { background: var(--raise) }
 .ft:not([data-review]) .eq-graph { padding-top: 44px }
 .ft-track { touch-action: pan-y pinch-zoom; -webkit-tap-highlight-color: transparent; outline: none }
 .ft-window [data-grip] { touch-action: none }
@@ -60,12 +57,12 @@
 }
 .ft-window {
   container: selection / inline-size;
-  background: color-mix(in srgb, currentColor 9%, transparent);
+  background: linear-gradient(color-mix(in srgb, currentColor 26%, transparent), color-mix(in srgb, currentColor 6%, transparent));
 }
 .ft[data-solo] .ft-window { background: color-mix(in srgb, currentColor 17%, transparent) }
 .ft-window::before {
   content: ''; position: absolute; inset: -22px 0 0;
-  border: 1px solid; border-bottom: 0;
+  border: 1.5px solid; border-bottom: 0; border-radius: 12px 12px 0 0;
 }
 
 /* The curve itself draws a new range. The three 44px targets stay separate
@@ -81,7 +78,7 @@
 .ft-window [data-grip]::before, .ft-window [data-grip]::after {
   content: ''; grid-area: 1 / 1; pointer-events: none;
 }
-.ft-window [data-grip]::before { width: 16px; height: 30px; border-radius: 4px; background: currentColor }
+.ft-window [data-grip]::before { width: 14px; height: 40px; border-radius: 99px; background: currentColor }
 .ft-window [data-grip]::after { width: 2px; height: 14px; background: var(--bg) }
 .ft-window [data-grip='band']::before { width: 38px; height: 20px }
 .ft-window [data-grip='band']::after { width: 6px; height: 10px; background: none; border-inline: 2px solid var(--bg) }
@@ -95,13 +92,13 @@
 .ft-caption, .ft-readout { display: flex; align-items: center; justify-content: space-between; gap: 12px }
 .ft-caption { min-height: 46px; column-gap: 20px }
 .ft-caption > small { flex: 1; text-wrap: pretty }
-.ft-info { flex: none; display: grid; gap: 4px }
+.ft-info { flex: none; display: flex; align-items: center; gap: 4px 20px }
 .ft-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 13px }
 .ft-legend span { display: inline-flex; align-items: center; gap: 6px }
 .ft-legend span::before { content: ''; width: 15px; border-top: 2px solid var(--step) }
 .ft-legend .ft-legend-before::before { border-top: 1px dashed var(--muted) }
 .ft-readout { font-size: 14px; color: var(--muted); white-space: nowrap; flex-wrap: wrap }
-.ft .ft-readout strong, .ft-readout b { font: 400 14px/1.5 var(--mono); color: var(--fg) }
+.ft .ft-readout strong, .ft-readout b { font-weight: 650; font-variant-numeric: tabular-nums; color: var(--fg) }
 .ft-readout > b, .ft[data-solo] .ft-readout { color: var(--step) }
 
 .ft-dot {
@@ -123,31 +120,31 @@
 .ft-actions .ghost { padding-inline: 6px }
 .ft-actions .ft-clear { color: var(--step); font-variant-numeric: tabular-nums }
 .ft-marks {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 3cqi;
-  max-height: 222px; overflow-y: auto; border-top: 1px solid var(--line);
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px; max-height: 260px; overflow-y: auto;
 }
 .ft-marks label {
-  display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 10px;
+  display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 0 18px; border-radius: 99px; background: var(--panel);
   font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap;
-  cursor: pointer; border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+  cursor: pointer;
 }
 .ft-marks small { font-size: 12px; font-weight: 500 }
 .ft-marks .ft-strength { min-width: 9.5ch; text-align: right }
 .ft-marks label:has(:checked) .ft-strength { color: var(--fg) }
-.ft-gain { margin-left: auto; font: 400 14px/1 var(--mono); color: var(--mint) }
+.ft-gain { margin-left: auto; color: var(--mint) }
 .ft-gain[data-cut] { color: var(--pink) }
 .ft-marks [data-off] :is(span, small) { color: var(--muted) }
 .ft-marks input[type='checkbox'] {
   appearance: none; flex: none; display: grid; place-items: center; margin: 0;
-  border: 1.5px solid #788381; border-radius: 50%; background: transparent;
+  border: 1.5px solid var(--muted); border-radius: 50%; background: transparent;
 }
 .ft-marks input:checked::after {
   content: ''; width: 5px; height: 9px; border: solid var(--bg); border-width: 0 2px 2px 0;
   transform: translateY(-1px) rotate(45deg);
 }
-.ft-marks label:is(:hover, :focus-within) { background: var(--panel) }
+.ft-marks label:is(:hover, :focus-within) { background: var(--raise) }
 .ft-marks label:hover input { border-color: var(--mint) }
-.ft-marks label:has(:checked) { background: color-mix(in srgb, var(--mint) 9%, transparent) }
+.ft-marks label:has(:checked) { background: color-mix(in srgb, var(--mint) 15%, var(--panel)) }
 .ft-marks input[type='checkbox']:checked { background: var(--mint); border-color: var(--mint) }
 @container editor (width < 920px) {
   .ft-marks { grid-template-columns: repeat(2, minmax(0, 1fr)) }
@@ -171,6 +168,9 @@
 .mf-point:is([aria-pressed='true'], :focus-visible, :hover) span,
 .mf-row[data-selected] .mf-index { color: var(--bg); background: var(--step) }
 .mf-point:active { cursor: grabbing }
+/* Two ways past the usual range, side by side until one opens. */
+.ft-more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px; margin-top: 18px }
+.ft-more > :is(.mf-tools, .mf-list), .ft-more > :has(> [aria-expanded='true']), .mu-presets:has([aria-expanded='true']) { grid-column: 1 / -1 }
 .mf-tools, .mf-add { display: flex; align-items: center }
 .mf-tools { flex-wrap: wrap; justify-content: space-between; gap: 4px 16px }
 .mf-add { gap: 8px }
@@ -187,13 +187,13 @@
 .mf-row label { color: var(--muted); font-size: 13px }
 .mf-values { grid-template-columns: minmax(0, 1.25fr) repeat(2, minmax(0, 1fr)); gap: clamp(12px, 2cqi, 24px) }
 .mf-row input[type='number'], .mf-row select {
-  width: 100%; height: 42px; padding-inline: 0; border: 0; border-bottom: 1px solid var(--line);
-  border-radius: 0; background: transparent;
+  width: 100%; height: 42px; padding-inline: 0; box-shadow: inset 0 -1px var(--lift);
+  border-radius: 0; background-color: transparent;
 }
 .mf-row select option { background: var(--panel) }
-.mf-row input[type='number'] { appearance: textfield; font: 400 16px/1.3 var(--mono) }
-.mf-row :is(input[type='number'], select):is(:hover, :focus) { border-color: var(--step) }
-.mf-row input[type='number'][aria-invalid='true'] { border-color: var(--amber) }
+.mf-row input[type='number'] { appearance: textfield; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums }
+.mf-row :is(input[type='number'], select):is(:hover, :focus) { box-shadow: inset 0 -2px var(--step) }
+.mf-row input[type='number'][aria-invalid='true'] { box-shadow: inset 0 -2px var(--warn) }
 .mf-row small { grid-column: 1 / -1 }
 .mf-power { background: transparent; padding-inline: 6px; gap: 6px; color: var(--muted) }
 .mf-power::before { content: ''; width: 8px; height: 8px; border-radius: 50%; border: 1px solid }
@@ -240,40 +240,32 @@
   .ft-actions .primary { margin-left: auto }
   .ft-actions .ft-clear { margin-right: auto }
 }
-@container editor (width < 1050px) {
-  .ft-detail { grid-template-columns: 224px 1fr auto }
-  .ft-detail p { grid-column: 1 / -1; grid-row: 2; padding-left: 0; border-left: 0 }
-}
-@container editor (width < 820px) {
-  .ft-detail { grid-template-columns: 1fr auto; gap: 12px }
-  .ft-detail p { grid-column: 1 }
-  .ft-adjust { grid-column: 2; grid-row: 2 }
+@container editor (width < 700px) {
+  .ft-dock { justify-items: stretch }
+  .ft-detail { flex-direction: column; align-items: stretch; border-radius: 30px; padding: 10px }
+  .ft-detail select { width: 100%; font-size: 16px }
+  .ft-bounds { justify-content: center }
+  .ft-more { grid-template-columns: minmax(0, 1fr) }
 }
 @container editor (width < 570px) {
+  .ft-modes { justify-self: stretch }
+  .ft-modes button { font-size: 13.5px; gap: 6px; padding-inline: 8px }
+  .ft-guidance { text-align: left }@container editor (width < 570px) {
   .ft-modes { justify-content: space-between }
   .ft-modes button { font-size: 15px; gap: 6px }
   .ft .ft-guidance { font-size: 14px }
-  .ft:not([data-review]) .ft-guidance strong { display: block }
-  .ft-detail { grid-template-columns: minmax(0, 1fr); gap: 10px }
-  .ft-detail p, .ft-adjust { grid-area: auto }
-  .ft-adjust { justify-content: center }
-  .ft-detail select { font-size: 16px; width: 100% }
-  .ft-bounds { grid-column: 1 / -1; justify-content: space-between; gap: 8px; font-size: 13px }
-  .ft-bounds label { gap: 4px }
   .ft-readout { gap: 8px }
   .ft-readout, .ft .ft-readout strong, .ft-readout b { font-size: 13px }
   .ft-actions { gap: 4px 8px }
   .ft-actions .primary { flex-basis: 100% }
   .ft-actions button { padding-inline: 8px; font-size: 13px; gap: 5px }
   .ft-actions .ghost { padding-inline: 2px }
-  .ft-marks label { padding-inline: 4px; gap: 8px }
   .ft-marks .ft-gain { font-size: 13px }
 }
 @container editor (width < 380px) {
   .ft-modes button svg { display: none }
   .ft .mu-preset-bar .mf-advice { min-width: 100% }
   .ft-layers button { padding-inline: 5px }
-  .ft-detail p { min-height: 2lh }
 }
 @container editor (width < 340px) {
   .ft-modes button { font-size: 14px }

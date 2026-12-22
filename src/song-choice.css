@@ -1,12 +1,15 @@
 .song-choice {
-  display: grid; grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr); align-items: start;
+  display: grid; grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr); align-items: center;
   gap: clamp(28px, 4.5vw, 52px); padding-top: clamp(4px, 2vh, 20px);
+}
+@media (min-width: 921px) {
+  .song-choice { min-height: calc(100svh - var(--header-height) - 130px) }
 }
 .song-start { display: grid; gap: 18px }
 .song-start .eyebrow { margin-bottom: -10px }
-.song-start h1 { font-size: clamp(28px, 3.3vw, 39px); letter-spacing: -.04em }
+.song-start h1 { font-size: clamp(30px, 3.8vw, 52px); font-weight: 640; line-height: 1.08; letter-spacing: -.05em; color: var(--fg) }
 .song-start h1 span { color: var(--step) }
-.song-lead { font-size: clamp(14.5px, 1.3vw, 15.5px); color: #cdd3d2 }
+.song-lead { font-size: clamp(14.5px, 1.3vw, 15.5px); color: var(--soft) }
 
 .song-guide { display: grid; gap: 11px }
 .song-guide > p { font-size: 13.5px }
@@ -16,25 +19,26 @@
 }
 .song-traits li {
   --tone: var(--step);
-  padding-left: 12px; border-left: 2px solid var(--tone);
+  display: flex; align-items: center; gap: 10px;
 }
+.song-traits li::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--tone) }
 .song-traits [data-tone='mint'] { --tone: var(--mint) }
 .song-traits [data-tone='balance'] { --tone: var(--balance) }
-.song-traits [data-tone='amber'] { --tone: var(--amber) }
+.song-traits [data-tone='lilac'] { --tone: var(--lilac) }
 .song-traits [data-tone='pink'] { --tone: var(--pink) }
-.song-traits strong { font-size: 13.5px; color: var(--fg); line-height: 1.35 }
+.song-traits strong { font-size: 15px; font-weight: 620; color: var(--fg); line-height: 1.35 }
 
 .song-actions { display: grid; gap: 14px; margin-top: 8px }
 .song-methods { display: flex; flex-wrap: wrap; gap: 20px }
 .song-method { flex: 1 1 190px; min-width: 0 }
-.song-method > :first-child { width: 100%; min-height: 46px; padding-inline: 8px; font-size: 15px }
+.song-method > :first-child { width: 100%; min-height: 56px; padding-inline: 8px; font-size: 16px }
 .song-method small { display: block; margin-top: 9px; line-height: 1.5 }
 .song-method strong { color: var(--fg); font-weight: 650 }
 .song-method.is-tab { --step: var(--mint) }
 .song-methods .is-tab + .is-files .button {
-  background: transparent; color: var(--step); border-color: color-mix(in srgb, var(--step) 50%, var(--line));
+  background: color-mix(in srgb, var(--step) 17%, var(--bg)); color: var(--step);
 }
-.song-methods .is-tab + .is-files .button:hover { background: color-mix(in srgb, var(--step) 9%, var(--bg)) }
+.song-methods .is-tab + .is-files .button:hover { background: color-mix(in srgb, var(--step) 27%, var(--bg)) }
 .song-alert, .song-note { font-size: 14px }
 .song-choice[data-drop] .is-files .button, .dk-player[data-drop] {
   outline: 2px solid var(--step); outline-offset: 3px;
@@ -58,21 +62,22 @@
 .song-prompt .song-method > :first-child { min-height: 42px; padding-inline: 12px; font-size: 14px }
 
 .song-aside {
-  padding-left: clamp(24px, 4vw, 44px); border-left: 1px solid var(--line);
+  padding: clamp(20px, 2.6vw, 34px) clamp(20px, 2.6vw, 34px) 12px; border-radius: 36px; background: var(--panel);
   overflow-wrap: anywhere;
 }
 .song-aside .eyebrow, .song-hint strong { color: var(--mint) }
 .song-aside h2 { margin-top: 8px; font-size: clamp(24px, 2.5vw, 30px); letter-spacing: -.035em }
-.song-hint { margin: 10px 0 18px; font-size: 14px; text-wrap: balance }
+.song-hint { margin: 8px 0 14px; font-size: 14px; text-wrap: balance }
 .song-hint strong { white-space: nowrap }
 .song-aside a {
   display: grid; grid-template-columns: 22px minmax(0, 1fr) auto 16px; align-items: center;
-  gap: 12px; padding: 13px 4px 13px 0; border-top: 1px solid var(--line);
+  gap: 12px; padding: 13px 14px; margin-inline: -14px; border-radius: 18px;
   color: var(--fg); text-decoration: none;
 }
 .song-aside a > svg:last-child { transform: rotate(-45deg); color: var(--muted) }
 .song-list { padding: 0; margin: 0; list-style: none }
-.song-num { font: 400 13px/1 var(--mono); color: var(--muted) }
+.song-num { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--muted) }
+.song-aside a:hover { background: var(--raise) }
 .song-meta { line-height: 1.35; font-size: 15px }
 .song-meta small { display: block; margin-top: 3px; line-height: 1.4; font-size: 13px }
 .song-genre { color: var(--step); font-size: 13px }
@@ -86,7 +91,6 @@
 @media (max-width: 920px) {
   .song-choice { grid-template-columns: minmax(0, 1fr); margin: 0 auto; max-width: 640px; padding-top: 0; gap: 26px }
   .song-start { gap: 16px }
-  .song-aside { padding-left: 0; border-left: 0; padding-top: 22px; border-top: 1px solid var(--line) }
 }
 @media (max-width: 760px) {
   .song-prompt { grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px }

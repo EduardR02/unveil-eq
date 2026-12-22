@@ -121,6 +121,31 @@ function CenterRail({ position }: { position: number }) {
   return <span aria-hidden="true"><i style={{ left: `${50 + Math.min(offset, 0)}%`, width: `${Math.abs(offset)}%` }} /></span>
 }
 
+// The two sounds as one ribbon: open at A and B, crossing at the point where neither leads.
+const strands = Array.from({ length: 29 }, (_, i) => {
+  const u = i / 14 - 1, open = 80 + 74 * u, over = 80 - 74 * u
+  return <path key={i} vectorEffect="non-scaling-stroke" strokeWidth={i % 14 ? 1 : 1.6} opacity={0.42 + 0.5 * Math.abs(u)}
+    d={`M -700 ${80 - 30 * u} S -330 ${80 + 24 * u} -200 ${80 + 24 * u} C -70 ${80 + 24 * u} -40 ${open} 110 ${open}
+      C 270 ${open} 390 ${80 + 26 * u} 500 80 S 730 ${over} 890 ${over}
+      C 1040 ${over} 1070 ${80 - 24 * u} 1200 ${80 - 24 * u} S 1520 ${80 + 30 * u} 1700 ${80 + 30 * u}`} />
+})
+const beam = <svg viewBox="0 0 1000 160" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="mu-beam" gradientUnits="userSpaceOnUse" x1="0" x2="1000">
+      <stop offset=".12" stopColor="var(--mint)" /><stop offset=".5" stopColor="var(--soft)" /><stop offset=".88" stopColor="var(--pink)" />
+    </linearGradient>
+  </defs>
+  <g stroke="url(#mu-beam)" fill="none">{strands}</g>
+</svg>
+
+function Beam({ position }: { position: number }) {
+  const at = 50 + position * 50
+  return <div className="mu-beam" aria-hidden>
+    <div className="ribbon">{beam}</div>
+    <div className="ribbon is-lit" style={{ '--from': `${Math.min(at, 50)}%`, '--to': `${100 - Math.max(at, 50)}%` } as React.CSSProperties}>{beam}</div>
+  </div>
+}
+
 function useSliderWheel(change: (value: number) => void, steps = 1) {
   const slider = useRef<HTMLInputElement>(null)
   const wheel = useEffectEvent((event: WheelEvent) => {
@@ -148,7 +173,7 @@ function BalanceSlider({ value, move, ready, play = move, strength }: {
     <button data-side="A" disabled={!ready} aria-pressed={value === -1} aria-label={strength ? 'Play A: Off' : 'Play A'}
       onClick={() => play(-1)}>A{strength && <span>Off</span>}</button>
     <div className="mu-track">
-      {strength ? <span aria-hidden><i style={{ left: 0, width: `${(value + 1) * 50}%` }} /></span> : <CenterRail position={value} />}
+      {strength ? <span aria-hidden><i style={{ left: 0, width: `${(value + 1) * 50}%` }} /></span> : <Beam position={value} />}
       <input ref={slider} type="range" min={-1} max={1} step={0.01} value={value} disabled={!ready}
         aria-label={strength ? 'Correction strength' : 'Blend between A and B'}
         aria-valuetext={strength ?? (value ? `${Math.round(Math.abs(value) * 100)}% toward ${value < 0 ? 'A' : 'B'}` : 'Center')}
@@ -752,13 +777,15 @@ export function Music({ session, update, correction, rawPreference, compensation
           {!review && (lastReview ? lastReview.guided : last && !last.fineTune) && <button className="ghost" onClick={undoBalance}>
             <Icon name="undo" size={15}/> {lastReview ? 'Undo check' : 'Undo round'}
           </button>}
-          {direction && <button className="ghost" title="Keep saved choices and skip this round. You can resume later."
-            onClick={finishEarly}>Finish early</button>}
         </div>}
       </div>
-      {onBalance && <button className="ghost mu-exit" onClick={deck.openGuide}>
-        <Icon name="music" size={17} /> Music &amp; playlist
-      </button>}
+      {onBalance && <div className="mu-exits">
+        <button className="ghost mu-exit" onClick={deck.openGuide}>
+          <Icon name="music" size={17} /> Music &amp; playlist
+        </button>
+        {direction && <button className="ghost mu-exit" title="Keep saved choices and skip this round. You can resume later."
+          onClick={finishEarly}>Finish early <Icon name="next" size={16} /></button>}
+      </div>}
       {exploring && <button className="ghost mu-exit" onClick={compareSaved}>
         {manual || reviews?.some(r => !r.guided) || choices.some(choice => choice.fineTune && choice.value) ? 'Finish fine tuning' : 'Skip fine tuning'} <Icon name="next" size={16} />
       </button>}
@@ -840,7 +867,6 @@ export function Music({ session, update, correction, rawPreference, compensation
           <p>{review.guided ? 'One version leaves out a sweep correction.'
             : 'Choose how much of the original correction to keep.'}</p>
         </div>
-        {keys}
       </div>
       {review.guided ? <div className="mu-switch mu-check-play">{sides.map(side =>
         <button key={side} data-side={letters[side]} aria-pressed={value === (side ? 1 : -1)}
@@ -868,16 +894,16 @@ export function Music({ session, update, correction, rawPreference, compensation
           </>}
         </div>
       </div>
+      {keys}
       {!review.guided && <div className="mu-review-graph">
         <RefineGraph original={total} current={balance} ceiling={reviewCeiling} backdrop={spectrum} />
       </div>}
     </section> : !compare ? <section className="mu-balance">
-      <div className="row mu-question">
+      <div className="mu-question">
         <div>
           <h2 ref={question} tabIndex={-1}>Where does it sound best?</h2>
           <p aria-live="polite">{range ? 'Listen to how this range fits with the rest of the music.' : region && cues[region.kind][region.variant]}</p>
         </div>
-        {keys}
       </div>
       <BalanceSlider value={value} move={move} ready={deck.ready} />
       <div className="row mu-decide">
@@ -894,6 +920,7 @@ export function Music({ session, update, correction, rawPreference, compensation
           </button>
         </div>
       </div>
+      {keys}
     </section> : empty ? <div className="row wrap mu-empty">
       {addEQ}
       <button onClick={() => go('Balance')}>Go to Balance <Icon name="next" /></button>
@@ -924,7 +951,6 @@ export function Music({ session, update, correction, rawPreference, compensation
           <h2 aria-live="polite">{answered ? abx ? `X was ${letters[trial.x]}` : trial.vote === 'tie' ? 'No preference' : `You chose ${letters[trial.vote!]}`
             : abx ? heardAll ? 'Which sound matches X?' : 'Listen to A, B and X. X matches either A or B.'
             : heardAll ? 'Which sound do you prefer?' : 'Listen to A and B. Their order is random.'}</h2>
-          {keys}
         </div>
         <div className="mu-switch">{letters.map((letter, i) => i === 2 && !abx ? null : <button key={letter} data-side={letter}
           aria-label={`Play ${letter}`} aria-pressed={channel === i} disabled={!deck.ready} onClick={() => listen(i as Channel)}>{letter}</button>)}</div>
@@ -942,8 +968,11 @@ export function Music({ session, update, correction, rawPreference, compensation
             {!abx && <button className="ghost" disabled={!heardAll} onClick={() => vote('tie')}>Tie</button>}
           </div>
         </div>}
+        {keys}
       </>}
     </section>}
+    {compare && !empty && !trial && diff && <CompareResponse session={session} a={diff.a.curve} b={diff.b.curve}
+      rightA={diff.a.right} rightB={diff.b.right} />}
     {!empty && <div className="mu-extras">
       <details className="mu-more" key={resume}>
         <summary>
@@ -994,7 +1023,5 @@ export function Music({ session, update, correction, rawPreference, compensation
       </details>
       {direction && fine && fineControls && <div className="row mu-undo">{fineControls}</div>}
     </div>}
-    {compare && !empty && !trial && diff && <CompareResponse session={session} a={diff.a.curve} b={diff.b.curve}
-      rightA={diff.a.right} rightB={diff.b.right} />}
   </div>
 }

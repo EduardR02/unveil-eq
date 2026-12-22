@@ -2,7 +2,7 @@
   "name": "Unveil EQ",
   "short_name": "Unveil EQ",
   "start_url": "./",
-  "theme_color": "#121416",
-  "background_color": "#121416",
+  "theme_color": "#0b0d11",
+  "background_color": "#0b0d11",
   "icons": [{ "src": "./mark.svg", "sizes": "any", "type": "image/svg+xml" }]
 }

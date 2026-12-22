@@ -6,5 +6,5 @@
 }
 .upperToggle { cursor: pointer }
 .upperFrequency { color: var(--muted) }
-.upperFrequency input[type='number'] { width: 104px; font: 400 16px var(--mono); color: var(--fg) }
+.upperFrequency input[type='number'] { width: 104px; font-size: 16px; font-variant-numeric: tabular-nums; color: var(--fg) }
 .upperLimit button { flex: none; padding-inline: 12px }

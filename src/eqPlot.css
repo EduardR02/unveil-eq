@@ -1,6 +1,6 @@
 .eq-graph {
   container: eq / inline-size;
-  padding: 16px 22px 32px 42px;
+  padding: 14px 44px 34px;
   user-select: none; -webkit-user-select: none;
 }
 .eq-plot { position: relative; height: var(--eq-height, clamp(220px, 31vh, 320px)); cursor: crosshair }
@@ -8,13 +8,18 @@
 @media (prefers-reduced-motion: reduce) {
   .eq-spectrum { display: none }
 }
-.eq-grid { pointer-events: none; color: var(--muted); font: 400 12px/1 var(--mono) }
+.eq-grid { pointer-events: none; color: var(--muted); font-size: 12.5px; line-height: 1; font-weight: 550; font-variant-numeric: tabular-nums }
 .eq-grid svg, .eq-frequency, .eq-minor, .eq-gain, .eq-grid span { position: absolute }
 .eq-grid svg { inset: 0; width: 100%; height: 100%; overflow: visible }
 .eq-frequency, .eq-minor { height: 100%; border-left: 1px solid var(--line) }
-.eq-minor { opacity: .4 }
-.eq-gain { width: 100%; border-top: 1px solid var(--line) }
-.eq-zero { border-color: color-mix(in srgb, var(--muted) 55%, var(--line)); color: var(--fg) }
+.eq-frequency { opacity: .7 }
+.eq-minor { opacity: .28 }
+.eq-gain { width: 100%; --rule: var(--line) }
+/* Level lines run on past the plot and fade into the page, breaking for their labels. */
+.eq-gain::before, .eq-gain::after { content: ''; position: absolute; height: 1px }
+.eq-gain::before { left: 0; width: calc(50% + 50vw); background: linear-gradient(90deg, var(--rule) 88%, transparent) }
+.eq-gain::after { right: calc(100% + 46px); width: calc(50vw - 50% - 46px); background: linear-gradient(90deg, transparent, var(--rule)) }
+.eq-zero { --rule: color-mix(in srgb, var(--muted) 60%, var(--line)); color: var(--fg) }
 .eq-grid span { white-space: nowrap }
 .eq-frequency span { top: calc(100% + 11px); transform: translateX(-50%) }
 .eq-gain span { right: calc(100% + 10px); transform: translateY(-50%) }
@@ -41,12 +46,11 @@
   top: 50%;
   transform: translateY(-50%);
   width: max-content;
-  padding: 10px 12px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  padding: 12px 16px;
+  background: var(--raise);
+  border-radius: 16px;
   color: var(--fg);
-  font: 12px/1.45 var(--mono);
+  font-size: 13px; line-height: 1.45; font-variant-numeric: tabular-nums;
 }
 .eq-readout div { display: flex; justify-content: space-between; gap: 12px; margin-top: 4px }
 @container eq (width < 400px) {

@@ -8,6 +8,7 @@ import { hd600 } from './HD600'
 import { dt770 } from './DT770'
 import { airPodsMax } from './AirPodsMax'
 import { hd800 } from './HD800'
+import { Ribbon } from './Ribbon'
 import { Icon } from './ui'
 import { canCaptureTab } from './liveMatch'
 import { cloud } from './traffic'
@@ -15,15 +16,7 @@ import './Welcome.css'
 
 function illustration(headphones: ReactNode) {
   return <svg className="start-art" viewBox="0 0 400 352" fill="none" stroke="#a9b5b4" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <defs>
-      <linearGradient id="start-wave">
-        <stop stopColor="var(--mint)" />
-        <stop offset=".52" stopColor="var(--fg)" />
-        <stop offset="1" stopColor="var(--pink)" />
-      </linearGradient>
-    </defs>
     {headphones}
-    <path stroke="url(#start-wave)" strokeWidth="3.5" d="M91 166c23 0 24-19 39-19s20 49 34 49 14-73 26-73 10 92 20 92 9-88 17-88 7 70 14 70 6-54 12-54 6 41 11 41 5-31 10-31 4 22 9 22 4-14 8-14 3 5 18 5" />
   </svg>
 }
 
@@ -93,6 +86,7 @@ export function Welcome({ session, title, go, choose, startOver, privacy }: {
         </small>}
       </div>
     </div>
+    <Ribbon className="start-ribbon" />
     {artwork[headphoneFamily(name)]}
   </section>
 }

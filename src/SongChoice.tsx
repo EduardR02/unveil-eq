@@ -10,7 +10,7 @@ const playlist = 'PLeL_TpPY9tg8'
 const traits = [
   { label: 'Deep bass', tone: 'mint' },
   { label: 'Clear vocals', tone: 'balance' },
-  { label: 'Punchy drums', tone: 'amber' },
+  { label: 'Punchy drums', tone: 'lilac' },
   { label: 'Treble detail', tone: 'pink' },
 ]
 

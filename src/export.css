@@ -1,5 +1,6 @@
 .ex { accent-color: var(--pink) }
 .stage-head.ex-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 24px; margin-bottom: 16px }
+.ex-head h1 { font-size: clamp(26px, 2.7vw, 36px); font-weight: 640; letter-spacing: -.035em; color: var(--fg) }
 .ex-head h1 + p, .ex-return, .ex-support > p { font-size: 14px }
 .ex-actions { grid-area: 1 / 2; display: flex; flex-wrap: wrap; gap: 8px }
 .ex-actions button:disabled { pointer-events: none }
@@ -8,16 +9,15 @@
 .ex-return strong, .ex-support > p strong { color: var(--fg); font-weight: 650 }
 .ex-support {
   grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between;
-  gap: 12px 24px; border-top: 1px solid var(--line); padding-top: 16px;
+  gap: 12px 24px; padding: 12px 12px 12px 26px; border-radius: 34px; background: var(--panel);
 }
 .ex-support > p strong { display: block; font-size: 15px }
 .ex-support-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; flex: none }
 .ex-support-actions > a {
-  flex: none; color: var(--mint); background: color-mix(in srgb, var(--mint) 10%, var(--bg));
-  border-color: color-mix(in srgb, var(--mint) 45%, var(--line)); font-weight: 720;
+  flex: none; color: var(--mint); background: color-mix(in srgb, var(--mint) 15%, var(--panel)); font-weight: 680;
 }
 .ex-support-actions > a svg { transform: rotate(-45deg) }
-.ex-support-actions > a:hover { color: var(--bg); background: var(--mint); border-color: transparent }
+.ex-support-actions > a:hover { color: var(--bg); background: var(--mint) }
 @media (min-width: 901px) {
   .ex-actions .primary:not([data-step]), .ex-support-actions > a { min-width: 176px }
 }
@@ -32,23 +32,12 @@
 .ex-feedback .seg button[aria-pressed=true] { background: var(--pink); color: var(--bg) }
 .ex-feedback textarea { display: block; resize: vertical; background: var(--bg); line-height: 1.5 }
 .ex-feedback > small { margin-top: -12px }
-.ex-feedback [role='alert'] { color: var(--amber) }
+.ex-feedback [role='alert'] { color: var(--warn) }
 .ex-feedback .primary { justify-self: end }
 .ex-status { color: var(--muted); margin-bottom: 20px }
 
-.ex > details, .ex-response { border-top: 1px solid var(--line) }
 .ex > details[open] { padding-bottom: 20px }
-.ex > .ex-options {
-  border: 1px solid color-mix(in srgb, var(--pink) 28%, var(--line));
-  border-radius: 10px;
-  background: var(--panel);
-  padding: 0 18px;
-  margin-bottom: 16px;
-}
-.ex > .ex-options:hover, .ex > .ex-options[open] {
-  border-color: color-mix(in srgb, var(--pink) 50%, var(--line));
-}
-.ex > .ex-options + details { border-top: 0 }
+.ex > details { border-radius: 28px; padding: 0 24px; margin-top: 8px; background: var(--panel) }
 .ex > details > summary {
   display: grid;
   grid-template-columns: 1fr auto auto;
@@ -57,7 +46,7 @@
   min-height: 56px;
   padding: 12px 0;
   font-size: 15px;
-  font-weight: 680;
+  font-weight: 640;
   cursor: pointer;
   list-style: none;
 }
@@ -72,9 +61,9 @@
 .ex-options-title { display: inline-flex; align-items: center; gap: 9px; color: var(--pink) }
 .ex > .ex-options > summary > svg { color: var(--pink) }
 .ex-settings-summary { display: flex; gap: 18px }
-.ex-settings-summary span + span { padding-left: 18px; border-left: 1px solid #414649 }
+.ex-settings-summary span + span { padding-left: 18px; border-left: 1px solid var(--lift) }
 .ex-options[open] .ex-settings-summary { display: none }
-.ex-settings { margin: 0 0 16px; padding: 2px 0 16px; border-bottom: 1px solid #383d40 }
+.ex-settings { margin: 0 0 16px; padding: 2px 0 16px; border-bottom: 1px solid var(--line) }
 .ex-fields, .ex-mode { display: flex; gap: 12px 18px; align-items: end }
 .ex-fields { flex-wrap: wrap }
 .ex-fields label { display: grid; gap: 6px; min-width: 0; font-size: 14px; font-weight: 660 }
@@ -84,10 +73,9 @@
 .ex-mode label { flex: auto }
 .ex-mode .ex-count { flex: 0 0 92px }
 .ex-options select, .ex-options input[type='number'] {
-  width: 100%; height: 44px; background: var(--bg); border-color: #484f52; font-weight: 500;
+  width: 100%; height: 44px; background-color: var(--raise); font-weight: 550;
 }
-.ex-options input[type='number'] { font: 400 16px var(--mono) }
-.ex-options input[aria-invalid='true'] { border-color: var(--amber) }
+.ex-options input[type='number'] { font-size: 16px; font-variant-numeric: tabular-nums }
 .ex-settings > small:not(:empty) { display: block; margin-top: 10px }
 .ex-options .upperLimit { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 20px }
 .ex-options .upperLimit > .row { display: contents }
@@ -98,7 +86,7 @@
 .ex-options .upperFrequency input[type='number'] { width: 106px }
 .ex-options .upperLimit button { min-height: 44px }
 
-.ex-response { --eq-height: clamp(296px, 42vh, 480px); padding: 16px 0 20px }
+.ex-response { --eq-height: clamp(280px, 44vh, 520px); padding: 8px 0 16px }
 .ex-toolbar { margin-bottom: 12px }
 .ex-key { justify-content: flex-start; gap: 8px 24px; font-size: 13px }
 .ex-legend, .ex-metrics { display: flex; flex-wrap: wrap; gap: 8px 18px }
@@ -107,7 +95,7 @@
 .ex-legend :is(.eq-target, .eq-target-right)::before { border-top: 1px dashed }
 .ex-legend .eq-preference::before { border-top-style: dotted }
 .ex-metrics { margin: 0; color: var(--muted) }
-.ex-metrics dd { margin: 0; font-family: var(--mono); color: var(--fg); white-space: nowrap }
+.ex-metrics dd { margin: 0; font-variant-numeric: tabular-nums; color: var(--fg); white-space: nowrap }
 .ex-tools { gap: 16px; margin-left: auto }
 .ex-layers { display: flex; align-items: center; gap: 8px; min-height: 42px; cursor: pointer; font-size: 14px }
 .ex-layers input { flex: none }
@@ -117,7 +105,7 @@
 .ex .eq-target-right { color: var(--mint) }
 .ex .eq-correction { color: var(--mint) }
 .ex .eq-preference { color: var(--balance) }
-.ex .eq-manual { color: var(--amber) }
+.ex .eq-manual { color: var(--lilac) }
 .ex-plot .eq-fit-right polyline { stroke-width: 2.5 }
 .ex-plot :is(.eq-target, .eq-target-right) polyline { stroke-width: 1.25; stroke-dasharray: 4 5 }
 .ex-plot .eq-preference polyline { stroke-dasharray: 2 3 }
@@ -136,9 +124,9 @@
 .ex-table tr > :nth-child(2) { text-align: left }
 .ex-table tr > :last-child { padding-right: 0 }
 .ex-table thead th { font-size: 13px; font-weight: 500; color: var(--muted) }
-.ex-table td { font: 14px var(--mono) }
+.ex-table td { font-size: 14.5px; font-weight: 550; font-variant-numeric: tabular-nums }
 .ex-table abbr { display: none; text-decoration: none }
-.ex-table tbody tr:hover { background: var(--panel) }
+.ex-table tbody tr:hover { background: var(--raise) }
 
 @media (max-width: 900px) {
   .stage-head.ex-head { grid-template-columns: minmax(0, 1fr) }
@@ -170,7 +158,8 @@
   .ex-actions button { flex: auto }
   .ex-actions .ghost { flex: 0 0 42px; padding: 0 }
   .ex-actions .ghost span { display: none }
-  .ex > .ex-options { padding: 0 14px }
+  .ex > details { padding: 0 16px; border-radius: 22px }
+  .ex-support { padding: 18px; border-radius: 24px }
   .ex-settings-summary { flex-direction: column; gap: 2px }
   .ex-settings-summary span + span { border: 0; padding: 0 }
   .ex > details > summary small { grid-column: 1 / -1 }

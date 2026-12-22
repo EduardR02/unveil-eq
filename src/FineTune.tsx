@@ -234,7 +234,29 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, 
       onKeyDown={e => key(e, grip)} />
   }
 
+  const caption = <div className="ft-caption">
+    {!sweep && <>
+      {layers}
+      <small id={hint}>{solo ? 'Release to hear the full mix again.'
+        : layer === 'preference' ? 'Showing Balance and Fine tune only (playback is still the full EQ).'
+        : layer === 'manual' ? 'Adjusting a range doesn’t change your manual filters.'
+        : layer === 'correction' ? `Range adjustments don’t alter your ${hasBase ? 'starting EQ' : 'sweep corrections'}.`
+        : 'Drag the top handle to shift the range.'}</small>
+    </>}
+    <div className="ft-info">
+      {before && <div className="ft-legend">
+        <span className="ft-legend-before">{manualReference ? 'Without manual filters' : 'Before last change'}</span><span>Current</span>
+      </div>}
+      <div className="ft-readout" id={readout}>
+        {solo ? <>Range only <strong>{number(lowHz)}–{number(highHz)} Hz</strong></>
+          : <>{!before && layerNames[layer]} <strong>{number(frequency)} Hz</strong> <b>{db(gain)}</b>
+            {delta !== undefined && <span className="ft-change">Change <b>{db(Math.abs(delta) < .005 ? 0 : delta)}</b></span>}</>}
+      </div>
+    </div>
+    {sweep?.actions}
+  </div>
   return <>
+    {!sweep && caption}
     <EQPlot traces={traces} minTop={minTop} backdrop={backdrop} className="ft-track" role="group"
       aria-label={sweep ? 'Correction: select sweep marks' : `${layerNames[layer]}: select a frequency range`}
       tabIndex={-1} aria-describedby={sweep ? undefined : hint} onPointerDown={sweep ? inspect : start} onPointerMove={pointer}
@@ -258,27 +280,7 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, 
         {editor && <ManualPoints {...editor} {...{ enabled, curve, top }} />}
       </>}
     </EQPlot>
-    <div className="ft-caption">
-      {!sweep && <>
-        {layers}
-        <small id={hint}>{solo ? 'Release to hear the full mix again.'
-          : layer === 'preference' ? 'Showing Balance and Fine tune only (playback is still the full EQ).'
-          : layer === 'manual' ? 'Adjusting a range doesn’t change your manual filters.'
-          : layer === 'correction' ? `Range adjustments don’t alter your ${hasBase ? 'starting EQ' : 'sweep corrections'}.`
-          : 'Drag the top handle to shift the range.'}</small>
-      </>}
-      <div className="ft-info">
-        {before && <div className="ft-legend">
-          <span className="ft-legend-before">{manualReference ? 'Without manual filters' : 'Before last change'}</span><span>Current</span>
-        </div>}
-        <div className="ft-readout" id={readout}>
-          {solo ? <>Range only <strong>{number(lowHz)}–{number(highHz)} Hz</strong></>
-            : <>{!before && layerNames[layer]} <strong>{number(frequency)} Hz</strong> <b>{db(gain)}</b>
-              {delta !== undefined && <span className="ft-change">Change <b>{db(Math.abs(delta) < .005 ? 0 : delta)}</b></span>}</>}
-        </div>
-      </div>
-      {sweep?.actions}
-    </div>
+    {sweep && caption}
   </>
 }
 
@@ -358,7 +360,7 @@ export function FineTune({ onRangeChange, onSoloPreview, onTry, upperHz, setLaye
   </div>
 
   return <section className="ft" aria-label="Fine tune" data-layer={layer} data-review={!!sweep || undefined} data-solo={solo || undefined}>
-    {canCheck && setLayer && <div className="ft-modes" role="group" aria-label="Fine tune mode">
+    {canCheck && setLayer && <div className="seg ft-modes" role="group" aria-label="Fine tune mode">
       <button aria-pressed={!sweep} onClick={() => { if (sweep) setLayer('both') }}>
         <Icon name="peak" size={20} />Adjust a range
       </button>
@@ -373,11 +375,15 @@ export function FineTune({ onRangeChange, onSoloPreview, onTry, upperHz, setLaye
       <p className="ft-guidance">{sweep.guidance}</p>
       {review.options}
     </div> : <p className="ft-guidance">
-      <strong>Does anything still sound off?</strong>{' '}
+      <strong className="lead">Does anything still sound off?</strong>{' '}
       {ready ? <>Drag across the graph to hear a range on its own. Choose <b>Adjust</b> to tune it in the full mix.</>
         : 'Choose music above to hear a range on its own and adjust it in the full mix.'}
     </p>}
-    {!sweep && <div className="ft-detail">
+    <FrequencyPlot key={sweep ? 'review' : 'range'} {...plot} range={displayRange} committedRange={range}
+      onRangeChange={change} onRangePreview={previewRange} onPreviewEnd={clearPreview} sweep={sweep} layers={layers} hasBase={hasBase}
+      minTop={filters.length && editable ? 10 : 0} editor={manualOpen && editable ? editor : undefined} />
+    {!sweep && <div className="ft-dock">
+    <div className="ft-detail">
       <select aria-label="Choose an example sound" aria-describedby={hint} value={example?.name ?? ''} onChange={e => {
         const { lowHz, highHz } = sounds.find(s => s.name === e.currentTarget.value)!
         change({ lowHz, highHz })
@@ -390,22 +396,20 @@ export function FineTune({ onRangeChange, onSoloPreview, onTry, upperHz, setLaye
         </optgroup>
       </select>
       <div className="ft-bounds">{field('lowHz', 'From')}{field('highHz', 'To')}</div>
-      <p id={hint} role="status">{warning ? <span className="ft-warning">{warning}</span>
-        : outside ? <>Start below {number(upperHz)} Hz or raise the upper EQ limit in Settings.</>
-        : <>Listen for {sound.cue}</>}</p>
       <button className="primary ft-adjust" disabled={!ready || !!warning || outside} onClick={onTry}>
         Adjust {number(displayRange.lowHz)}–{number(displayRange.highHz)} Hz <Icon name="next" size={16} />
       </button>
+    </div>
+      <p id={hint} role="status">{warning ? <span className="ft-warning">{warning}</span>
+        : outside ? <>Start below {number(upperHz)} Hz or raise the upper EQ limit in Settings.</>
+        : <>Listen for {sound.cue}</>}</p>
     </div>}
-    <FrequencyPlot key={sweep ? 'review' : 'range'} {...plot} range={displayRange} committedRange={range}
-      onRangeChange={change} onRangePreview={previewRange} onPreviewEnd={clearPreview} sweep={sweep} layers={layers} hasBase={hasBase}
-      minTop={filters.length && editable ? 10 : 0} editor={manualOpen && editable ? editor : undefined} />
-    {sweep ? sweep.list : <>
+    {sweep ? sweep.list : <div className="ft-more">
       {presets}
       <ManualFilters {...editor} manualOpen={manualOpen} upperHz={upperHz} setManualOpen={open => {
         if (open && !editable) setLayer?.('both')
         setManualOpen(open)
       }} />
-    </>}
+    </div>}
   </section>
 }

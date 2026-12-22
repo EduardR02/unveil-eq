@@ -16,7 +16,7 @@
 .rp-amount input[type='number'] {
   appearance: textfield; width: 100%; height: 44px; padding: 0 23px 0 4px; text-align: right;
   border: 0; background: transparent; border-radius: 4px;
-  font: 400 16px/1.3 var(--mono); color: var(--fg); outline-color: var(--axis);
+  font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--fg); outline-color: var(--axis);
 }
 .rp-amount input[type='number']:placeholder-shown { padding-right: 4px }
 .rp-amount input::placeholder { color: var(--axis); font: 600 14px/1.3 'Manrope Variable', system-ui, sans-serif }
@@ -27,7 +27,7 @@
   border-bottom: 1px solid color-mix(in srgb, var(--axis) 55%, var(--line));
 }
 .rp-axis:is(:hover, :focus-within) .rp-amount::after { border-color: var(--axis) }
-.rp-axis .rp-amount:has(:invalid)::after { border-color: var(--amber) }
+.rp-axis .rp-amount:has(:invalid)::after { border-color: var(--warn) }
 
 .rp-pad {
   position: relative; justify-self: center; width: min(100%, var(--side-length)); aspect-ratio: 1;

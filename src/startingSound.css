@@ -41,13 +41,13 @@
 .preset-import-title small { font-weight: 500; white-space: nowrap }
 .preset-import-title button[aria-expanded='true'] { color: var(--step, var(--mint)) }
 .preset-import-help {
-  display: grid; gap: 8px; padding: 10px 12px;
-  border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
+  display: grid; gap: 8px; padding: 14px 18px;
+  border-radius: 18px; background: var(--raise);
 }
 .preset-import-help p { font-size: 14px }
 .preset-import-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: 8px }
 .preset-import-actions button { padding-inline: 6px; gap: 6px }
-.preset-import textarea { width: 100%; resize: vertical; font-family: var(--mono); background: var(--bg) }
+.preset-import textarea { width: 100%; resize: vertical; font-family: var(--mono) }
 .preset-import p strong { color: var(--fg) }
 @media (hover: hover) {
   .preset-about summary:hover { color: var(--fg) }

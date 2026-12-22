@@ -5,44 +5,21 @@ import type { Mark } from './inference'
 import { clock, number, player, short, type Settings } from './session'
 import { capture, move, type Grip } from './sweep-model'
 import { duration, fraction } from './sweep-time'
+import { Ribbon } from './Ribbon'
 import { Icon } from './ui'
-
-// A folded ribbon, not a plot of gain or of measured response. Its geometry stays
-// fixed so the listener can track the cursor without competing motion.
-const ribbon = <svg className="sw-ribbon" aria-hidden viewBox="0 0 1000 200" preserveAspectRatio="none">
-  <defs>
-    <linearGradient id="sw-spectrum">
-      <stop stopColor="#7beec6" stopOpacity="0.36" />
-      <stop offset=".15" stopColor="#acffdc" />
-      <stop offset=".43" stopColor="#62e6dc" />
-      <stop offset=".67" stopColor="#b6e2d9" />
-      <stop offset=".84" stopColor="#ffb5c9" />
-      <stop offset="1" stopColor="#ffa4bf" stopOpacity="0.44" />
-    </linearGradient>
-  </defs>
-  <g stroke="url(#sw-spectrum)" fill="none">
-    {Array.from({ length: 39 }, (_, i) => {
-      const t = i / 38, s = Math.sin(t * Math.PI), twist = Math.sin(2 * Math.PI * t)
-      return <path key={i} vectorEffect="non-scaling-stroke" strokeWidth={i % 19 ? 0.85 : 1.35}
-        opacity={0.78 - 0.46 * s + 0.09 * twist}
-        d={`M -20 ${114 - 38*t} C ${65 + 40*s} ${135 - 62*t} ${112 + 90*t} ${22 + 153*t - 32*s} ${195 + 80*t + 28*s} ${22 + 153*t - 32*s}
-          C ${292 + 54*t} ${22 + 153*t - 32*s} ${302 + 48*t - 50*s} ${151 - 94*t - 23*s} ${395 + 46*t - 24*s} ${151 - 94*t - 23*s}
-          C ${466 + 56*t} ${151 - 94*t - 23*s} ${489 + 52*t} ${79 + 83*t + 14*s} ${550 + 46*t} ${79 + 83*t + 14*s}
-          C ${643 + 79*t} ${79 + 83*t + 14*s} ${664 - 28*t + 38*s} ${178 - 164*t + 26*twist} ${750 + 26*t + 80*s} ${178 - 164*t + 26*twist}
-          C ${847 + 68*s} ${178 - 164*t + 26*twist} ${886 + 18*s} ${62 + 79*t} 1020 ${94 + 21*t}`} />
-    })}
-  </g>
-</svg>
 
 const grips = ['lo', 'center', 'hi'] as const
 const labels = { lo: 'Lower edge', center: 'Center', hi: 'Upper edge' }
 type Bounds = { low: number; high: number }
 type Props = {
-  settings: Settings; view: Bounds; pass: number; reverse: boolean; playing: boolean; disabled: boolean; cursor: number
+  settings: Settings; view: Bounds; reverse: boolean; playing: boolean; disabled: boolean; cursor: number
   marks: Mark[]; selection?: Mark; holding: number; ended: () => void
   seek: (frequency: number) => void; place: (mark: Mark) => void
   scrubbing: boolean; scrub: (frequency: number) => boolean; endScrub: (frequency: number | null) => void
 }
+
+// Keep a readout over its place on the axis without letting it leave the page.
+const over = (x: number) => `translateX(clamp(0px, ${100 * x}cqw - 50%, 100cqw - 100%))`
 
 function ticks(low: number, high: number, span: number) {
   const frequencies = [low]
@@ -82,10 +59,10 @@ function markBands(marks: Mark[], low: number, high: number, span: number, chart
       while (row < ends.length && x < ends[row]) row++
       ends[row] = x + 22
     }
-    const top = 3 + row * 22
+    const top = 8 + row * 24
     return <div key={i} className={`sw-band is-${mark.excluded ? 'protected' : icon}`}
       style={{ left: `${100 * left}%`, right: `${100 * right}%` }}>
-      {(!chart || top + 22 <= chart.height) && <span style={{ top }}><Icon name={icon} size={16} /></span>}
+      {(!chart || top + 24 <= chart.height) && <span style={{ top }}><Icon name={icon} size={17} /></span>}
     </div>
   })
 }
@@ -97,12 +74,13 @@ type Drag = { id: number; node: HTMLDivElement } & (
   { grip: Grip; original: Mark; start: number; scale: number }
 )
 
-export function SweepDisplay({ settings, view, pass, reverse, playing, disabled, cursor, marks, selection, holding, ended,
+export function SweepDisplay({ settings, view, reverse, playing, disabled, cursor, marks, selection, holding, ended,
   seek, place, scrubbing, scrub, endScrub }: Props) {
   const live = useRef(cursor)
   const chartNode = useRef<HTMLDivElement>(null)
   const head = useRef<HTMLDivElement>(null)
   const progress = useRef<HTMLDivElement>(null)
+  const flag = useRef<HTMLDivElement>(null)
   const heldBand = useRef<HTMLDivElement>(null)
   const readout = useRef<HTMLSpanElement>(null)
   const detail = useRef<HTMLSpanElement>(null)
@@ -163,6 +141,7 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, disabled,
       const x = position(freq), extent = reverse ? 1 - x : x
       head.current!.style.transform = `translateX(${100 * x}cqw) translateX(-50%)`
       progress.current!.style.transform = `scaleX(${extent})`
+      if (!loop) flag.current!.style.transform = over(x)
       const rounded = Math.round(freq)
       if (rounded !== Math.round(last)) {
         const text = number(rounded)
@@ -322,9 +301,9 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, disabled,
     'aria-valuemin': Math.round(low), 'aria-valuemax': Math.round(high), 'aria-disabled': disabled || !!holding || adjusting || scrubbing,
   }
   return <div className={'sw-display' + (selection ? ' is-loop' : '') + (playing || scrubbing ? ' is-moving' : '')}>
-    <div className="sw-readouts">
-      <div className="sw-frequency"><span ref={readout} /><span>Hz</span></div>
-      <div className="sw-status" role="status">Pass {pass} · <span>{status()}</span></div>
+    <div className="sw-readouts" ref={flag} style={mark && { transform: over(position(Math.sqrt(mark.lo * mark.hi))) }}>
+      <div className="sw-frequency"><span ref={readout} /> <span>Hz</span></div>
+      <span className="sr-only" role="status">{status()}</span>
       {overlay?.range ?? <div className={holding ? 'sw-range' : 'sw-clock'} aria-live={holding ? 'off' : undefined}>
         <span ref={detail} /> <span>{holding ? 'Hz' : `/ ${clock(seconds)}`}</span>
       </div>}
@@ -335,7 +314,7 @@ export function SweepDisplay({ settings, view, pass, reverse, playing, disabled,
       onPointerMove={e => pointer(e, false)} onPointerUp={e => pointer(e, true)} onPointerCancel={cancel}
       onLostPointerCapture={e => { if (e.target === e.currentTarget) cancel(e) }}>
       <div className="sw-axis" aria-hidden>{axis}</div>
-      {ribbon}
+      <Ribbon />
       {bands}
       <div className="sw-progress" ref={progress} style={{ transformOrigin: reverse ? 'right' : 'left' }} />
       <div className="sw-head" ref={head} {...selection && slider} />

@@ -87,7 +87,7 @@
 .sw-transport { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px 20px; align-items: center; padding-top: 14px }
 .sw-side { display: flex; align-items: center; margin-left: -14px }
 .sw-dock + .sw-side { justify-content: flex-end; margin: 0 -14px 0 0 }
-small.sw-side { margin: 0; font-size: 14px }
+small.sw-side { position: relative; margin: 0; font-size: 14px }
 .sw-side button { white-space: nowrap }
 .sw-dock {
   display: flex; align-items: center; gap: 4px; padding: 8px; border-radius: 99px; background: var(--panel);
@@ -149,8 +149,8 @@ small.sw-side { margin: 0; font-size: 14px }
 .sw-questions[data-open] h3 { justify-content: center; margin-bottom: 12px; font-size: 18px }
 .sw-questions[data-open] small { color: var(--soft); font-size: 14px; font-weight: 500 }
 .sw-questions[data-open] .seg button { min-height: 60px; gap: 6px; font-size: 17px; color: var(--fg) }
-.sw-questions[data-open] .seg button { --tone: var(--pink); --tone-line: var(--pink-line); --tone-fill: var(--pink-fill); background: color-mix(in srgb, var(--tone-fill) var(--tint), var(--panel)) }
-.sw-questions[data-open] .seg button:last-child { --tone: var(--mint); --tone-line: var(--mint-line); --tone-fill: var(--mint-fill); }
+.sw-questions[data-open] .seg button { --tone: var(--pink); --tone-fill: var(--pink-fill); background: color-mix(in srgb, var(--tone-fill) var(--tint), var(--panel)) }
+.sw-questions[data-open] .seg button:last-child { --tone: var(--mint); --tone-fill: var(--mint-fill); }
 .sw-questions[data-open] .seg button:hover { background: color-mix(in srgb, var(--tone-fill) calc(var(--tint) * 1.5), var(--panel)) }
 .sw-questions[data-open] .seg svg { color: var(--tone) }
 
@@ -202,8 +202,7 @@ small.sw-side { margin: 0; font-size: 14px }
   .sw-transport { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) }
   .sw-dock { grid-column: 1 / -1; grid-row: 1; justify-self: center }
   .sw-cue { grid-row: 2 }
-  small.sw-side { grid-column: 1 / -1; justify-content: center }
-  .sw-editor .sw-dock + .sw-side { display: none }
+  .sw-editor .sw-transport { grid-template-columns: minmax(0, 1fr) auto }
   .sw-questions { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .sw-save { justify-self: stretch }
 }

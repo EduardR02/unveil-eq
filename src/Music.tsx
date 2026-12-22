@@ -148,11 +148,11 @@ function BalanceSlider({ value, move, ready, play = move, strength }: {
 }) {
   const slider = useSliderWheel(move, 4)
   return <div className="row mu-slide" data-strength={!!strength || undefined}
-    data-toward={value < 0 ? 'A' : value > 0 ? 'B' : undefined}>
+    data-toward={strength ? value > -1 ? 'B' : 'A' : value < 0 ? 'A' : value > 0 ? 'B' : undefined}>
     <button data-side="A" disabled={!ready} aria-pressed={value === -1} aria-label={strength ? 'Play A: Off' : 'Play A'}
       onClick={() => play(-1)}>A{strength && <span>Off</span>}</button>
     <div className="mu-track">
-      <div className="mu-beam"><BlendRibbon position={value} /></div>
+      <div className="mu-beam"><BlendRibbon position={value} amount={!!strength} /></div>
       <input ref={slider} type="range" min={-1} max={1} step={0.01} value={value} disabled={!ready}
         aria-label={strength ? 'Correction strength' : 'Blend between A and B'}
         aria-valuetext={strength ?? (value ? `${Math.round(Math.abs(value) * 100)}% toward ${value < 0 ? 'A' : 'B'}` : 'Center')}
@@ -734,7 +734,7 @@ export function Music({ session, update, correction, rawPreference, compensation
         : <>{reviewedSpot} · {lastReview.strength === null ? 'No change'
           : lastReview.strength === 0 ? 'Off' : lastReview.local === 'scale'
           ? lastReview.strength === 1 ? 'Restored' : `Reduced by ${Math.round(100 * (1 - lastReview.strength))}%`
-          : `${Math.round(1000 * lastReview.strength) / 10}% kept`}</>}</span>
+          : `${Math.round(100 * lastReview.strength)}% kept`}</>}</span>
       <button className="ghost" disabled={!deck.ready} onClick={() => lastReview.second
         ? openPad([lastReview.indices, lastReview.second.indices]) : checkMarks(lastReview.indices, false)}><Icon name="loop" size={15}/> Edit</button>
     </> : <>
@@ -871,7 +871,7 @@ export function Music({ session, update, correction, rawPreference, compensation
           <small role="status">{checkedPair?.same ? 'These marks have no effect within your EQ limits.'
             : weakPassage ? 'The difference may be hard to hear here. Try another passage or song.'
             : !review.guided ? null
-            : deck.live ? 'Try both versions while the same voice or instrument is playing.' : 'Listen to both versions, then choose.'}</small>
+            : `${deck.live ? 'Try both while the same voice or instrument is playing.' : 'Listen to both, then choose.'} No preference keeps your current tuning.`}</small>
         </div>
         <div className="row mu-actions">
           {review.guided ? <>
@@ -953,7 +953,7 @@ export function Music({ session, update, correction, rawPreference, compensation
           </div>
           <button className="primary" onClick={() => changeTest(shuffle(trial.mode, pairKey, trial))}>Next trial <Icon name="next" /></button>
         </div> : <div className="row wrap mu-vote">
-          <small>{abx ? 'X is either A or B.' : 'The order is random.'} Your answer doesn’t change your EQ.</small>
+          <small>{abx ? 'Listen to all three first. X is either A or B.' : 'Listen to both first. The order is random.'} Your answer doesn’t change your EQ.</small>
           <div className="row mu-actions">
             {sides.map(side => <button key={side} disabled={!heardAll} title={heardAll ? undefined : listenFirst} onClick={() => vote(side)}>{abx ? 'X is' : 'Prefer'} {letters[side]}</button>)}
             {!abx && <button className="ghost" disabled={!heardAll} title={heardAll ? undefined : listenFirst} onClick={() => vote('tie')}>Tie</button>}

@@ -131,7 +131,10 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   const gesture = useRef<{ source: 'space' | number; press: number } | null>(null)
   const generation = useRef(0)
   const [passEnd] = useState(() => passEndGuard())
+  // Mark spot appears under the pointer that pressed Start. Ignore the rest of a double click.
+  const startedAt = useRef(0)
   const playing = run !== 0
+  useLayoutEffect(() => { if (playing) startedAt.current = performance.now() }, [playing])
   const start = mainReverse ? high : low, end = mainReverse ? low : high
   const cursor = clamp(position, low, high)
   const complete = cursor === end
@@ -520,7 +523,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
         holding={holding} ended={ended} seek={seek} {...{ scrub, endScrub, scrubbing }} place={range => {
           if (review) change({ ...review, mark: resize(review, range) })
         }} />
-      {review && selected ? <div className="sw-editor" role="group" aria-label="Review marked spot" inert={scrubbing}>
+      {review && selected ? <div key="editor" className="sw-editor" role="group" aria-label="Review marked spot" inert={scrubbing}>
         <div className="sw-transport">
           <small className="sw-side">Drag the graph to listen. Drag the edges to fit the spot.</small>
           <div className="sw-dock" role="group" aria-label="Play or move the spot">
@@ -593,8 +596,8 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
           </>}
         </div>}
       </div> :
-        <div className="sw-transport" inert={scrubbing}>
-          <div className="sw-side" role="group" aria-label="Sweep marks">
+        <div key="transport" className="sw-transport" inert={scrubbing}>
+          <div className="sw-side" {...(marks.length || canUndo) && { role: 'group', 'aria-label': 'Sweep marks' }}>
             {!!marks.length && <button className="ghost" disabled={!!holding} aria-expanded={historyOpen}
               aria-controls="sw-marks" onClick={() => setHistoryOpen(!historyOpen)}>
               Review {marks.length} {marks.length === 1 ? 'mark' : 'marks'} <Icon name="chevron" size={16} />
@@ -612,7 +615,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
               className={'sw-mark' + (holding ? ' is-marking' : ' primary')}
               aria-keyshortcuts="Space" aria-describedby="sw-cue" aria-pressed={!!holding}
               onPointerDown={e => {
-                if (e.button !== 0 || !e.isPrimary || gesture.current !== null) return
+                if (e.button !== 0 || !e.isPrimary || gesture.current !== null || performance.now() - startedAt.current < 350) return
                 e.currentTarget.setPointerCapture(e.pointerId)
                 begin(e.pointerId)
               }} onPointerUp={e => release(e.pointerId, player.frequency || end)}

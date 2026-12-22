@@ -18,14 +18,14 @@
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px 22px;
 }
 .song-traits li {
-  --tone: var(--step); --tone-line: var(--step-line); --tone-fill: var(--step-fill);
+  --tone: var(--step); --tone-fill: var(--step-fill);
   display: flex; align-items: center; gap: 10px;
 }
 .song-traits li::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--tone-fill) }
-.song-traits [data-tone='mint'] { --tone: var(--mint); --tone-line: var(--mint-line); --tone-fill: var(--mint-fill); }
-.song-traits [data-tone='balance'] { --tone: var(--balance); --tone-line: var(--balance-line); --tone-fill: var(--balance-fill); }
-.song-traits [data-tone='lilac'] { --tone: var(--lilac); --tone-line: var(--lilac-line); --tone-fill: var(--lilac-fill); }
-.song-traits [data-tone='pink'] { --tone: var(--pink); --tone-line: var(--pink-line); --tone-fill: var(--pink-fill); }
+.song-traits [data-tone='mint'] { --tone: var(--mint); --tone-fill: var(--mint-fill); }
+.song-traits [data-tone='balance'] { --tone: var(--balance); --tone-fill: var(--balance-fill); }
+.song-traits [data-tone='lilac'] { --tone: var(--lilac); --tone-fill: var(--lilac-fill); }
+.song-traits [data-tone='pink'] { --tone: var(--pink); --tone-fill: var(--pink-fill); }
 .song-traits strong { font-size: 15px; font-weight: 620; color: var(--fg); line-height: 1.35 }
 
 .song-actions { display: grid; gap: 14px; margin-top: 8px }

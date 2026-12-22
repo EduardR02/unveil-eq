@@ -7,8 +7,8 @@
   font-size: 14px; font-weight: 680; color: var(--axis); cursor: text;
 }
 /* Mint and pink mean boost and cut, and either axis can be a cut. */
-.rp-y { --axis: var(--balance); --axis-line: var(--balance-line); --axis-fill: var(--balance-fill); }
-.rp-x { --axis: var(--lilac); --axis-line: var(--lilac-line); --axis-fill: var(--lilac-fill); }
+.rp-y { --axis: var(--balance); --axis-line: var(--balance-line); }
+.rp-x { --axis: var(--lilac); --axis-line: var(--lilac-line); }
 .rp-name { display: flex; align-items: center; gap: 5px }
 .rp-y svg { transform: rotate(-90deg) }
 .rp-axis small { display: block; font-weight: 500; font-variant-numeric: tabular-nums }

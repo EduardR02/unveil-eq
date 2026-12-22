@@ -91,6 +91,7 @@
 .ft > .ft-modes { grid-area: 2 / 2 }
 .ft-side { grid-area: 2 / 1; display: flex; align-items: center; gap: 4px 14px; min-width: 0; padding-right: 20px }
 .ft-side small { flex: 1; min-width: 0; text-wrap: pretty; line-height: 1.4 }
+.ft-short { display: none }
 .ft-info { grid-area: 2 / 3; justify-self: end; padding-left: 20px; display: grid; justify-items: end; gap: 2px }
 .ft-readout { display: flex; align-items: center; justify-content: space-between; gap: 12px }
 .ft-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 13px }
@@ -228,19 +229,25 @@
   .ft-more .mu-preset-bar { grid-area: 2 / 3 }
   .ft-more .mu-presets > .mu-preset-bar { grid-column: 1 }
   .ft-dock > p { grid-area: 2 / 2 }
-  .ft-more .mu-preset-bar small { display: none }
+}
+@container editor (760px <= width < 1000px) {
+  .ft-side { flex-wrap: wrap }
+  .ft-side small { flex-basis: 100% }
+  .ft-long, .ft-side small:not(:has(.ft-short)) { display: none }
+  .ft-side .ft-short { display: inline }
 }
 @container editor (width < 1000px) {
-  .ft-side small { display: none }
   .ft > .ft-modes button { padding-inline: 13px }
   .ft-side, .ft-info { padding-inline: 0 }
   .ft-info, .ft-readout { gap: 2px 8px }
 }
 @container editor (width < 760px) {
-  .ft > .ft-modes, .ft-side, .ft-info, .ft > .eq-graph { grid-area: auto / 1 / auto / -1; justify-self: stretch; padding-inline: 0 }
+  .ft > .ft-modes, .ft-side, .ft-info, .ft > .eq-graph { grid-area: auto / 1 / auto / -1; justify-self: stretch }
+  .ft-side, .ft-info { padding-inline: 0 }
+  .ft > .eq-graph { padding-inline: 38px 8px }
   .ft-info { justify-items: start }
   .ft-side { flex-wrap: wrap }
-  .ft-side small { display: block; flex-basis: 100% }
+  .ft-side small { flex-basis: 100% }
   .ft-more { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .ft-dock > p { grid-area: 2 / 1 / auto / -1 }
   .ft-more .mu-preset-bar { grid-area: 3 / 2; justify-content: center }

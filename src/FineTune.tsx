@@ -54,7 +54,7 @@ function useSweepMarks({ marks, strengths, fixed, picked, setPicked, pairSuggest
     const spots = []
     for (const { i, hz } of available) {
       const mark = marks[i], frequency = number(hz)
-      const kept = strengths[i] ? `${Math.round(strengths[i] * 1000) / 10}% kept` : 'Off'
+      const kept = strengths[i] ? `${Math.round(strengths[i] * 100)}% kept` : 'Off'
       const gain = `${mark.db > 0 ? 'Boost' : 'Cut'} ${signed(mark.db)}`
       spots.push({ i, id: `${group}-${i}`, hz, frequency, gain, kept,
         label: `Sweep mark ${i + 1}, ${frequency} Hz, ${gain}, ${kept}` })
@@ -237,11 +237,16 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, 
   const caption = <div className="ft-caption">
     <div className="ft-side">
       {left}
-      {!sweep && <small id={hint}>{solo ? 'Release to hear the full mix again.'
-        : layer === 'preference' ? 'Showing Balance and Fine tune only (playback is still the full EQ).'
-        : layer === 'manual' ? 'Adjusting a range doesn’t change your manual filters.'
-        : layer === 'correction' ? `Range adjustments don’t alter your ${hasBase ? 'starting EQ' : 'sweep corrections'}.`
-        : 'Drag the top handle to shift the range.'}</small>}
+      {/* Where the full hint doesn't fit, a layer keeps a short one that stays put while dragging. */}
+      {!sweep && <small id={hint}>
+        <span className="ft-long">{solo ? 'Release to hear the full mix again.'
+          : layer === 'preference' ? 'Showing Balance and Fine tune only (playback is still the full EQ).'
+          : layer === 'manual' ? 'Adjusting a range doesn’t change your manual filters.'
+          : layer === 'correction' ? `Range adjustments don’t alter your ${hasBase ? 'starting EQ' : 'sweep corrections'}.`
+          : 'Drag the top handle to shift the range.'}</span>
+        {layer !== 'both' && <span className="ft-short">{layer === 'preference' ? 'You still hear the full EQ.'
+          : `Your ${layer === 'manual' ? 'manual filters' : hasBase ? 'starting EQ' : 'sweep corrections'} won’t change.`}</span>}
+      </small>}
     </div>
     <div className="ft-info">
       {before && <div className="ft-legend">

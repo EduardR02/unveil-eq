@@ -356,3 +356,21 @@ input[aria-invalid='true'] { box-shadow: inset 0 0 0 1.5px var(--warn) }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; animation-duration: 0s !important }
 }
+
+/* High contrast drops backgrounds and shadows, which is all that draws most controls here. */
+@media (forced-colors: active) {
+  button, .button, select, .seg, dialog, .dk-player, .mu-pair > div, .sw-dock, .ft-dock { border: 1px solid ButtonBorder }
+  :is(button, .button):disabled { border-color: GrayText }
+  :is([aria-pressed='true'], nav [aria-current]):not(.sw-mark) { forced-color-adjust: none; color: HighlightText !important; background: Highlight !important }
+  .sw-band span { forced-color-adjust: none; background: Canvas !important; border: 1px solid CanvasText }
+  .sw-band span, .sw-band svg { color: CanvasText !important; stroke: CanvasText }
+  .primary { border: 2px solid Highlight }
+  .github, .sw-progress, .sw-head, .mu-head, .mu-selection::before, .mu-selection::after { forced-color-adjust: none; background: CanvasText }
+  .sw-band, .sw-selection, .mu-selection, .ft-window { border-inline: 2px solid Highlight }
+  .sw-band.is-protected { border-inline-style: dashed }
+  .sw-history li { border: 1px solid CanvasText; border-radius: 99px }
+  .masterLevel input, .mu-track input, .settingsScale input { forced-color-adjust: none }
+  :is(.masterLevel, .mu-track, .settingsScale) input::-webkit-slider-runnable-track { background: linear-gradient(CanvasText, CanvasText) center / 100% 3px no-repeat }
+  :is(.masterLevel, .mu-track, .settingsScale) input::-webkit-slider-thumb { background: Highlight; box-shadow: 0 0 0 2px Canvas }
+  :is(.masterLevel, .mu-track, .settingsScale) input::-moz-range-thumb { background: Highlight }
+}

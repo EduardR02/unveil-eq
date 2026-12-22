@@ -30,13 +30,15 @@ function strands(shape: Shape) {
   return lines.map(line => line.map(y => y * level))
 }
 // Their phases were searched for: equal spread, height and line length, and yet unlike each other's mirror image.
-const a = strands((t, u) => settle(t) * (54 * Math.sin(turn * 1.3 * t + 0.45 + 0.95 * u) + 26 * u * Math.cos(turn * 1.05 * t + 0.4)))
-const b = strands((t, u) => settle(1 - t) * (54 * Math.sin(turn * 1.3 * t + 5.4 + 0.95 * u) + 26 * u * Math.cos(turn * 1.05 * t + 1.2)))
+const shapeA: Shape = (t, u) => settle(t) * (54 * Math.sin(turn * 1.3 * t + 0.45 + 0.95 * u) + 26 * u * Math.cos(turn * 1.05 * t + 0.4))
+const shapeB: Shape = (t, u) => settle(1 - t) * (54 * Math.sin(turn * 1.3 * t + 5.4 + 0.95 * u) + 26 * u * Math.cos(turn * 1.05 * t + 1.2))
+// Worked out for the first slider, not while the app starts.
+let ribbons: Record<'a' | 'b', Float32Array[]> | undefined
 
-function ribbon({ ctx, width, height, left, axis, token }: Sheet, lines: Float32Array[], name: string, share: number) {
+function ribbon({ ctx, width, height, left, axis, token }: Sheet, lines: Float32Array[], name: string, share: number, least = 0.35) {
   const weight = Number(token(`--${name}-weight`)) || 1
   ctx.strokeStyle = token(`--${name}-line`)
-  const middle = height / 2, tall = height * (0.35 + 0.65 * share)
+  const middle = height / 2, tall = height * (least + (1 - least) * share)
   const first = Math.max(0, Math.floor((-left / axis - from) / step)), end = Math.min(samples - 1, Math.ceil(((width - left) / axis - from) / step))
   for (let i = 0; i <= count >> 1; i++) {
     // A strand and its opposite look alike, so draw them as one path.
@@ -66,12 +68,13 @@ function dissolve({ ctx, width, height, left }: Sheet) {
   ctx.globalCompositeOperation = 'source-over'
 }
 
-/** `position` runs from -1 (all A) to 1 (all B). */
-export function BlendRibbon({ position }: { position: number }) {
+/** `position` runs from -1 (all A) to 1 (all B). With `amount`, A is silence: B alone grows from a flat line. */
+export function BlendRibbon({ position, amount }: { position: number; amount?: boolean }) {
   const paint = useCallback((sheet: Sheet) => {
-    ribbon(sheet, a, 'mint', (1 - position) / 2)
-    ribbon(sheet, b, 'pink', (1 + position) / 2)
+    const { a, b } = ribbons ??= { a: strands(shapeA), b: strands(shapeB) }
+    if (!amount) ribbon(sheet, a, 'mint', (1 - position) / 2)
+    ribbon(sheet, b, 'pink', (1 + position) / 2, amount ? 0.02 : undefined)
     dissolve(sheet)
-  }, [position])
+  }, [position, amount])
   return <Strands paint={paint} />
 }

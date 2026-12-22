@@ -7,7 +7,8 @@
   display: inline-flex; align-items: center; gap: 6px; color: var(--soft); font-size: 14px; font-weight: 600;
 }
 .mu-progress small, .mu-areas small { font-weight: 500 }
-.mu .stage-head { min-height: 44px; column-gap: 12px }
+/* The same on every step, so the player stays put between them. */
+.mu .stage-head { min-height: 44px; margin-bottom: 4px; column-gap: 12px }
 .mu-title { justify-content: flex-start; gap: 4px 14px }
 .mu-preference { color: var(--fg); font-weight: 650 }
 .mu-round, .mu-exits { display: flex; align-items: center }
@@ -15,7 +16,6 @@
 .mu-exits { margin-right: -14px }
 .mu-exits.is-key { gap: 8px; margin-right: 0 }
 .mu-round button, .mu-exit { min-height: 38px; font-size: 14px }
-.stage-head > .mu-exit { margin-right: -14px }
 .mu-result { justify-content: flex-start; gap: 0 }
 .mu-result > span { margin-inline: 10px 4px }
 .mu-result .ghost, .mu-history .ghost, .mu-extras .ghost { padding-inline: 10px }
@@ -82,6 +82,9 @@
 
 .mu [data-side='A'], .mu [data-toward='A'] { --side: var(--mint); --side-line: var(--mint-line); --side-fill: var(--a-fill) }
 .mu [data-side='B'], .mu [data-toward='B'] { --side: var(--pink); --side-line: var(--pink-line); --side-fill: var(--b-fill) }
+/* Off is not a sound of its own, so it takes no color. */
+.mu .mu-slide[data-strength] [data-side='A'], .mu .mu-slide[data-strength][data-toward='A'] { --side: var(--soft); --side-line: var(--guard); --side-fill: var(--guard) }
+.mu .mu-balance:has(.mu-slide[data-strength]) kbd[data-side='A'] { color: var(--soft) }
 .mu [data-side='X'] { --side: var(--lilac); --side-line: var(--lilac-line); --side-fill: var(--lilac-fill); }
 .mu :is(span,kbd)[data-side] { color: var(--side) }
 .mu button[data-side] {
@@ -210,7 +213,6 @@
    the rest. When that is too little it keeps its own least height and the page scrolls. */
 @media (min-width: 760px) {
   .mu[data-fine] .mu-screen { display: flex; flex-direction: column; min-height: calc(100svh - var(--header-height) - var(--page-top) - 10px) }
-  .mu[data-fine] .stage-head { margin-bottom: 4px }
   .mu[data-fine] .mu-screen > :not(.stage-head) + * { margin-top: clamp(12px, 2svh, 22px) }
   .mu[data-fine] .mu-extras { margin-top: 0 }
   .mu[data-fine] .eq-graph { flex: 1; display: flex; flex-direction: column }

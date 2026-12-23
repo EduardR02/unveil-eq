@@ -111,7 +111,8 @@ export function remember({ marks, sweepUndo = [], reviews }: Observations, index
     const kind = next.length < marks.length ? 'delete' : 'edit'
     const revised = next[index]
     if (kind === 'edit' && mark.lo === revised.lo && mark.hi === revised.hi && mark.db === revised.db
-      && mark.excluded === revised.excluded && mark.pass === revised.pass) return { marks, sweepUndo, reviews }
+      && mark.excluded === revised.excluded && mark.pass === revised.pass
+      && String(mark.slope) === String(revised.slope)) return { marks, sweepUndo, reviews }
     inverse = { kind, index, mark }
     reviews = moveReviews(reviews, positions(index, kind), inverse)
   }

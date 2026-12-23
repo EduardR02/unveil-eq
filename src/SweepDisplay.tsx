@@ -1,7 +1,7 @@
 import { useCallback, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { clamp } from './grid'
-import type { Mark } from './inference'
+import { clamp, index, N, type Curve } from './grid'
+import { correct, type Mark } from './inference'
 import { clock, number, player, short, type Settings } from './session'
 import { capture, move, type Grip } from './sweep-model'
 import { duration, fraction } from './sweep-time'
@@ -13,7 +13,7 @@ const labels = { lo: 'Lower edge', center: 'Center', hi: 'Upper edge' }
 type Bounds = { low: number; high: number }
 type Props = {
   settings: Settings; view: Bounds; reverse: boolean; playing: boolean; disabled: boolean; cursor: number
-  marks: Mark[]; selection?: Mark; holding: number; ended: () => void
+  marks: Mark[]; selection?: Mark; shaped: boolean; holding: number; ended: () => void
   seek: (frequency: number) => void; place: (mark: Mark) => void
   scrubbing: boolean; scrub: (frequency: number) => boolean; endScrub: (frequency: number | null) => void
 }
@@ -68,6 +68,14 @@ function markBands(marks: Mark[], low: number, high: number, span: number, chart
   })
 }
 
+// A narrow mark is only a few EQ points wide. A cubic spline keeps the line smooth, and its
+// peak moves evenly with a drag instead of stepping between points.
+function smoothAt(curve: Curve, f: number) {
+  const p = clamp(index(f), 0, N - 1), i = Math.floor(p), t = p - i
+  const [a, b, c, d] = [-1, 0, 1, 2].map(n => curve[clamp(i + n, 0, N - 1)])
+  return (a * (1 - t) ** 3 + b * (4 + t * t * (3 * t - 6)) + c * (1 + 3 * t * (1 + t - t * t)) + d * t ** 3) / 6
+}
+
 // Freeze the chart at pointer-down. Audition pitch continuously, but commit a
 // grip edit only on release so the loop doesn't move under the pointer.
 type Drag = { id: number; node: HTMLDivElement } & (
@@ -75,7 +83,7 @@ type Drag = { id: number; node: HTMLDivElement } & (
   { grip: Grip; original: Mark; start: number; scale: number }
 )
 
-export function SweepDisplay({ settings, view, reverse, playing, disabled, cursor, marks, selection, holding, ended,
+export function SweepDisplay({ settings, view, reverse, playing, disabled, cursor, marks, selection, shaped, holding, ended,
   seek, place, scrubbing, scrub, endScrub }: Props) {
   const live = useRef(cursor)
   const chartNode = useRef<HTMLDivElement>(null)
@@ -216,6 +224,19 @@ export function SweepDisplay({ settings, view, reverse, playing, disabled, curso
     })
     return { range, band, handles }
   }, [mark, selection, adjusting, position, disabled, scrubbing, settings.low, settings.high])
+  // Only the shape: any strength fills the chart, a cut from the top and a boost from the bottom.
+  // The default slope stays behind an edited one for comparison.
+  const shape = useMemo(() => {
+    if (!mark || !shaped) return
+    const trace = (mark: Mark) => {
+      const curve = correct([mark]), size = Math.abs(mark.db)
+      return Array.from({ length: 481 }, (_, i) => `${i / 2},${(-smoothAt(curve, low * 2 ** (span * i / 480)) / size).toFixed(4)}`).join(' ')
+    }
+    return <svg className="sw-shape" viewBox={`0 ${mark.db < 0 ? -.1 : -1.1} 240 1.2`} preserveAspectRatio="none" aria-hidden>
+      {mark.slope && <polyline className="is-default" points={trace({ ...mark, slope: undefined })} vectorEffect="non-scaling-stroke" />}
+      <polyline points={trace(mark)} vectorEffect="non-scaling-stroke" />
+    </svg>
+  }, [mark, shaped, low, span])
   function status() {
     if (holding) return 'Marking'
     if (scrubbing) return 'Scrubbing'
@@ -323,6 +344,7 @@ export function SweepDisplay({ settings, view, reverse, playing, disabled, curso
       <div className="sw-progress" ref={progress} style={{ transformOrigin: reverse ? 'right' : 'left' }} />
       <div className="sw-head" ref={head} {...selection && slider} />
       {overlay?.band ?? (!!holding && <div className="sw-selection" ref={heldBand} />)}
+      {shape}
       {overlay?.handles}
     </div>
   </div>

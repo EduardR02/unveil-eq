@@ -28,6 +28,34 @@ describe('residual correction', () => {
     expect(Math.abs(curve[i + OCT / 2])).toBeLessThan(0.01)
   })
 
+  test('slope reshapes each side without moving the edges, and zero is exactly the default', () => {
+    const plain = mark(i, -4, 16), normal = correct([plain])
+    expect(correct([{ ...plain, slope: [0, 0] }])).toEqual(normal)
+    for (const level of [-1, -.6, -.3, .3, .6, 1]) {
+      const curve = correct([{ ...plain, slope: [level, level] }])
+      for (const edge of [i - 16, i + 16]) {
+        expect(curve[edge] / curve[i]).toBeGreaterThan(0.4)
+        expect(curve[edge] / curve[i]).toBeLessThan(0.65)
+      }
+      // Gentler reaches further past the edge, steeper less far.
+      expect(Math.sign(normal[i + 26] - curve[i + 26])).toBe(-Math.sign(level))
+    }
+  })
+
+  test('a gentle peak keeps its depth wherever it falls between bins', () => {
+    const depth = (offset: number) => peak(correct([{ ...mark(i + offset, -6, 4), slope: [-1, -1] }]))
+    for (const offset of [0.1, 0.25, 0.5, 0.75]) expect(Math.abs(depth(offset) - depth(0))).toBeLessThan(0.15)
+  })
+
+  test('a slope on one side leaves the other alone', () => {
+    const plain = mark(i, -4, 16), normal = correct([plain])
+    for (const level of [-1, 1]) {
+      const curve = correct([{ ...plain, slope: [level, 0] }])
+      expect(peak(curve.slice(i + 8).map((x, j) => x - normal[i + 8 + j]))).toBeLessThan(0.05)
+      expect(peak(curve.slice(0, i).map((x, j) => x - normal[j]))).toBeGreaterThan(0.3)
+    }
+  })
+
   test('excluded subinterval overrides broad marks on either side in time', () => {
     const hole = { ...mark(i + 0.4, 5, 2), excluded: true }
     const broad = mark(i, 5, 24)

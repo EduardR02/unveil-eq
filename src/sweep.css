@@ -27,7 +27,7 @@
 }
 .sw-chart:focus-visible { outline: none }
 .sw-chart:focus-visible .sw-head { outline: 2px solid var(--mint-line); outline-offset: 4px; border-radius: 4px }
-.sw-axis, .sw-progress, .sw-head, .sw-band, .sw-selection { position: absolute; pointer-events: none }
+.sw-axis, .sw-progress, .sw-head, .sw-band, .sw-selection, .sw-shape { position: absolute; pointer-events: none }
 .sw-chart:has(.sw-selection) .ribbon { opacity: .5 }
 .sw-axis { inset: 0; font-size: 13px; line-height: 1; font-weight: 550; color: var(--muted) }
 .sw-axis::after {
@@ -62,6 +62,10 @@
   color: var(--spot-line); border-inline: 2px solid;
   background: linear-gradient(color-mix(in srgb, currentColor 30%, transparent), color-mix(in srgb, currentColor 9%, transparent));
 }
+.sw-chart:has(.sw-shape) .ribbon { opacity: .2 }
+.sw-shape { inset: 0; width: 100%; height: 100% }
+.sw-shape polyline { fill: color-mix(in srgb, var(--spot) 14%, transparent); stroke: var(--spot); stroke-width: 2.5 }
+.sw-shape .is-default { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 5 }
 
 .is-loop .sw-chart { height: calc(var(--hero) * .66) }
 .is-loop .sw-range { font-size: clamp(30px, 3.6vw, 52px); font-weight: 300; line-height: 1.12; letter-spacing: -.05em; white-space: nowrap }
@@ -127,7 +131,7 @@ small.sw-side { position: relative; margin: 0; font-size: 14px }
 .sw-options .seg { background: transparent; padding: 0; gap: 0 }
 .sw-options .seg button { min-height: 32px; padding: 4px 11px }
 .sw-options .seg button[aria-pressed=true] { background: var(--panel) }
-.sw-side [aria-expanded=true] svg, .sw-more[aria-expanded=true] svg { transform: rotate(180deg) }
+.sw-side [aria-expanded=true] svg, .sw-label [aria-expanded=true] svg { transform: rotate(180deg) }
 
 .sw-editor { display: grid; gap: 18px }
 .sw-questions {
@@ -143,9 +147,15 @@ small.sw-side { position: relative; margin: 0; font-size: 14px }
 .sw-refine { display: flex; gap: 4px }
 .sw-editor .sw-compare button { min-width: max-content }
 .sw-save { min-height: 48px; min-width: 156px }
+.sw-label { display: flex; align-items: center; justify-content: space-between }
+.sw-label button { min-height: 32px; margin: -5px -8px 5px 0; padding: 0 8px; font-size: 14px; gap: 4px }
+.sw-finish { display: flex; justify-content: flex-end; gap: 4px }
+.sw-finish .ghost { min-height: 48px; padding-inline: 16px; white-space: nowrap }
 .sw-guard { grid-column: span 2; color: var(--soft); padding-block: 13px; font-weight: 650 }
 /* Nothing to compare until the listener has answered, so ask only that. */
 .sw-questions[data-open] { justify-self: center; width: min(100%, 660px); padding: 16px 12px 12px; grid-template-columns: minmax(0, 1fr) }
+.sw-questions[data-open] { row-gap: 6px }
+.sw-questions[data-open] .sw-finish { justify-content: center }
 .sw-questions[data-open] h3 { justify-content: center; margin-bottom: 12px; font-size: 18px }
 .sw-questions[data-open] .seg button { min-height: 60px; gap: 6px; font-size: 17px; color: var(--fg) }
 .sw-questions[data-open] .seg button { --tone: var(--pink); --tone-fill: var(--pink-fill); background: color-mix(in srgb, var(--tone-fill) var(--tint), var(--panel)) }
@@ -155,14 +165,26 @@ small.sw-side { position: relative; margin: 0; font-size: 14px }
 
 .sw-warning { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 16px; color: var(--warn); font-size: 14px }
 .sw-note { font-size: 14px; margin: 16px auto; text-align: center }
-.sw-accept { display: flex; justify-content: center; gap: 8px }
+/* The same columns as the questions above, so the options read as more of them. */
 .sw-fine {
-  display: grid; align-items: end; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px clamp(18px, 2.4vw, 36px); padding-inline: 28px;
+  grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; row-gap: 14px;
+  padding-top: 18px; border-top: 1px solid var(--lift);
 }
-.sw-fine h3 { font-size: 15px; margin-bottom: 10px }
-.sw-fine > button { min-height: 48px }
+.sw-protection { grid-column: 1 / -1; display: flex; justify-content: center; align-items: start; gap: 18px }
+.sw-protection button { background: var(--wash) }
+.sw-protection summary { margin-bottom: 6px }
+/* The answer is wider than its question. Center it on the row without moving either. */
+.sw-protection p { width: 68ch; margin-inline: calc(48px - 34ch) calc(-48px - 34ch); text-align: center }
+.sw-slope { grid-column: span 2 }
+.sw-shaper { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); align-items: center; gap: 6px 20px }
+.sw-slider { display: flex; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 550; color: var(--muted) }
+.sw-slider input { flex: 1; min-width: 0; height: 48px; appearance: none; border-radius: 8px; cursor: grab;
+  /* The notch marks Normal. */
+  background: linear-gradient(var(--muted), var(--muted)) center / 2px 14px no-repeat, linear-gradient(var(--lift), var(--lift)) center / 100% 4px no-repeat }
+.sw-slider input::-webkit-slider-thumb { appearance: none; width: 18px; height: 30px; border-radius: 99px; background: var(--spot-line); box-shadow: 0 0 0 4px var(--panel) }
+.sw-slider input::-moz-range-thumb { width: 18px; height: 30px; border: 0; border-radius: 99px; background: var(--spot-line); box-shadow: 0 0 0 4px var(--panel) }
 
-.sw-protection-help { grid-column: 1/-1; color: var(--muted); font-size: 14px }
+.sw-protection-help { color: var(--muted); font-size: 14px }
 .sw-protection-help summary { display: flex; align-items: center; gap: 6px; width: fit-content; padding-block: 10px; cursor: pointer; font-weight: 600 }
 .sw-protection-help summary:is(:hover, :focus-visible), .sw-protection-help[open] summary { color: var(--fg) }
 .sw-protection-help[open] summary svg { transform: rotate(180deg) }
@@ -203,7 +225,7 @@ small.sw-side { position: relative; margin: 0; font-size: 14px }
   .sw-cue { grid-row: 2 }
   .sw-editor .sw-transport { grid-template-columns: minmax(0, 1fr) auto }
   .sw-questions { grid-template-columns: repeat(2, minmax(0, 1fr)) }
-  .sw-save { justify-self: stretch }
+  .sw-save { flex: 1 }
 }
 @media (max-width: 700px), (pointer: coarse) {
   .sw-shortcut, .sw-mark kbd { display: none }
@@ -228,9 +250,12 @@ small.sw-side { position: relative; margin: 0; font-size: 14px }
   .sw-history .sw-history-mark { flex: 1; grid-template-columns: auto minmax(0, 1fr) auto }
   .sw-options { gap: 6px 18px }
   .sw-controls input[type=number] { font-size: 16px }
-  .sw-questions, .sw-fine { grid-template-columns: minmax(0, 1fr); gap: 14px }
+  .sw-questions { grid-template-columns: minmax(0, 1fr); gap: 14px }
+  .sw-slope { grid-column: 1 / -1 }
+  .sw-protection { flex-direction: column; align-items: stretch; gap: 4px }
+  .sw-protection p { width: auto; margin-inline: 0; text-align: left }
+  .sw-shaper { grid-template-columns: minmax(0, 1fr) }
   .sw-questions { padding: 16px; border-radius: 26px }
   .sw-questions h3 { margin-bottom: 6px }
-  .sw-fine { padding-inline: 16px }
   .sw-guard { grid-column: auto }
 }

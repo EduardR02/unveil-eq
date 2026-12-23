@@ -373,4 +373,10 @@ input[aria-invalid='true'] { box-shadow: inset 0 0 0 1.5px var(--warn) }
   :is(.masterLevel, .mu-track, .settingsScale) input::-webkit-slider-runnable-track { background: linear-gradient(CanvasText, CanvasText) center / 100% 3px no-repeat }
   :is(.masterLevel, .mu-track, .settingsScale) input::-webkit-slider-thumb { background: Highlight; box-shadow: 0 0 0 2px Canvas }
   :is(.masterLevel, .mu-track, .settingsScale) input::-moz-range-thumb { background: Highlight }
+  /* sweep.css loads later, so these need the extra class. */
+  .sw-fine .sw-slider input { forced-color-adjust: none; background: linear-gradient(CanvasText, CanvasText) center / 2px 14px no-repeat, linear-gradient(CanvasText, CanvasText) center / 100% 3px no-repeat }
+  .sw-fine .sw-slider input::-webkit-slider-thumb { background: Highlight; box-shadow: 0 0 0 4px Canvas }
+  .sw-fine .sw-slider input::-moz-range-thumb { background: Highlight; box-shadow: 0 0 0 4px Canvas }
+  .sw-chart .sw-shape polyline { fill: none; stroke: Highlight }
+  .sw-chart .sw-shape .is-default { stroke: CanvasText }
 }

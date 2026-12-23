@@ -21,6 +21,8 @@ const strengths = ['Small', 'Medium', 'Large']
 const failure = 'Couldn’t play audio. Check your output device and try again.'
 const reveal = { block: 'nearest', behavior: 'instant' } as const
 const introKey = 'overtone.sweepIntro'
+const moreKey = 'eq.sweepMore'
+const slopeSides = ['Both', 'Left', 'Right']
 let introDismissed = false
 
 const trebleDip = 'High-treble dips often change with fit, so a boost may not stay accurate.'
@@ -122,10 +124,14 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   const [holding, setHolding] = useState(0)
   const [review, setReview] = useState<Spot | null>(null)
   const [before, setBefore] = useState(false)
-  const [fine, setFine] = useState(false)
+  const [fine, setFine] = useState(() => {
+    try { return localStorage.getItem(moreKey) === 'open' } catch { return false }
+  })
+  const [slopeSide, setSlopeSide] = useState(0)
   const heading = useRef<HTMLDivElement>(null)
   const instrument = useRef<HTMLDivElement>(null)
   const finePanel = useRef<HTMLDivElement>(null)
+  const fineOpened = useRef(false)
   const playbackButton = useRef<HTMLButtonElement>(null)
   const wasReviewing = useRef(false)
   const gesture = useRef<{ source: 'space' | number; press: number } | null>(null)
@@ -168,6 +174,8 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   const weakest = amount <= 0.25
   const strongest = amount >= (sign < 0 ? 12 : 6)
   const protectedSpot = selected?.excluded
+  const slope = selected?.slope ?? [0, 0]
+  const steepness = slopeSide ? slope[slopeSide - 1] : (slope[0] + slope[1]) / 2
   const fadingOut = !!selected && fading(selected, timing)
   const atLow = !!selected && selected.lo <= bounds.low + 1e-6
   const atHigh = !!selected && selected.hi >= bounds.high - 1e-6
@@ -322,6 +330,17 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
     if (!review || (!review.automatic && size === amount)) return
     change({ ...review, ...describe(review, sign, size) })
   }
+  function reshape(value: number, side = slopeSide) {
+    if (!review) return
+    const left = side === 2 ? slope[0] : value, right = side === 1 ? slope[1] : value
+    const { slope: _, ...mark } = review.mark
+    change({ ...review, mark: left || right ? { ...mark, slope: [left, right] } : mark })
+  }
+  function toggleFine() {
+    fineOpened.current = !fine
+    setFine(!fine)
+    try { localStorage.setItem(moreKey, fine ? 'closed' : 'open') } catch { /* Remember for this page only. */ }
+  }
   function shift(left: boolean) {
     if (!review || (left ? atLow : atHigh)) return
     change({ ...review, mark: nudge(review.mark, left !== reverse, bounds, reverse) })
@@ -333,7 +352,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
     }
     setReview(null)
     setBefore(false)
-    setFine(false)
+    setSlopeSide(0)
     if (editing || review?.manual || complete || pending) pause()
     setLoopPosition(undefined)
     setLoopReverse(undefined)
@@ -368,7 +387,9 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   }, [loop])
   useLayoutEffect(() => {
     if (active && loop) {
-      const target = fine && !protectedSpot ? finePanel : instrument
+      // A panel remembered as open must not scroll the graph away.
+      const target = fineOpened.current ? finePanel : instrument
+      fineOpened.current = false
       target.current?.scrollIntoView(reveal)
     } else if (active && (playing || wasReviewing.current)) {
       // On start or return, show the heading when it fits. On short screens
@@ -520,6 +541,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
     <div className="sw-instrument" ref={instrument}>
       <SweepDisplay key={loop ? 'review' : 'sweep'} settings={bounds} view={view} reverse={reverse}
         playing={playing && !scrubbing} disabled={!active || pending} cursor={playhead} marks={others} selection={selected ?? undefined}
+        shaped={fine && !!sign && !protectedSpot}
         holding={holding} ended={ended} seek={seek} {...{ scrub, endScrub, scrubbing }} place={range => {
           if (review) change({ ...review, mark: resize(review, range) })
         }} />
@@ -554,46 +576,70 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
                 </div>
               </div>
               <div role="group" aria-labelledby="sw-strength">
-                <h3 id="sw-strength" aria-live="polite">
-                  <Icon name={sign < 0 ? 'cut' : 'boost'} size={17} />{sign < 0 ? 'Cut' : 'Boost'}
-                  <span>{signed(selected.db)}</span>
-                </h3>
+                <div className="sw-label">
+                  <h3 id="sw-strength" aria-live="polite">
+                    <Icon name={sign < 0 ? 'cut' : 'boost'} size={17} />{sign < 0 ? 'Cut' : 'Boost'}
+                    <span>{signed(selected.db)}</span>
+                  </h3>
+                  <button className="ghost" aria-label="More options" aria-expanded={fine} aria-controls="sw-fine" onClick={toggleFine}>
+                    More <Icon name="chevron" size={15} />
+                  </button>
+                </div>
                 <div className="sw-refine">
                   <button disabled={weakest} onClick={() => change({ ...review, ...refine(review, sign < 0 ? 1 : -1) })}>Weaker</button>
                   <button disabled={strongest} onClick={() => change({ ...review, ...refine(review, sign < 0 ? -1 : 1) })}>Stronger</button>
                 </div>
               </div>
             </>}
-          {!!sign && <button className="primary sw-save" onClick={() => close(true)}><Icon name="check" />{protectedSpot ? 'Keep protected' : editing ? 'Save changes' : 'Save spot'}</button>}
+          <div className="sw-finish">
+            <button className="ghost" onClick={() => close(false)}>{editing ? 'Cancel' : 'Skip spot'}</button>
+            {!!sign && <button className="primary sw-save" onClick={() => close(true)}><Icon name="check" />{protectedSpot ? 'Keep protected' : editing ? 'Save changes' : 'Save spot'}</button>}
+          </div>
+          {!!sign && !protectedSpot && <div className="sw-fine" id="sw-fine" ref={finePanel} hidden={!fine}>
+            <div role="group" aria-labelledby="sw-size">
+              <h3 id="sw-size">Preset</h3>
+              <div className="seg">
+                {sizes.map((db, i) => <button key={db} aria-pressed={amount === db} onClick={() => adjust(db)}>{strengths[i]}</button>)}
+              </div>
+            </div>
+            <div role="group" aria-labelledby="sw-step">
+              <h3 id="sw-step">{sign < 0 ? 'Cut' : 'Boost'} amount · {amount} dB</h3>
+              <div className="sw-refine">
+                <button disabled={weakest} onClick={() => adjust(amount - 0.25)}>−0.25 dB</button>
+                <button disabled={strongest} onClick={() => adjust(amount + 0.25)}>+0.25 dB</button>
+              </div>
+            </div>
+            <div className="sw-slope" role="group" aria-labelledby="sw-slope">
+              <div className="sw-label">
+                <h3 id="sw-slope">Slope</h3>
+                {selected.slope && <button className="ghost" aria-label="Reset slope" onClick={() => {
+                  reshape(0, 0)
+                  // Reset disappears. Keep focus beside it.
+                  finePanel.current?.querySelector('input')?.focus({ preventScroll: true })
+                }}>Reset</button>}
+              </div>
+              <div className="sw-shaper">
+                <div className="seg">
+                  {slopeSides.map((side, i) => <button key={side} aria-pressed={slopeSide === i} onClick={() => setSlopeSide(i)}>{side}</button>)}
+                </div>
+                <label className="sw-slider">
+                  Gentler
+                  <input type="range" min={-1} max={1} step={0.1} value={steepness} aria-label={`Slope, ${slopeSide ? slopeSides[slopeSide].toLowerCase() + ' side' : 'both sides'}`}
+                    aria-valuetext={steepness ? `${Math.round(100 * Math.abs(steepness))}% ${steepness < 0 ? 'gentler' : 'steeper'}` : 'Normal'}
+                    onChange={e => reshape(e.currentTarget.valueAsNumber)} />
+                  Steeper
+                </label>
+              </div>
+            </div>
+            {!suspect(selected) && <div className="sw-protection">
+              <button onClick={() => change({ ...review, override: false, mark: { ...review.mark, excluded: true } })}>Protect spot</button>
+              <ProtectionHelp protection={protection} />
+            </div>}
+          </div>}
         </div>
         {(protectedSpot || suspect(selected)) && <div className="sw-warning">
           {(fadingOut || suspect(selected)) && <span role="status">{fadingOut ? 'The highest frequencies can fade out naturally, so Sweep won’t boost them here.' : sign > 0 ? trebleDip : treblePeak}</span>}
           {!fadingOut && <button onClick={() => change({ ...review, override: !!protectedSpot, mark: { ...review.mark, excluded: false } })}>{protectedSpot ? suspect(selected) ? 'Adjust anyway' : 'Remove protection' : 'Protect instead'}</button>}
-        </div>}
-        <div className="sw-accept">
-          {!!sign && !protectedSpot && <button className="ghost sw-more" aria-expanded={fine} aria-controls="sw-fine" onClick={() => setFine(!fine)}>
-            <span>More<span> options</span></span> <Icon name="chevron" size={15} />
-          </button>}
-          <button className="ghost" onClick={() => close(false)}>{editing ? 'Cancel' : 'Skip spot'}</button>
-        </div>
-        {!!sign && !protectedSpot && <div className="sw-fine" id="sw-fine" ref={finePanel} hidden={!fine}>
-          <div role="group" aria-labelledby="sw-size">
-            <h3 id="sw-size">Preset</h3>
-            <div className="seg">
-              {sizes.map((db, i) => <button key={db} aria-pressed={amount === db} onClick={() => adjust(db)}>{strengths[i]}</button>)}
-            </div>
-          </div>
-          <div role="group" aria-labelledby="sw-step">
-            <h3 id="sw-step">{sign < 0 ? 'Cut' : 'Boost'} amount · {amount} dB</h3>
-            <div className="sw-refine">
-              <button disabled={weakest} onClick={() => adjust(amount - 0.25)}>−0.25 dB</button>
-              <button disabled={strongest} onClick={() => adjust(amount + 0.25)}>+0.25 dB</button>
-            </div>
-          </div>
-          {!suspect(selected) && <>
-            <button onClick={() => change({ ...review, override: false, mark: { ...review.mark, excluded: true } })}>Protect spot</button>
-            <ProtectionHelp protection={protection} />
-          </>}
         </div>}
       </div> :
         <div key="transport" className="sw-transport" inert={scrubbing}>

@@ -738,6 +738,26 @@ test('mark stimulus survives save, decode and undo while remaining optional on l
   expect(undo(redecoded).marks[0].stimulus).toBe('noise')
 })
 
+test('mark slope survives save, decode and undo, and invalid or normal slopes are dropped', () => {
+  const plain = { lo: 3000, hi: 3400, db: -2, pass: 1, excluded: false }
+  const s = { ...tuned(), marks: [{ ...plain, slope: [-.7, 1] as [number, number] }], sweepUndo: [] }
+  const decoded = decodeSession(JSON.parse(JSON.stringify(s)))
+  expect(decoded.marks[0].slope).toEqual([-.7, 1])
+  for (const slope of [[0, 0], [3, 0], [NaN, 0], [1], 'steep', null]) {
+    expect('slope' in decodeSession({ ...s, marks: [{ ...plain, slope }] }).marks[0]).toBe(false)
+  }
+
+  // Changing only the slope is an edit that Undo can reverse.
+  const edited = remember(decoded, 0, [{ ...decoded.marks[0], slope: [0, .4] }])
+  const redecoded = decodeSession(JSON.parse(JSON.stringify({ ...decoded, ...edited })))
+  expect(redecoded.marks[0].slope).toEqual([0, .4])
+  expect(undo(redecoded).marks[0].slope).toEqual([-.7, 1])
+
+  // Recovering a collapsed span from its undo takes only the coordinates.
+  const collapsed = { ...s, settings: { ...s.settings, high: 3400 }, marks: [{ ...plain, lo: 3400 }], sweepUndo: [{ kind: 'edit', index: 0, mark: s.marks[0] }] }
+  expect(decodeSession(collapsed).marks[0]).toEqual(plain)
+})
+
 test('importSession preserves researchId on cross-device transfer and mints a fresh one on collision or legacy import', () => {
   const source = tuned()
   const file = sessionJSON(initialLibrary(source).active)

@@ -2,25 +2,44 @@ import { clamp, flat, hz, index, N, OCT } from './grid'
 import type { Curve } from './grid'
 
 export type Stimulus = 'tone' | 'noise'
-export type Mark = { lo: number; hi: number; db: number; excluded: boolean; pass: number; stimulus?: Stimulus }
+export type Mark = { lo: number; hi: number; db: number; excluded: boolean; pass: number; stimulus?: Stimulus
+  slope?: [number, number] // Low and high side, from -1 (gentlest) to 1 (steepest). Omitted when both are 0.
+}
 export type ChoiceRange = { lowHz: number; highHz: number }
 export type Choice = { direction: number[]; value: number | null; range?: ChoiceRange; fineTune?: boolean }
 
 // Solve (diag(precision) + stiffness D'D) x = rhs for first differences D.
 // Free ends: a shelf reaching the end of the grid needn't return to zero there.
 // Thomas elimination, in place; precision becomes the inverse pivots.
-function smooth(rhs: Curve, precision: Curve, stiffness: number) {
-  let pivot = 0
+// Stiffness can differ below and above the `split` bin.
+function smooth(rhs: Curve, precision: Curve, below: number, above = below, split = 0) {
+  let pivot = 0, prior = 0
   for (let i = 0; i < N; i++) {
-    const degree = i === 0 || i === N - 1 ? 1 : 2
-    pivot = 1 / (precision[i] + stiffness * (degree - stiffness * pivot))
+    const next = i === N - 1 ? 0 : i < split ? below : above
+    pivot = 1 / (precision[i] + next + prior * (1 - prior * pivot))
     precision[i] = pivot
-    rhs[i] = (rhs[i] + (i ? stiffness * rhs[i - 1] : 0)) * pivot
+    rhs[i] = (rhs[i] + (i ? prior * rhs[i - 1] : 0)) * pivot
+    prior = next
   }
-  for (let i = N - 2; i >= 0; i--) rhs[i] += stiffness * precision[i] * rhs[i + 1]
+  for (let i = N - 2; i >= 0; i--) rhs[i] += (i < split ? below : above) * precision[i] * rhs[i + 1]
 }
 
 export const minMarkRadius = 3 // grid bins on either side of the center
+// The falloff's exponent, how many radii it reaches, and how much to smooth it. Gentler has longer
+// tails. Steeper needs less smoothing to show on a narrow mark, and stops where export filters add up.
+function side(slope = 0) {
+  const power = 2 ** (1 + (slope < 0 ? 2.25 : 1.7) * slope)
+  return { power, reach: Math.max(2.5, 2.67 ** (1 / power)), stiffness: 3 ** (1 - Math.max(0, slope)) }
+}
+
+const falloff = (r: number, power: number) => 24 ** (1 - (power === 2 ? r * r : Math.abs(r) ** power))
+// A gentle slope comes to a point. Average over the neighboring bins there, or its depth
+// changes with where the point falls between them.
+function tip(bins: number, radius: number, power: number) {
+  let total = 0
+  for (let k = -7; k <= 7; k++) total += (8 - Math.abs(k)) * falloff((bins + k / 8) / radius, power)
+  return total / 64
+}
 
 // For review, retain the actual clipped innovation of each accepted mark,
 // in listening order. Live Sweep needs only one reusable workspace.
@@ -29,12 +48,13 @@ export function correct(marks: Mark[], innovations?: Curve[]): Curve {
   if (!marks.length) return field
   const information = flat(), precision = flat(), work = innovations ? undefined : flat()
   const boosts = innovations ? flat() : undefined
-  for (const { lo, hi, db, excluded } of marks) {
+  for (const { lo, hi, db, excluded, slope } of marks) {
     if (excluded) continue
     const a = index(lo), b = index(hi), center = (a + b) / 2
     const radius = Math.max(minMarkRadius, (b - a) / 2)
-    const left = Math.max(0, Math.floor(center - 2.5 * radius))
-    const right = Math.min(N - 1, Math.ceil(center + 2.5 * radius))
+    const below = side(slope?.[0]), above = side(slope?.[1])
+    const left = Math.max(0, Math.floor(center - below.reach * radius))
+    const right = Math.min(N - 1, Math.ceil(center + above.reach * radius))
 
     // The listener heard `field`, not flat. Solve for the *innovation* about it.
     // Prior: small, smooth changes, stiffer where other observations agree on
@@ -44,13 +64,14 @@ export function correct(marks: Mark[], innovations?: Curve[]): Curve {
     for (let i = 0; i < N; i++) precision[i] = 1 + 2 * information[i] / (2 + information[i])
     for (let i = left; i <= right; i++) {
       const r = (i - center) / radius
-      const evidence = 24 ** (1 - r * r)
+      const { power } = r < 0 ? below : above
+      const evidence = power < 2 && Math.abs(i - center) < 4 ? tip(i - center, radius, power) : falloff(r, power)
       const weight = evidence * Math.sqrt(precision[i])
       information[i] += evidence
       precision[i] += weight
       change[i] = weight * db
     }
-    smooth(change, precision, 3)
+    smooth(change, precision, below.stiffness, above.stiffness, center)
     for (let i = 0; i < N; i++) {
       const next = clamp(field[i] + change[i], -12, 6)
       if (boosts) {

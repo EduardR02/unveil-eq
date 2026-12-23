@@ -145,6 +145,11 @@ function decodeReviews(reviews: SweepReview[], marks: Mark[], choices: number) {
   return clean
 }
 
+function decodeSlope(slope: Mark['slope']): Pick<Mark, 'slope'> | undefined {
+  if (!Array.isArray(slope) || slope.length !== 2 || !slope.every(x => Number.isFinite(x) && Math.abs(x) <= 1)) return
+  if (slope.some(Boolean)) return { slope: [slope[0], slope[1]] }
+}
+
 function decodeUndo(marks: Mark[], history: SweepUndo[] | undefined, choices: number) {
   if (!history || !validUndo(marks, history, markLimit)) return []
   // Saved checks refer to the marks *before* each edit, not today's indices.
@@ -158,8 +163,8 @@ function decodeUndo(marks: Mark[], history: SweepUndo[] | undefined, choices: nu
       clean[i] = { kind, index }
       continue
     }
-    const { lo, hi, db, pass, excluded, stimulus } = action.mark
-    const mark: Mark = { lo, hi, db, pass, excluded, ...(stimulus === 'tone' || stimulus === 'noise' ? { stimulus } : {}) }
+    const { lo, hi, db, pass, excluded, stimulus, slope } = action.mark
+    const mark: Mark = { lo, hi, db, pass, excluded, ...(stimulus === 'tone' || stimulus === 'noise' ? { stimulus } : {}), ...decodeSlope(slope) }
     const entry: SweepUndo = { kind, index, mark }
     if (action.restore) {
       const reviews = decodeReviews(action.restore.map(r => r.review), prior!, choices)
@@ -209,16 +214,16 @@ export function decodeSession(value: unknown): Session {
   const upperHz = Number.isInteger(session.upperHz) && session.upperHz! >= minUpperHz && session.upperHz! <= maxUpperHz
     ? session.upperHz : undefined
   const sweepUndo = decodeUndo(session.marks, session.sweepUndo, session.choices.length)
-  const marks: Mark[] = session.marks.map(({ lo, hi, db, pass, excluded, stimulus }, index) => {
+  const marks: Mark[] = session.marks.map(({ lo, hi, db, pass, excluded, stimulus, slope }, index) => {
     const mode = stimulus === 'tone' || stimulus === 'noise' ? { stimulus } : undefined
     // Older grip edits beyond a narrowed sweep could collapse the span.
     // Recover only its coordinates, and only from a validated edit inverse.
     if (lo === hi) {
       const prior = previousEdit(sweepUndo, index)
       if (!prior || prior.pass !== pass) throw new Error('Invalid or unsupported session')
-      return { ...prior, db, excluded, ...mode }
+      return { lo: prior.lo, hi: prior.hi, db, pass, excluded, ...mode, ...decodeSlope(slope) }
     }
-    return { lo, hi, db, pass, excluded, ...mode }
+    return { lo, hi, db, pass, excluded, ...mode, ...decodeSlope(slope) }
   })
   let balanceEnd = Number.isInteger(session.balanceEnd) && session.balanceEnd! >= 0 && session.balanceEnd! <= session.choices.length
     ? session.balanceEnd : undefined

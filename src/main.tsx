@@ -8,13 +8,17 @@ import { Music } from './Music'
 import { Export } from './Export'
 import { ResearchSetting, useResearchEnabled } from './Research'
 import { cloud, countAction, useTraffic } from './traffic'
-import { useComparison } from './CompareEQ'
+import { useComparison, type SharedProfile } from './CompareEQ'
+import { useKnownModel } from './ModelPicker'
+import { TryEQs } from './TryEQs'
+import { sharedSession, triedCurve, tryEQs, type TriedEQ } from './sharedSession'
+import { heardEQ, linkedEQ } from './sharedAPI'
 import { Guide, Icon, Modal, SettingsForm } from './ui'
 import { StartingSound } from './StartingSound'
 import { idCurve, player, stages, type Session, type Stage, type Update } from './session'
 import { reviewedLayers } from './sweepReview'
 import { Sessions } from './SessionManager'
-import { changeModel, changeStartingEQ, editSession, hasWork, newSession, type Library } from './sessions'
+import { add as addSession, changeModel, changeStartingEQ, editSession, hasWork, newSession, type Library } from './sessions'
 import { sameBase, type StartingPreset } from './startingEQ'
 import { coalesceSave, openSessions, stale, writeFailed, type SaveMode, type SessionStore } from './sessionStore'
 import { preference } from './inference'
@@ -86,11 +90,13 @@ function useLayer(request: FitRequest | null, enabled: boolean) {
   return { layer, failed, retry: () => setFailure(null) }
 }
 
-const Studio = memo(function Studio({ session, title, update, shown, go, open, active, saved, muted }: {
-  saved: boolean; muted: boolean
+const Studio = memo(function Studio({ session, title, update, shown, go, open, active, saved, muted, trying, tried, onHeard, openEQ }: {
+  saved: boolean; muted: boolean; trying: boolean; tried: TriedEQ | null; onHeard: () => void; openEQ?: (id: string) => void
   session: Session; title: string; update: Update; shown: boolean; go: (next: Stage) => void; open: (dialog: Dialog) => void; active: boolean
 }) {
-  const { fit, upperHz, resume: stage = 'Sweep' } = session
+  // Trying a published EQ borrows Compare without moving the saved step.
+  const listeningSession = useMemo<Session>(() => trying ? { ...session, resume: 'Compare' } : session, [session, trying])
+  const { fit, upperHz } = session, { resume: stage = 'Sweep' } = listeningSession
   const base = useMemo(() => session.base.length ? new Float64Array(session.base) : idCurve, [session.base])
   const sweeping = stage === 'Sweep'
   // Sweep owns its live preview, including edits that have not been accepted.
@@ -122,7 +128,7 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   const manual = useMemo(() => sweeping ? emptyLayer : manualLayer(filters), [filters, manualLayer, sweeping])
   const compare = stage === 'Compare', exporting = stage === 'Export'
   const listening = stage === 'Balance' || stage === 'Fine tune' || compare
-  const needFile = compare || exporting
+  const needFile = compare && !trying || exporting
   const [scope, setScope] = useState<Scope>('both')
   // Only the file and its preview use the budget. Listening uses the original curves.
   const plan = useMemo(() => needFile ? exportPlan(corrected, preferred, manual, scope, fit, upperHz, imported) : null,
@@ -137,7 +143,11 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   const failed = first.failed || second.failed
   function retry() { first.retry(); second.retry() }
   const curves = { correction: corrected, preference: preferred, manual, compiled }
-  const comparison = useComparison(corrected, preferred, manual.gain, compiled, baseline, shown ? go : null, scope, !!session.reviews?.length, compare, imported?.stereo)
+  const shared = useMemo<SharedProfile | null>(() => tried && {
+    key: tried, name: tried.detail.name, description: tried.detail.model, curve: triedCurve(session, tried),
+  }, [tried, session.marks, session.reviews, session.sweepMode, fit, upperHz])
+  const comparison = useComparison(corrected, preferred, manual.gain, compiled, baseline, shown ? go : null, scope, !!session.reviews?.length, compare, imported?.stereo,
+    trying ? shared : undefined)
   useEffect(() => {
     if (!compare && !exporting) setScope('both')
   }, [compare, exporting])
@@ -150,10 +160,10 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
       <Sweep active={active && sweeping} {...{ session, update, base, go, open }} />
     </div>
     <div hidden={!listening}>
-      <Music active={active && listening} {...{ shown, session, update, compare, comparison, go, rawPreference, compensation, preferred, muted }}
-        correction={corrected} filters={filters} onFilters={onFilters} manual={manual.gain} />
+      <Music active={active && listening} {...{ shown, update, compare, comparison, go, rawPreference, compensation, preferred, muted, onHeard }}
+        session={listeningSession} correction={corrected} filters={filters} onFilters={onFilters} manual={manual.gain} />
     </div>
-    {exporting && <Export {...curves} {...{ session, title, upperHz, scope, setScope, go, failed, blocked, saved }} onImport={comparison.onImport}
+    {exporting && <Export {...curves} {...{ session, title, upperHz, scope, setScope, go, failed, blocked, saved, openEQ }} onImport={comparison.onImport}
       setUpperHz={upperHz => update({ upperHz })} configure={fit => update({ fit })} onSessionId={researchId => update({ researchId })} />}
   </>
 })
@@ -169,9 +179,16 @@ function App({ store }: { store: SessionStore }) {
   const generation = useRef(0)
   // Leave the studio unmounted on first visit. Returning to Start hides it
   // instead, so a paused sweep, a loaded song and a comparison survive.
-  const [studio, setStudio] = useState<'closed' | 'open' | 'hidden'>('closed')
+  const [studio, setStudio] = useState<'closed' | 'open' | 'hidden'>(() => cloud && linkedEQ(location.hash) ? 'hidden' : 'closed')
   const stage: Stage = studio === 'open' ? session.resume ?? 'Sweep' : 'Start'
-  const stats = useTraffic(stage, session)
+  // Trying published EQs isn't a step. It covers the current one until you leave.
+  const [trying, setTrying] = useState(() => cloud && !!linkedEQ(location.hash))
+  const [linked, setLinked] = useState(() => linkedEQ(location.hash))
+  const [tried, setTried] = useState<TriedEQ | null>(null)
+  const [heard, setHeard] = useState<ReadonlySet<string>>(() => new Set())
+  const model = useKnownModel(trying ? session.name : '')
+  const view = trying ? tryEQs : stage
+  const stats = useTraffic(trying ? 'Start' : stage, session)
   const researchEnabled = useResearchEnabled()
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [privacyOpen, setPrivacyOpen] = useState(false)
@@ -181,7 +198,7 @@ function App({ store }: { store: SessionStore }) {
   const liveLevel = useRef(initialVolume)
   const beforeMute = useRef(initialVolume)
   const main = useRef<HTMLElement>(null)
-  const previous = useRef(stage)
+  const previous = useRef<string>(view)
 
   const enqueue = useMemo(() => store.save ? coalesceSave(store.save) : null, [store.save])
   const persist = useCallback(async (next: Library, mode: SaveMode) => {
@@ -230,12 +247,12 @@ function App({ store }: { store: SessionStore }) {
   }, [])
   useLayoutEffect(() => {
     // Let each stage capture its playback cursor in its own layout effect first.
-    const stageChanged = previous.current !== stage
+    const stageChanged = previous.current !== view
     // The deck owns all music, including tab audio, until it deactivates.
     if (!player.playingMusic) player.stop()
     if (!stageChanged) return
-    previous.current = stage
-    document.title = `${stage} · Unveil EQ`
+    previous.current = view
+    document.title = `${view} · Unveil EQ`
     // Preserve focus if the new stage moved it to an editor. Safari doesn't
     // focus a tapped button, so focus can still be on main from the last stage.
     const focused = document.activeElement
@@ -243,16 +260,42 @@ function App({ store }: { store: SessionStore }) {
       main.current?.focus({ preventScroll: true })
       window.scrollTo(0, 0)
     }
-  }, [stage, dialog, visible])
+  }, [view, dialog, visible])
+  const leaveEQs = useCallback(() => {
+    setTrying(false)
+    setLinked(undefined)
+    setTried(null)
+    if (linkedEQ(location.hash)) history.replaceState(null, '', location.pathname + location.search)
+  }, [])
+  const openEQs = useCallback((id?: string) => {
+    setLinked(id)
+    setTrying(true)
+    setStudio(current => current === 'closed' ? 'hidden' : current)
+  }, [])
+  useEffect(() => {
+    if (!cloud) return
+    function follow() {
+      const id = linkedEQ(location.hash)
+      if (id) openEQs(id)
+    }
+    window.addEventListener('hashchange', follow)
+    return () => window.removeEventListener('hashchange', follow)
+  }, [openEQs])
+  const onHeard = useCallback(() => {
+    if (!tried || tried.detail.mine || heard.has(tried.detail.id)) return
+    const { id } = tried.detail
+    heardEQ(id).then(() => setHeard(previous => new Set(previous).add(id)), () => { /* Tries again the next time it plays. */ })
+  }, [tried, heard])
   const go = useCallback((next: Stage) => {
     if (device !== generation.current) return
+    leaveEQs()
     if (next === 'Start') {
       setStudio(current => current === 'open' ? 'hidden' : current)
     } else {
       if (next !== session.resume) update({ resume: next })
       setStudio('open')
     }
-  }, [device, session.resume, update])
+  }, [device, session.resume, update, leaveEQs])
   const openDialog = useCallback((next: Dialog) => {
     setPrivacyOpen(false)
     setDialog(next)
@@ -277,6 +320,7 @@ function App({ store }: { store: SessionStore }) {
   }, [dialog, privacyOpen])
   function activate(next: Library) {
     player.stop()
+    leaveEQs()
     current.current = next
     setLibrary(next)
     setDevice(++generation.current)
@@ -312,6 +356,11 @@ function App({ store }: { store: SessionStore }) {
     activate(next)
     void persist(next, 'transaction')
     return true
+  }
+  function keepEQ(eq: TriedEQ) {
+    const next = addSession(current.current, sharedSession(current.current.active.session, eq), eq.detail.name)
+    activate(next)
+    void persist(next, 'transaction')
   }
   function sessions() { openDialog('sessions') }
   function startOver() {
@@ -360,10 +409,11 @@ function App({ store }: { store: SessionStore }) {
       <div className="masthead">
         <div className="wordmark">{mark}<span>Unveil EQ</span></div>
         <nav aria-label="Tuning steps">{stages.map(name =>
-          <button key={name} data-step={name} aria-current={stage === name ? 'step' : undefined} onClick={() => go(name)}>
+          <button key={name} data-step={name} aria-current={view === name ? 'step' : undefined} onClick={() => go(name)}>
             {name}
           </button>)}</nav>
         <div className="appControls">{output}
+          {cloud && <button className="ghost sessionsButton tryButton" aria-current={trying ? 'page' : undefined} onClick={() => trying ? leaveEQs() : openEQs()}>{tryEQs}</button>}
           <button className="ghost sessionsButton" aria-haspopup="dialog" onClick={sessions}>Sessions</button>
           <button className="icon ghost" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={() => openDialog('settings')}><Icon name="settings" size={20} /></button>
           <ThemeButton />
@@ -374,13 +424,15 @@ function App({ store }: { store: SessionStore }) {
         </div>
       </div>
     </header>
-    <main ref={main} tabIndex={-1} aria-label={stage} data-step={stage}>
+    <main ref={main} tabIndex={-1} aria-label={view} data-step={trying ? 'Compare' : stage}>
       {warning && <p className="notice" role="alert">{warning} {warning !== stale && 'Download your work in Sessions before leaving.'}</p>}
-      {stage === 'Start' && <Welcome {...{ session, go, title, startOver }} choose={() => openDialog('headphones')} privacy={openPrivacy} />}
-      {studio !== 'closed' && <div hidden={studio === 'hidden'}>
-        <Studio key={device} {...{ session, title, update, go }} shown={studio === 'open'} open={openDialog} muted={level === 0}
+      {trying && <TryEQs {...{ model, linked, tried, heard }} swept={session.marks.length > 0} compare={setTried} use={keepEQ} back={leaveEQs} backTo={stage} />}
+      {view === 'Start' && <Welcome {...{ session, go, title, startOver }} choose={() => openDialog('headphones')} privacy={openPrivacy} />}
+      {studio !== 'closed' && <div hidden={studio === 'hidden' && !trying}>
+        <Studio key={device} {...{ session, title, update, go }} shown={studio === 'open' || trying} open={openDialog} muted={level === 0}
+          {...{ trying, onHeard }} tried={trying && tried?.model === model ? tried : null} openEQ={cloud ? openEQs : undefined}
           saved={stage === 'Export' && !!store.save && !unsaved && !warning}
-          active={studio === 'open' && !dialog && (visible || player.playingLive)} />
+          active={(studio === 'open' || trying) && !dialog && (visible || player.playingLive)} />
       </div>}
     </main>
     {dialog && <Modal key={dialog} title={titles[dialog]} close={close}>
@@ -398,6 +450,7 @@ function App({ store }: { store: SessionStore }) {
           <p>To avoid counting you twice, this browser remembers the last day you used each feature. Turning statistics off clears those dates and discards any unsent counts. We don’t store user IDs or IP addresses in the statistics.</p>
           <p>Music counts cover files, tab playback, captured loops and clicks on featured tracks and the playlist. We don’t collect file names, tab titles or browsing history.</p>
           <p>Loading a headphone measurement requests it from GitHub.</p>
+          <p>If you publish an EQ, we store it with its name, your nickname and your headphone model, and everyone can see them. Publishing an EQ, or playing, liking or reporting one in {tryEQs}, sets a cookie with a random ID so each browser counts once.</p>
         </div>
       </details>}
       {dialog === 'sessions' && <Sessions {...{ library, apply, pending, warning }} damaged={store.damaged}

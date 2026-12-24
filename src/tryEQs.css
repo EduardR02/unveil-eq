@@ -1,0 +1,55 @@
+.te { margin-bottom: 24px }
+.te-note { margin-block: 12px; font-size: 14px }
+.te-note.row { justify-content: flex-start }
+/* Long lists scroll on their own, so the player stays in reach below. */
+.te-list { max-height: max(320px, 46svh); overflow-y: auto; overscroll-behavior: contain; padding: 8px; border-radius: 28px; background: var(--panel); scrollbar-width: thin }
+.te-empty { margin-block: 12px; padding: 24px 28px }
+.te-empty h2 { padding: 0 0 8px; font-size: 17px; color: var(--ink) }
+.te-empty p + p { margin-top: 4px }
+.te-list:not(.te-empty) h2 { padding: 12px 16px 6px; font-size: 14px; font-weight: 650; letter-spacing: 0; color: var(--muted) }
+.te-list ul { list-style: none; margin: 0; padding: 0 }
+.te-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto auto; gap: 2px 16px;
+  width: 100%; min-height: 52px; padding: 10px 16px; border-radius: 20px;
+  background: transparent; text-align: left; overflow-wrap: anywhere;
+}
+.te-row:focus-visible { outline-offset: -2px }
+.te-row > svg { color: var(--muted) }
+.te-row[aria-expanded='true'] > svg { transform: rotate(180deg) }
+.te-row small { font-weight: 500 }
+.te-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; font-size: 15px }
+.te-about { display: flex; flex-wrap: wrap; gap: 0 14px }
+.te-about span:last-child { color: var(--soft) }
+.te-likes { font-variant-numeric: tabular-nums; white-space: nowrap }
+/* The EQ on B. */
+.te-list [data-current] .te-name strong { color: var(--pink) }
+.te-body { padding: 4px 16px 18px }
+.te-body > p { margin-top: 10px; font-size: 14px }
+.te-graph { --eq-height: 130px; max-width: 640px }
+.te-graph .eq-plot { cursor: default }
+.te-graph .eq-shared { color: var(--pink-line) }
+.te-graph .eq-gain::before { width: 100%; background: var(--rule) }
+.te-graph .eq-gain::after { display: none }
+.te-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
+.te-actions > span { flex: 1 1 200px; font-size: 14px }
+.te-actions [aria-pressed='true'] { color: var(--pink) }
+.te-actions [aria-pressed='true'] svg { fill: currentColor }
+.te-actions .te-danger { color: var(--danger); background: var(--danger-bg) }
+.te-link { flex: 1 1 240px }
+.te-publish label { display: grid; gap: 8px; font-size: 15px; font-weight: 680 }
+.te-publish input { width: 100% }
+.te-publish .te-graph { margin-top: 8px }
+
+.tryButton { white-space: nowrap }
+.tryButton[aria-current] { color: var(--lilac); background: color-mix(in srgb, var(--lilac-fill) calc(var(--tint) * .62), transparent) }
+@media (max-width: 720px) {
+  .te-row { grid-template-columns: minmax(0, 1fr) auto auto }
+  .te-about { grid-row: 2; grid-column: 1 / -1 }
+}
+/* Make room for the extra button in the header. */
+@media (max-width: 510px) {
+  .appControls:has(.tryButton) :is(.button:has(.github), .masterLevel > span) { display: none }
+}
+@media (max-width: 400px) {
+  .appControls:has(.tryButton) .masterLevel input { width: 40px }
+}

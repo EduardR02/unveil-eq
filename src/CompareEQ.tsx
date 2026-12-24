@@ -10,14 +10,18 @@ type Imported = { name: string } & MusicProfile
 type Profile = { name: string; description: string; curve: Curve | null; right?: Curve }
 type Pair = [number, number]
 type Selection = { pair: Pair; uploaded: boolean }
+// A published EQ picked in the Try EQs view. Each pick has its own key.
+export type SharedProfile = Profile & { key: object }
 export type LoadEQ = (profile: Imported) => void
 export type Comparison = Selection & {
   profiles: Profile[]; setPair: (pair: Pair) => void
   total: Curve; withoutManual: Curve; onImport: LoadEQ | null
+  trying: boolean; shared: { key: object; index: number } | null
 }
 
 const original: Selection = { pair: [0, 1], uploaded: false }
 const starting: Selection = { pair: [4, 1], uploaded: false }
+const noShared: Profile = { name: '', description: '', curve: null }
 
 function distinct(curve: Curve | null, stereo: Curve | undefined, ...others: (Curve | null)[]) {
   if (!curve || (!stereo && sameShape(curve, idCurve))) return null
@@ -26,7 +30,8 @@ function distinct(curve: Curve | null, stereo: Curve | undefined, ...others: (Cu
 
 // Keep comparison files and the selected pair in the studio, not in the saved tuning.
 export function useComparison(correction: Curve, preference: Curve, manual: Curve | null, compiled: Compiled | null, baseline: Curve | null,
-  go: ((stage: Stage) => void) | null, scope: Scope, reviewed: boolean, compare = true, stereo?: Curve): Comparison {
+  go: ((stage: Stage) => void) | null, scope: Scope, reviewed: boolean, compare = true, stereo?: Curve,
+  shared?: SharedProfile | null): Comparison { // undefined outside the Try EQs view, null before an EQ is picked
   const [imports, setImports] = useState<(Imported & { file: string; description: string })[]>([])
   const [requested, select] = useState<Selection | null>(null)
   const withoutManual = useMemo(() => add(correction, preference), [correction, preference])
@@ -65,8 +70,8 @@ export function useComparison(correction: Curve, preference: Curve, manual: Curv
     name: `Export · ${scopes[scope]}`, description: 'Exported filters',
     ...(fitted && stereo && (scope === 'both' || scope === 'correction') ? channels(fitted, stereo) : { curve: fitted }),
   }), [scope, fitted, stereo])
-  const firstImport = builtIn.length + 1
-  const profiles = useMemo(() => builtIn.concat(exported, imports), [builtIn, exported, imports])
+  const sharedIndex = builtIn.length + 1, firstImport = sharedIndex + 1
+  const profiles = useMemo(() => builtIn.concat(exported, shared ?? noShared, imports), [builtIn, exported, shared, imports])
   const onImport: LoadEQ | null = go && (profile => {
     // Reopen the same EQ without duplicating it, but keep distinct versions of e.g. config.txt.
     const { name: file, curve, right } = profile
@@ -81,12 +86,21 @@ export function useComparison(correction: Curve, preference: Curve, manual: Curv
     go('Compare')
   })
   // Keep the requested pair while a preview refits, but never render a hidden selection.
-  const selection = requested ?? (headphones ? starting : original)
+  // The Try EQs view has its own pair, so opening it doesn't change the one in Compare.
+  const trying = shared !== undefined, key = shared?.key ?? null, hasTuning = !!tuning
+  const [chosen, choose] = useState<{ key: object | null; selection: Selection } | null>(null)
+  const picked = useMemo<Selection | null>(() => key && { pair: [hasTuning ? 1 : 0, sharedIndex], uploaded: false }, [key, hasTuning, sharedIndex])
+  const selection = (trying ? chosen?.key === key ? chosen.selection : picked : requested) ?? (headphones ? starting : original)
   const fallback = compare && selection.pair.some(i => !profiles[i].curve)
     ? Math.max(0, profiles.findIndex((profile, i) => i > 0 && profile.curve)) : null
   const current = useMemo<Selection>(() => fallback === null ? selection : { pair: [0, fallback], uploaded: false },
     [fallback, selection])
-  return { profiles, ...current, setPair: pair => select({ pair, uploaded: false }), total, withoutManual, onImport }
+  function setPair(pair: Pair) {
+    const next = { pair, uploaded: false }
+    if (trying) choose({ key, selection: next })
+    else select(next)
+  }
+  return { profiles, ...current, setPair, total, withoutManual, onImport, trying, shared: key && { key, index: sharedIndex } }
 }
 
 export function CompareEQ({ onImport }: { onImport: LoadEQ }) {

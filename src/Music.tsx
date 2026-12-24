@@ -31,6 +31,7 @@ type MusicProps = {
   session: Session; update: Update; correction: Curve; rawPreference: Curve; compensation: Curve; preferred: Curve; comparison: Comparison
   filters: ManualFilter[]; onFilters: (next: ManualFilter[], preview?: boolean) => void; manual: Curve | null
   active: boolean; shown: boolean; muted: boolean; compare: boolean; go: (stage: Stage) => void
+  onHeard?: () => void // The published EQ has played for a few seconds.
 }
 type Probe = { direction: number[]; fineTune: boolean; range?: ChoiceRange }
 type FineStep = {
@@ -48,6 +49,7 @@ type Trial = {
 }
 const letters = ['A', 'B', 'X'] as const
 const sides = [0, 1] as const
+const heardMs = 3000
 const matchKey = 'eq.musicMatchMode'
 const matchNames: Record<MatchMode, string> = { adaptive: 'Adaptive', full: 'Full', off: 'Off', manual: 'Manual' }
 const matchModes = Object.keys(matchNames) as MatchMode[]
@@ -190,9 +192,9 @@ function ManualLevel({ value, change }: { value: number; change: (db: number) =>
   </div>
 }
 
-export function Music({ session, update, correction, rawPreference, compensation, preferred, comparison, filters, onFilters, manual, active, shown, muted, compare, go }: MusicProps) {
+export function Music({ session, update, correction, rawPreference, compensation, preferred, comparison, filters, onFilters, manual, active, shown, muted, compare, go, onHeard }: MusicProps) {
   const { choices, seed, balanceEnd, resume, upperHz, marks, reviews } = session
-  const { profiles, pair, setPair, total, withoutManual, onImport, uploaded } = comparison
+  const { profiles, pair, setPair, total, withoutManual, onImport, uploaded, trying, shared } = comparison
   const pairRow = useRef<HTMLDivElement>(null)
   const pointerButton = useRef<HTMLButtonElement | null>(null)
   const onBalance = resume === 'Balance', fine = resume === 'Fine tune'
@@ -364,11 +366,14 @@ export function Music({ session, update, correction, rawPreference, compensation
   const selected = side === null ? null : ordered[side]
   const curve = selected ? selected.curve : pad && !hearSaved ? padCurve : balance
   const empty = compare && pair[0] === pair[1]
+  // In Try EQs, music can be added before an EQ is picked.
+  const idle = empty && !trying
   const alternate = diff && !empty ? (selected === left ? diff.b : diff.a) : undefined
   // A new draw or label matters even if it resolves to the same EQ (including X).
   const blindCue = useMemo(() => trial && trial.vote === null ? Symbol() : undefined, [trial, channel])
-  // Keep the same excerpt when moving from solo to a full-mix adjustment.
-  const focus = pad?.horizontal ?? checkedPair?.focus ?? (compare ? diff?.focus : onBalance ? direction : undefined)
+  // Keep the same excerpt when moving from solo to a full-mix adjustment,
+  // or from one published EQ to the next.
+  const focus = pad?.horizontal ?? checkedPair?.focus ?? (compare ? trying ? undefined : diff?.focus : onBalance ? direction : undefined)
   const playing = useMemo<MusicProfile>(() => {
     if (!stereo || !curve) return { curve: curve ?? idCurve, right: selected?.right }
     if (curve === endpoints.center.curve) return listeningPair.center
@@ -376,7 +381,7 @@ export function Music({ session, update, correction, rawPreference, compensation
     if (curve === endpoints.b.curve) return listeningPair.b
     return channels(curve, stereo)
   }, [curve, selected?.right, stereo, endpoints, listeningPair])
-  const deck = useDeck(active && !!curve && !empty, muted, resume, playing.curve, focus ?? idCurve, match, playing.right,
+  const deck = useDeck(active && !!curve && !idle, muted, resume, playing.curve, focus ?? idCurve, match, playing.right,
     exploring ? selection : null, alternate, firstRound && !complete && !last && !manual, !!review || !!pad, pad?.vertical, blindCue)
   const soloActive = useRef(false)
   soloActive.current = deck.solo
@@ -413,6 +418,27 @@ export function Music({ session, update, correction, rawPreference, compensation
     pairRow.current.focus({ preventScroll: true })
     pairRow.current.scrollIntoView({ block: 'center' })
   }, [pair, uploaded])
+
+  const sharedKey = shared?.key
+  useLayoutEffect(() => {
+    if (!sharedKey) return
+    setTrial(null); setHeard(0); setChannel(1)
+    pairRow.current?.scrollIntoView({ block: 'nearest' })
+    void deck.start()
+  }, [sharedKey])
+  // Count time on the published EQ across A/B switches. In a blind test, wait for the answer.
+  const playingShared = !!shared && deck.audible && !blindCue && side !== null && pair[trial?.flip ? 1 - side : side] === shared.index
+  const sharedTime = useRef<{ key?: object; ms: number }>({ ms: 0 })
+  useEffect(() => {
+    if (!playingShared || !onHeard) return
+    if (sharedTime.current.key !== sharedKey) sharedTime.current = { key: sharedKey, ms: 0 }
+    const time = sharedTime.current, since = performance.now()
+    const timer = window.setTimeout(onHeard, Math.max(0, heardMs - time.ms))
+    return () => {
+      clearTimeout(timer)
+      time.ms += performance.now() - since
+    }
+  }, [playingShared, sharedKey, onHeard])
 
   useLayoutEffect(() => {
     // Never carry an unfinished comparison into a different stage.
@@ -692,15 +718,15 @@ export function Music({ session, update, correction, rawPreference, compensation
     }
   })
   useEffect(() => {
-    if (!active || empty) return
+    if (!active || idle) return
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [active, empty])
+  }, [active, idle])
 
   if (deck.choosing) return deck.panel
 
   const spectrum = fine && deck.audible && <MusicSpectrum />
-  const addEQ = compare && onImport && !trial && <CompareEQ key={`${pair[0]}:${pair[1]}`}
+  const addEQ = compare && !trying && onImport && !trial && <CompareEQ key={`${pair[0]}:${pair[1]}`}
     onImport={profile => { changeTest(null); onImport(profile) }} />
   // Only the digits may change while a slider moves, never the place of the words around them.
   const playback = <span className="mu-playing" data-side={currentSide}>
@@ -752,7 +778,7 @@ export function Music({ session, update, correction, rawPreference, compensation
   return <div className="mu" data-fine={fine || undefined} onBlurCapture={() => { pointerButton.current = null }}
     onClickCapture={e => { pointerButton.current = e.detail ? (e.target as Element).closest('button') : null }}>
     <div className="mu-screen">
-    <header className="stage-head">
+    {!trying && <header className="stage-head">
       <div className="row wrap mu-title">
         <h1 ref={heading} tabIndex={-1}>{compare ? 'Compare' : fine ? 'Fine tune' : 'Balance'}</h1>
         {result}
@@ -784,9 +810,9 @@ export function Music({ session, update, correction, rawPreference, compensation
         {playlist}
         {!unchanged && <button onClick={() => go('Export')}>Export tuning <Icon name="next" /></button>}
       </div>}
-    </header>
+    </header>}
     {atCapacity && !compare && !review && !pad && <p role="status">This session has reached the limit of {choiceLimit} listening choices. Undo a choice or use Sessions → Retry Balance to start a copy with your sweep marks.</p>}
-    {empty ? <p>Your tuning matches the original.</p> : deck.panel}
+    {idle ? <p>Your tuning matches the original.</p> : deck.panel}
     {onBalance && !review && audibleMarks.some(Boolean) && <SweepStrength session={session} update={update} />}
     {pad ? <section className="mu-listen">
       <div className="row wrap mu-question">
@@ -913,7 +939,7 @@ export function Music({ session, update, correction, rawPreference, compensation
         </div>
       </div>
       {keys}
-    </section> : empty ? <div className="row wrap mu-empty">
+    </section> : empty ? trying ? <p>Open an EQ above and click Compare to hear it.</p> : <div className="row wrap mu-empty">
       {addEQ}
       <button onClick={() => go('Balance')}>Go to Balance <Icon name="next" /></button>
     </div> : <section className="mu-listen">

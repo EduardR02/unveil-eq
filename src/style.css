@@ -310,10 +310,7 @@ input[aria-invalid='true'] { box-shadow: inset 0 0 0 1.5px var(--warn) }
   .seg button:not(:disabled):not([aria-pressed='true']):hover { color: var(--fg); background-color: var(--wash) }
   .masthead nav button:not([aria-current]):hover { color: var(--step); background-color: color-mix(in srgb, var(--step-fill) 8%, transparent) }
 }
-@media (max-width: 1200px) {
-  .masthead nav button { padding-inline: 11px }
-}
-@media (max-width: 1080px) {
+@media (max-width: 1240px) {
   :root { --header-height: 104px }
   .masthead { grid-template-columns: 1fr auto; gap: 0; align-content: center; padding-top: 4px }
   .masthead nav { grid-area: 2 / 1 / auto / -1; margin-inline: -10px }

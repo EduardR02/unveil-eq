@@ -1,0 +1,94 @@
+import { useEffect, useId, useMemo, useState } from 'react'
+import { useKnownModel } from './ModelPicker'
+import type { Session } from './session'
+import { byLimit, cleanName, nameKey, nameLimit, summarize, type PublishError, type SharedDetail, type SharedSummary } from './sharedEQ'
+import { listEQs, publishEQ, SharedError } from './sharedAPI'
+import { curveProblem, publishProblem, toSharedEQ, tryEQs } from './sharedSession'
+import { CopyLink, SharedGraph } from './TryEQs'
+import { Modal } from './ui'
+
+const nicknameKey = 'eq.nickname'
+function savedNickname() {
+  try { return localStorage.getItem(nicknameKey) ?? '' } catch { return '' }
+}
+
+const problems: Record<PublishError | 'limit' | 'failed', string> = {
+  name: 'Choose another name. Links and offensive words aren’t allowed.',
+  by: 'Choose another nickname. Links and offensive words aren’t allowed.',
+  taken: 'There’s already an EQ with this name for your headphones. Choose another name.',
+  curve: curveProblem,
+  limit: 'Too many requests. Wait a minute and try again.',
+  failed: 'Couldn’t publish your EQ. Try again.',
+}
+
+export function Publish({ session, close, openEQ }: { session: Session; close: () => void; openEQ: (id: string) => void }) {
+  const model = useKnownModel(session.name)
+  const eq = useMemo(() => ({ ...toSharedEQ(session), model: model ?? session.name }), [session, model])
+  const reason = useMemo(() => publishProblem(session, eq), [session, eq])
+  const graph = useMemo(() => summarize(eq).graph, [eq])
+  const [previous, setPrevious] = useState<SharedSummary>()
+  const [name, setName] = useState('')
+  const [by, setBy] = useState(savedNickname)
+  const [error, setError] = useState<keyof typeof problems | null>(null)
+  const [sending, setSending] = useState(false)
+  const [published, setPublished] = useState<SharedDetail>()
+  const hint = useId()
+
+  useEffect(() => {
+    if (!model || reason) return
+    const request = new AbortController()
+    listEQs(model, request.signal).then(({ eqs }) => {
+      const own = eqs.find(eq => eq.mine && eq.model === model)
+      setPrevious(own)
+      if (own) setName(name => name || own.name)
+    }, () => { /* Publishing still works without the prefilled name. */ })
+    return () => request.abort()
+  }, [model, reason])
+
+  async function submit() {
+    const title = cleanName(name, nameLimit), nickname = cleanName(by, byLimit)
+    if (!title || !nameKey(title)) return setError('name')
+    if (nickname === null) return setError('by')
+    setError(null)
+    setSending(true)
+    try {
+      setPublished(await publishEQ({ name: title, by: nickname, eq }))
+      try { localStorage.setItem(nicknameKey, nickname) } catch { /* Ask again next time. */ }
+    } catch (e) {
+      const { status, field } = e instanceof SharedError ? e : { status: 0, field: undefined }
+      setError(field && Object.hasOwn(problems, field) ? field : status === 429 ? 'limit' : 'failed')
+    }
+    setSending(false)
+  }
+
+  return <Modal title={published ? 'EQ published' : 'Publish your EQ'} close={close}>
+    {published ? <>
+      <p>{published.name} · {published.model}</p>
+      <div className="te-actions">
+        <CopyLink id={published.id} />
+        <button className="primary" onClick={() => openEQ(published.id)}>Open {tryEQs}</button>
+      </div>
+    </> : reason ? <p>{reason}</p> : <form className="te-publish stack" onSubmit={event => {
+      event.preventDefault()
+      if (!sending) void submit()
+    }}>
+      <div>
+        <h3>{eq.model}</h3>
+        <SharedGraph graph={graph} />
+      </div>
+      <label>Name
+        <input type="text" required maxLength={nameLimit} placeholder="Warm with soft treble" value={name}
+          aria-invalid={error === 'name' || error === 'taken'} aria-describedby={hint} onChange={e => { setName(e.target.value); setError(null) }} />
+      </label>
+      <label>Nickname (optional)
+        <input type="text" maxLength={byLimit} autoComplete="nickname" value={by}
+          aria-invalid={error === 'by'} aria-describedby={hint} onChange={e => { setBy(e.target.value); setError(null) }} />
+      </label>
+      <small id={hint}>{error ? <span role="alert">{problems[error]}</span> : <>
+        Everyone can see the EQ, its name, your nickname and your headphone model. Your sweep corrections aren’t included.
+        {previous && ` This replaces “${previous.name}”.`}
+      </>}</small>
+      <button type="submit" className="primary" disabled={sending || !model || !name.trim()}>{sending ? 'Publishing…' : 'Publish'}</button>
+    </form>}
+  </Modal>
+}

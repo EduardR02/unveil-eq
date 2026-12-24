@@ -10,6 +10,7 @@ import { countAction } from './traffic'
 import type { Action } from './activity'
 import { Icon, UpperLimit, validUpperLimit } from './ui'
 import { CompareEQ, type LoadEQ } from './CompareEQ'
+import { Publish } from './Publish'
 import { channels } from './musicProfile'
 import './export.css'
 
@@ -21,6 +22,7 @@ type Props = {
   scope: Scope; setScope: (scope: Scope) => void
   upperHz?: number; setUpperHz: (upperHz?: number) => void
   onSessionId?: (id: string) => void
+  openEQ?: (id: string) => void // Only where EQs can be published.
 }
 type Trace = { label: string; tone: 'fit' | 'target' | 'fit-right' | 'target-right' | 'correction' | 'preference' | 'manual' | 'error'; curve: Curve }
 
@@ -68,7 +70,7 @@ function LimitForm({ upperHz, setUpperHz, hasManual, imported }: Pick<Props, 'up
   </form>
 }
 
-export function Export({ session, saved, title, correction, preference, manual, compiled, failed, blocked, configure, go, onImport, scope, setScope, upperHz, setUpperHz, onSessionId }: Props) {
+export function Export({ session, saved, title, correction, preference, manual, compiled, failed, blocked, configure, go, onImport, scope, setScope, upperHz, setUpperHz, onSessionId, openEQ }: Props) {
   const imported = session.startingTarget === 'Imported'
   const canSplit = imported && scope === 'both'
   const stereo = imported && (scope === 'both' || scope === 'correction') ? session.stereo : undefined
@@ -92,6 +94,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
     if (pending) configure({ ...session.fit, customLimit: draft })
     setDraft(undefined)
   }
+  const [publishing, setPublishing] = useState(false)
   const [showLayers, setShowLayers] = useState(false)
   const actions = useRef<HTMLDivElement>(null)
   const guide = useRef<HTMLDetailsElement>(null)
@@ -246,6 +249,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
         </> : <>
           <button className="ghost" aria-label="Back to Compare" onClick={() => go('Compare')}><Icon name="back" /><span>Compare</span></button>
           <button disabled={!text || pending} onClick={copy} aria-live="polite"><Icon name={copied ? 'check' : 'copy'} />{copied ? 'Copied' : 'Copy text'}</button>
+          {openEQ && <button aria-haspopup="dialog" onClick={() => setPublishing(true)}><Icon name="upload" />Publish</button>}
           <button className="primary" disabled={!text || pending} onClick={download}><Icon name="download" />Download .txt</button>
         </>}
       </div>
@@ -396,5 +400,6 @@ export function Export({ session, saved, title, correction, preference, manual, 
       <p>The file includes a preamp. Turn off other EQs and apply this file only once. Restore your backup to undo.</p>
     </details>}
     {!flat && onImport && <CompareFile onImport={onImport} />}
+    {publishing && openEQ && <Publish session={session} close={() => setPublishing(false)} openEQ={openEQ} />}
   </div>
 }

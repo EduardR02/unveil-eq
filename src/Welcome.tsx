@@ -28,8 +28,9 @@ const artwork = {
   hd800: illustration(hd800),
 }
 
-export function Welcome({ session, title, go, choose, startOver, privacy }: {
+export function Welcome({ session, title, go, choose, startOver, privacy, tryEQs }: {
   session: Session; title: string; go: (stage: Stage) => void; choose: () => void; startOver: () => void; privacy?: () => void
+  tryEQs?: () => void
 }) {
   const { name, base, resume, marks, choices } = session
   const rounds = guidedCount(choices)
@@ -75,6 +76,7 @@ export function Welcome({ session, title, go, choose, startOver, privacy }: {
         <button className="start-next" onClick={() => go(hasProgress ? resume : 'Sweep')}>
           {hasProgress ? `Resume ${resume}` : 'Start tuning'}<Icon name="next" size={22} />
         </button>
+        {tryEQs && <button className="start-try" onClick={tryEQs}><Icon name="headphones" size={18} />Try other people’s EQs</button>}
         {hasProgress || selected ? <div className="start-secondary">
           <button className="ghost" onClick={startOver} title="Keep this tuning in Sessions and start a new one">
             <Icon name="rewind" size={17} />Start over

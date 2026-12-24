@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
 import { flat, hz, type Curve } from '../src/grid'
-import { cleanName, decodeSharedEQ, graphPoints, nameKey, pack, safeCurve, sharedCurve, summarize, unpack,
+import { cleanName, decodeSharedEQ, graphPoints, nameKey, pack, safeCurve, sharedCurve, graphOf, unpack,
   type SharedDetail, type SharedEQ, type SharedList } from '../src/sharedEQ'
 import worker from '../worker'
 import { allowedName } from '../worker/names'
@@ -73,12 +73,11 @@ function setup() {
 
 test('the format round-trips, summarizes the full EQ and rejects anything malformed', () => {
   const shape = curve(f => 5 * Math.sin(Math.log2(f)))
-  expect(Math.max(...unpack(pack(shape)).map((v, i) => Math.abs(v - shape[i])))).toBeLessThan(0.05)
+  expect(Math.max(...unpack(pack(shape)).map((v, i) => Math.abs(v - shape[i])))).toBeLessThan(0.0006)
   expect(decodeSharedEQ(JSON.parse(JSON.stringify(eq())))).toEqual(eq())
-  const { graph, bands } = summarize(eq())
+  const graph = graphOf(eq())
   expect(graph).toHaveLength(graphPoints)
   expect(graph[0]).toBe(40)
-  expect(bands[0]).toBeGreaterThan(bands[1])
 
   for (const change of [{ model: '' }, { start: 'Other' }, { base: [] }, { start: 'Diamond' }, { preference: [1, 2] },
     { preference: eq().preference.map(v => v + 0.5) }, { manual: [null] }, { manual: [{ type: 'PK', freq: 1000, gain: 40, q: 1 }] }]) {
@@ -212,9 +211,9 @@ test('the list puts the model first, then ranks, and always includes your own', 
   expect(eqs[0]).not.toHaveProperty('eq')
 
   const row = db.query('SELECT * FROM shared_eqs WHERE id = ?').get(plain.id) as Record<string, string>
-  const insert = db.query(`INSERT INTO shared_eqs (id, owner, model, name, name_key, author, published, data, graph, bands)
-    VALUES (?, ?, ?, 'x', ?, '', ?, '{}', ?, ?)`)
-  for (let i = 0; i < 120; i++) insert.run(`id${i}`, `owner${i}`, models[2], `x${i}`, Date.now() + 1000, row.graph, row.bands)
+  const insert = db.query(`INSERT INTO shared_eqs (id, owner, model, name, name_key, author, published, data, graph)
+    VALUES (?, ?, ?, 'x', ?, '', ?, '{}', ?)`)
+  for (let i = 0; i < 120; i++) insert.run(`id${i}`, `owner${i}`, models[2], `x${i}`, Date.now() + 1000, row.graph)
   const full = await author.list(models[2])
   expect(full.total).toBe(124)
   expect(full.eqs).toHaveLength(101)

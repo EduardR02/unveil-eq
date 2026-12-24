@@ -1,4 +1,4 @@
-import { byLimit, cleanName, decodeSharedEQ, nameKey, nameLimit, safeCurve, sharedCurve, summarize,
+import { byLimit, cleanName, decodeSharedEQ, nameKey, nameLimit, safeCurve, sharedCurve, graphOf,
   type PublishError, type SharedDetail, type SharedList, type SharedSummary } from '../src/sharedEQ'
 import { allowedName } from './names'
 // @ts-expect-error Bun and Wrangler both import .txt files as strings.
@@ -15,7 +15,7 @@ export type Database = {
 }
 type Row = {
   id: string; owner: string; name: string; author: string; model: string; day: string
-  graph: string; bands: string; likes: number; liked: number
+  graph: string; likes: number; liked: number
 }
 
 // The model is shown to others too, so it can't be free text.
@@ -30,7 +30,7 @@ const hex = (bytes: Uint8Array) => Array.from(bytes, b => b.toString(16).padStar
 
 // ?1 is always the caller. Owners still see their own hidden EQs.
 const rows = (columns = '', where = '') => `SELECT e.id, e.owner, e.name, e.author, e.model, e.published,
-    date(e.published / 1000, 'unixepoch') AS day, e.graph, e.bands, ${columns}
+    date(e.published / 1000, 'unixepoch') AS day, e.graph, ${columns}
     count(l.eq_id) AS heard, coalesce(sum(l.liked), 0) AS likes, coalesce(max(l.liked AND l.browser = ?1), 0) AS liked
   FROM shared_eqs e LEFT JOIN shared_listeners l ON l.eq_id = e.id
   WHERE (e.hidden = 0 OR e.owner = ?1) ${where} GROUP BY e.id`
@@ -38,7 +38,7 @@ const rows = (columns = '', where = '') => `SELECT e.id, e.owner, e.name, e.auth
 const summary = (row: Row, browser: string): SharedSummary => ({
   id: row.id, name: row.name, by: row.author, model: row.model, day: row.day,
   likes: row.likes, liked: !!row.liked, mine: row.owner === browser,
-  graph: JSON.parse(row.graph), bands: JSON.parse(row.bands),
+  graph: JSON.parse(row.graph),
 })
 
 async function list(db: Database, browser: string, model: string) {
@@ -69,19 +69,19 @@ async function publish(db: Database, browser: string, body: unknown) {
   const eq = decodeSharedEQ(request.eq)
   if (!eq || !models.has(eq.model) || !safeCurve(sharedCurve(eq))) return failed(422, 'curve')
 
-  const data = JSON.stringify(eq), { graph, bands } = summarize(eq), now = Date.now()
-  const values = [name, key, by, now, data, JSON.stringify(graph), JSON.stringify(bands), browser, eq.model]
+  const data = JSON.stringify(eq)
+  const values = [name, key, by, Date.now(), data, JSON.stringify(graphOf(eq)), browser, eq.model]
   const changed = 'eq_id IN (SELECT id FROM shared_eqs WHERE owner = ? AND model = ? AND data <> ?)'
   try {
     // One transaction. A name that is already taken also undoes the deletes.
     await db.batch([
       db.prepare(`DELETE FROM shared_listeners WHERE ${changed}`).bind(browser, eq.model, data),
       db.prepare(`DELETE FROM shared_reports WHERE ${changed}`).bind(browser, eq.model, data),
-      db.prepare(`UPDATE shared_eqs SET name = ?, name_key = ?, author = ?, published = ?, data = ?, graph = ?, bands = ?
+      db.prepare(`UPDATE shared_eqs SET name = ?, name_key = ?, author = ?, published = ?, data = ?, graph = ?
         WHERE owner = ? AND model = ?`).bind(...values),
-      db.prepare(`INSERT INTO shared_eqs (name, name_key, author, published, data, graph, bands, owner, model, id)
-        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
-        WHERE NOT EXISTS (SELECT 1 FROM shared_eqs WHERE owner = ?8 AND model = ?9)`).bind(...values, crypto.randomUUID()),
+      db.prepare(`INSERT INTO shared_eqs (name, name_key, author, published, data, graph, owner, model, id)
+        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
+        WHERE NOT EXISTS (SELECT 1 FROM shared_eqs WHERE owner = ?7 AND model = ?8)`).bind(...values, crypto.randomUUID()),
     ])
   } catch (error) {
     if (/UNIQUE constraint failed.*name_key/.test(String(error))) return failed(409, 'taken')

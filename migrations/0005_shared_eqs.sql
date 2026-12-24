@@ -9,7 +9,6 @@ CREATE TABLE shared_eqs (
   published INTEGER NOT NULL, -- ms
   data TEXT NOT NULL,
   graph TEXT NOT NULL,
-  bands TEXT NOT NULL,
   hidden INTEGER NOT NULL DEFAULT 0,
   UNIQUE (owner, model),
   UNIQUE (model, name_key)

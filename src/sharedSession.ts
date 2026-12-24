@@ -3,7 +3,7 @@ import { diamond } from './diamond'
 import { preference } from './inference'
 import { createManualLayer } from './manual'
 import { defaultSweepMode, fresh, startingFit, type Session } from './session'
-import { carryOver, pack, safeCurve, sharedCurve, type SharedDetail, type SharedEQ, type SharedSummary } from './sharedEQ'
+import { carryOver, pack, safeCurve, sharedCurve, type SharedDetail, type SharedEQ } from './sharedEQ'
 import { reviewedLayers } from './sweepReview'
 import { limitEQ } from './upperEQ'
 
@@ -28,7 +28,7 @@ export function sharedSession(session: Session, { detail: { eq }, model, from, t
   const carried = carryOver({ ...eq, manual: [] }, model, from, to)
   const base = carried.some(Boolean) ? Array.from(carried, db => clamp(db, -36, 36)) : []
   return {
-    ...fresh(), name, base, marks, pass, settings, upperHz, fit: startingFit(fit, undefined),
+    ...fresh(), name, base, startingTarget: base.length ? 'Shared' : undefined, marks, pass, settings, upperHz, fit: startingFit(fit, undefined),
     sweepMode: marks.length ? session.sweepMode : defaultSweepMode(base),
     // Reviews are placed by the listening choices before them, and there are none here.
     reviews: reviews?.map(review => ({ ...review, after: 0 })),
@@ -48,10 +48,13 @@ export function triedCurve(session: Session, tried: TriedEQ): Curve {
 export function toSharedEQ(session: Session): SharedEQ {
   const { name, base, startingTarget, choices, upperHz, manual = [] } = session
   const start = startingTarget === 'Diamond' && base.length ? 'Diamond' : 'none'
+  // Someone else's EQ already fits these headphones, so your changes simply add to it.
+  const own = limitEQ(preference(choices), upperHz)
+  const tuned = startingTarget === 'Shared' ? add(limitEQ(new Float64Array(base), upperHz), own) : own
   return {
     model: name, start,
     base: start === 'Diamond' ? pack(limitEQ(new Float64Array(base), upperHz)) : null,
-    preference: pack(limitEQ(preference(choices), upperHz)),
+    preference: pack(tuned),
     manual: manual.filter(f => f.enabled && f.gain !== 0).map(({ type, freq, gain, q }) => ({ type, freq, gain, q })),
   }
 }
@@ -59,16 +62,12 @@ export function toSharedEQ(session: Session): SharedEQ {
 export const curveProblem = 'This EQ is too extreme or too close to flat to publish.'
 
 export function publishProblem(session: Session, eq: SharedEQ): string | undefined {
-  if (session.base.length && eq.start === 'none') return 'EQs that start from an imported or saved EQ can’t be published.'
+  if (session.startingTarget === 'Shared') {
+    if (!session.choices.length) return 'Change this EQ in Balance or Fine tune before you publish it.'
+  } else if (session.base.length && eq.start === 'none') return 'EQs that start from an imported or saved EQ can’t be published.'
   if (!eq.model) return 'Choose your headphone model on the Start page first.'
   if (!eq.manual.length && !eq.preference.some(Boolean)) return 'Your sweep isn’t published, and you haven’t changed anything else yet.'
   if (!safeCurve(sharedCurve(eq))) return curveProblem
-}
-
-const bandNames = ['bass', 'mids', 'treble']
-export function describe(bands: SharedSummary['bands']) {
-  const changes = bands.flatMap((tenths, i) => Math.abs(tenths) < 10 ? [] : [`${tenths > 0 ? 'More' : 'Less'} ${bandNames[i]}`])
-  return changes.length ? changes.join(' · ') : 'Close to neutral'
 }
 
 export function graphCurve(graph: number[]): Curve {

@@ -3,7 +3,7 @@
 import { Database } from 'bun:sqlite'
 import { mkdir, readdir } from 'node:fs/promises'
 import { flat, hz } from '../src/grid'
-import { pack, summarize, nameKey, type SharedEQ } from '../src/sharedEQ'
+import { graphOf, nameKey, pack, type SharedEQ } from '../src/sharedEQ'
 import worker from '../worker'
 
 process.chdir(`${import.meta.dir}/..`)
@@ -36,8 +36,8 @@ const env = {
 if (Bun.argv.includes('--seed')) {
   const models = ['Sennheiser HD 600', 'Sennheiser HD 650', 'HIFIMAN HE400se', 'Beyerdynamic DT 770 Pro (80 Ohm)']
   const names = ['Warm with soft treble', 'Bass for techno', 'Late night', 'Clear vocals', 'Less boxy', 'Old records']
-  const insert = db.query(`INSERT OR IGNORE INTO shared_eqs (id, owner, model, name, name_key, author, published, data, graph, bands)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+  const insert = db.query(`INSERT OR IGNORE INTO shared_eqs (id, owner, model, name, name_key, author, published, data, graph)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
   const listen = db.query('INSERT OR IGNORE INTO shared_listeners (eq_id, browser, liked) VALUES (?, ?, ?)')
   models.forEach((model, m) => names.forEach((name, n) => {
     const bass = [3, 7, 1, -2, 0, 4][n], mids = [0, -1, 0, 2, -4, 1][n], treble = [-3, 1, -4, 2, 1, -5][n]
@@ -47,10 +47,9 @@ if (Bun.argv.includes('--seed')) {
     })
     const eq: SharedEQ = { model, start: 'none', base: null, preference: pack(curve),
       manual: n === 1 ? [{ type: 'PK', freq: 3200, gain: -2.5, q: 1.4 }] : [] }
-    const { graph, bands } = summarize(eq)
     const id = `00000000-0000-4000-8000-0000000000${m}${n}`
     insert.run(id, `sample-${m}-${n}`, model, name, nameKey(name), ['', 'Mira', 'jk', '', 'Tobi', ''][n],
-      Date.now() - (m * 6 + n) * 86400000, JSON.stringify(eq), JSON.stringify(graph), JSON.stringify(bands))
+      Date.now() - (m * 6 + n) * 86400000, JSON.stringify(eq), JSON.stringify(graphOf(eq)))
     for (let i = 0; i < 3 + n + m; i++) listen.run(id, `listener-${i}`, i % (2 + m) === 0 ? 1 : 0)
   }))
 }

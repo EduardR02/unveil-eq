@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import './style.css'
@@ -90,8 +90,8 @@ function useLayer(request: FitRequest | null, enabled: boolean) {
   return { layer, failed, retry: () => setFailure(null) }
 }
 
-const Studio = memo(function Studio({ session, title, update, shown, go, open, active, saved, muted, trying, tried, onHeard, openEQ }: {
-  saved: boolean; muted: boolean; trying: boolean; tried: TriedEQ | null; onHeard: () => void; openEQ?: (id: string) => void
+const Studio = memo(function Studio({ session, title, update, shown, go, open, active, saved, muted, trying, tried, onHeard, openEQ, published }: {
+  saved: boolean; muted: boolean; trying: boolean; tried: TriedEQ | null; onHeard: () => void; openEQ?: (id?: string) => void; published?: ReactNode
   session: Session; title: string; update: Update; shown: boolean; go: (next: Stage) => void; open: (dialog: Dialog) => void; active: boolean
 }) {
   // Trying a published EQ borrows Compare without moving the saved step.
@@ -160,7 +160,7 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
       <Sweep active={active && sweeping} {...{ session, update, base, go, open }} />
     </div>
     <div hidden={!listening}>
-      <Music active={active && listening} {...{ shown, update, compare, comparison, go, rawPreference, compensation, preferred, muted, onHeard }}
+      <Music active={active && listening} {...{ shown, update, compare, comparison, go, rawPreference, compensation, preferred, muted, onHeard, published }} tryEQs={openEQ && (() => openEQ())}
         session={listeningSession} correction={corrected} filters={filters} onFilters={onFilters} manual={manual.gain} />
     </div>
     {exporting && <Export {...curves} {...{ session, title, upperHz, scope, setScope, go, failed, blocked, saved, openEQ }} onImport={comparison.onImport}
@@ -318,13 +318,14 @@ function App({ store }: { store: SessionStore }) {
     section.scrollIntoView({ block: 'start' })
     section.querySelector('summary')?.focus({ preventScroll: true })
   }, [dialog, privacyOpen])
-  function activate(next: Library) {
+  function activate(next: Library, stay = false) {
     player.stop()
-    leaveEQs()
+    if (stay) setTried(null)
+    else leaveEQs()
     current.current = next
     setLibrary(next)
     setDevice(++generation.current)
-    setStudio(next.active.session.resume ? 'open' : 'closed')
+    setStudio(next.active.session.resume ? 'open' : stay ? 'hidden' : 'closed')
     window.scrollTo(0, 0)
   }
   async function apply(next: Library, rename = false) {
@@ -345,7 +346,7 @@ function App({ store }: { store: SessionStore }) {
   }
   function changeDevice(name: string) {
     const next = changeModel(current.current, name, stage === 'Sweep')
-    activate(next)
+    activate(next, trying)
     void persist(next, 'transaction')
     return true
   }
@@ -413,7 +414,7 @@ function App({ store }: { store: SessionStore }) {
             {name}
           </button>)}</nav>
         <div className="appControls">{output}
-          {cloud && <button className="ghost sessionsButton tryButton" aria-current={trying ? 'page' : undefined} onClick={() => trying ? leaveEQs() : openEQs()}>{tryEQs}</button>}
+          {cloud && <button className="ghost sessionsButton tryButton" aria-current={trying ? 'page' : undefined} onClick={() => openEQs()}><Icon name="headphones" size={18} />{tryEQs}</button>}
           <button className="ghost sessionsButton" aria-haspopup="dialog" onClick={sessions}>Sessions</button>
           <button className="icon ghost" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={() => openDialog('settings')}><Icon name="settings" size={20} /></button>
           <ThemeButton />
@@ -426,11 +427,12 @@ function App({ store }: { store: SessionStore }) {
     </header>
     <main ref={main} tabIndex={-1} aria-label={view} data-step={trying ? 'Compare' : stage}>
       {warning && <p className="notice" role="alert">{warning} {warning !== stale && 'Download your work in Sessions before leaving.'}</p>}
-      {trying && <TryEQs {...{ model, linked, tried, heard }} swept={session.marks.length > 0} compare={setTried} use={keepEQ} back={leaveEQs} backTo={stage} />}
-      {view === 'Start' && <Welcome {...{ session, go, title, startOver }} choose={() => openDialog('headphones')} privacy={openPrivacy} />}
+      {view === 'Start' && <Welcome {...{ session, go, title, startOver }} choose={() => openDialog('headphones')} privacy={openPrivacy} tryEQs={cloud ? () => openEQs() : undefined} />}
       {studio !== 'closed' && <div hidden={studio === 'hidden' && !trying}>
         <Studio key={device} {...{ session, title, update, go }} shown={studio === 'open' || trying} open={openDialog} muted={level === 0}
           {...{ trying, onHeard }} tried={trying && tried?.model === model ? tried : null} openEQ={cloud ? openEQs : undefined}
+          published={trying && <TryEQs {...{ model, linked, heard }} tried={tried?.model === model ? tried : null} swept={session.marks.length > 0}
+            pick={setTried} use={keepEQ} chooseHeadphones={() => openDialog('headphones')} />}
           saved={stage === 'Export' && !!store.save && !unsaved && !warning}
           active={(studio === 'open' || trying) && !dialog && (visible || player.playingLive)} />
       </div>}

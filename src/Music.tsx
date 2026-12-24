@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { add, clamp, type Curve } from './grid'
 import { BlendRibbon } from './BlendRibbon'
 import { focusDirection, focusOf, guidedCount, preference, propose, rangeDirection, roundLimit, widen, type ChoiceRange, type Focus } from './inference'
@@ -32,6 +32,8 @@ type MusicProps = {
   filters: ManualFilter[]; onFilters: (next: ManualFilter[], preview?: boolean) => void; manual: Curve | null
   active: boolean; shown: boolean; muted: boolean; compare: boolean; go: (stage: Stage) => void
   onHeard?: () => void // The published EQ has played for a few seconds.
+  published?: ReactNode // The list of published EQs, while trying them.
+  tryEQs?: () => void
 }
 type Probe = { direction: number[]; fineTune: boolean; range?: ChoiceRange }
 type FineStep = {
@@ -192,7 +194,7 @@ function ManualLevel({ value, change }: { value: number; change: (db: number) =>
   </div>
 }
 
-export function Music({ session, update, correction, rawPreference, compensation, preferred, comparison, filters, onFilters, manual, active, shown, muted, compare, go, onHeard }: MusicProps) {
+export function Music({ session, update, correction, rawPreference, compensation, preferred, comparison, filters, onFilters, manual, active, shown, muted, compare, go, onHeard, published, tryEQs }: MusicProps) {
   const { choices, seed, balanceEnd, resume, upperHz, marks, reviews } = session
   const { profiles, pair, setPair, total, withoutManual, onImport, uploaded, trying, shared } = comparison
   const pairRow = useRef<HTMLDivElement>(null)
@@ -423,7 +425,6 @@ export function Music({ session, update, correction, rawPreference, compensation
   useLayoutEffect(() => {
     if (!sharedKey) return
     setTrial(null); setHeard(0); setChannel(1)
-    pairRow.current?.scrollIntoView({ block: 'nearest' })
     void deck.start()
   }, [sharedKey])
   // Count time on the published EQ across A/B switches. In a blind test, wait for the answer.
@@ -777,8 +778,8 @@ export function Music({ session, update, correction, rawPreference, compensation
   // Space controls playback after a pointer click, but activates a button reached by Tab.
   return <div className="mu" data-fine={fine || undefined} onBlurCapture={() => { pointerButton.current = null }}
     onClickCapture={e => { pointerButton.current = e.detail ? (e.target as Element).closest('button') : null }}>
-    <div className="mu-screen">
-    {!trying && <header className="stage-head">
+    <div className="mu-screen" data-trying={trying || undefined}>
+    <header className="stage-head">
       <div className="row wrap mu-title">
         <h1 ref={heading} tabIndex={-1}>{compare ? 'Compare' : fine ? 'Fine tune' : 'Balance'}</h1>
         {result}
@@ -806,13 +807,18 @@ export function Music({ session, update, correction, rawPreference, compensation
         </button>
       </div>}
       {fine && !exploring && <span className="mu-progress">{review || pad ? 'Sweep check' : adjustmentLabel} <small>Full mix</small></span>}
+      {compare && tryEQs && <div className="seg mu-views" role="group" aria-label="EQs to compare">
+        <button aria-pressed={!trying} onClick={() => go('Compare')}><Icon name="peak" size={20} />Your EQ</button>
+        <button aria-pressed={trying} onClick={tryEQs}><Icon name="headphones" size={19} />Try EQs</button>
+      </div>}
       {compare && <div className="mu-exits is-key">
         {playlist}
         {!unchanged && <button onClick={() => go('Export')}>Export tuning <Icon name="next" /></button>}
       </div>}
-    </header>}
+    </header>
     {atCapacity && !compare && !review && !pad && <p role="status">This session has reached the limit of {choiceLimit} listening choices. Undo a choice or use Sessions → Retry Balance to start a copy with your sweep marks.</p>}
     {idle ? <p>Your tuning matches the original.</p> : deck.panel}
+    {trying && published}
     {onBalance && !review && audibleMarks.some(Boolean) && <SweepStrength session={session} update={update} />}
     {pad ? <section className="mu-listen">
       <div className="row wrap mu-question">
@@ -939,7 +945,7 @@ export function Music({ session, update, correction, rawPreference, compensation
         </div>
       </div>
       {keys}
-    </section> : empty ? trying ? <p>Open an EQ above and click Compare to hear it.</p> : <div className="row wrap mu-empty">
+    </section> : empty ? trying ? <p className="mu-hint">Click an EQ in the list to hear it.</p> : <div className="row wrap mu-empty">
       {addEQ}
       <button onClick={() => go('Balance')}>Go to Balance <Icon name="next" /></button>
     </div> : <section className="mu-listen">

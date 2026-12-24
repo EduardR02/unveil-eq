@@ -218,7 +218,7 @@ export function StartingSound({ session, update, dialog }: Props) {
             {imported ? <span>Imported EQ<small>{session.stereo
               ? 'Left and right differences are locked. New adjustments apply to both ears.'
               : 'New adjustments build on your EQ.'} Turn it off elsewhere so it doesn’t play twice.</small></span>
-              : model ? 'Saved AutoEq' : 'Saved EQ'}
+              : startingTarget === 'Shared' ? startingLabel(session) : model ? 'Saved AutoEq' : 'Saved EQ'}
           </label>}
           {model && <label>
             <input type="radio" name={group} checked={diamond} disabled={status !== 'ready' && status !== 'failed'} onChange={enableDiamond} />

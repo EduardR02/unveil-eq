@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { EQPlot } from './EQPlot'
 import { listMinimum, type SharedDetail, type SharedList, type SharedSummary } from './sharedEQ'
 import { deleteEQ, eqLink, getEQ, likeEQ, listEQs, reportEQ, SharedError } from './sharedAPI'
-import { describe, graphCurve, tryEQs, tryOn, type TriedEQ } from './sharedSession'
+import { graphCurve, tryOn, type TriedEQ } from './sharedSession'
 import { Icon } from './ui'
 import './tryEQs.css'
 
@@ -11,7 +11,7 @@ export function SharedGraph({ graph }: { graph: number[] }) {
   return <div className="te-graph"><EQPlot traces={traces} minTop={6} /></div>
 }
 
-export function CopyLink({ id }: { id: string }) {
+export function CopyLink({ id, compact = false }: { id: string; compact?: boolean }) {
   const [result, setResult] = useState<'copied' | 'failed' | null>(null)
   useEffect(() => {
     if (result !== 'copied') return
@@ -26,12 +26,26 @@ export function CopyLink({ id }: { id: string }) {
       setResult('copied')
     } catch { setResult('failed') }
   }
-  return <button type="button" aria-live="polite" onClick={copy}>
+  return <button type="button" className={compact ? 'ghost' : undefined} aria-live="polite" onClick={copy}>
     <Icon name={result ? 'check' : 'copy'} size={16} />{result ? 'Copied' : 'Copy link'}
   </button>
 }
 
-const playFirst = 'Play this EQ for a few seconds first.'
+// The shape at a glance, on the same scale in every row.
+const reach = 8
+function Shape({ graph }: { graph: number[] }) {
+  const { line, area } = useMemo(() => {
+    const line = graph.map((tenths, i) => `${i},${(-Math.max(-reach, Math.min(reach, tenths / 10))).toFixed(1)}`).join(' ')
+    return { line, area: `0,0 ${line} ${graph.length - 1},0` }
+  }, [graph])
+  return <svg className="te-shape" viewBox={`0 ${-reach} ${graph.length - 1} ${reach * 2}`} preserveAspectRatio="none" aria-hidden>
+    <polygon points={area} />
+    <line x1="0" x2={graph.length - 1} y1="0" y2="0" />
+    <polyline points={line} />
+  </svg>
+}
+
+const playFirst = 'Play this EQ for 3 seconds first.'
 function problem(error: unknown) {
   const status = error instanceof SharedError ? error.status : 0
   return status === 404 ? 'This EQ isn’t available anymore.' : status === 403 ? playFirst
@@ -41,23 +55,18 @@ function problem(error: unknown) {
 type Props = {
   model: string | null // null while checking the listener's model
   linked?: string; tried: TriedEQ | null; heard: ReadonlySet<string>; swept: boolean
-  compare: (eq: TriedEQ) => void; use: (eq: TriedEQ) => void
-  back: () => void; backTo: string
+  pick: (eq: TriedEQ) => void; use: (eq: TriedEQ) => void; chooseHeadphones: () => void
 }
 
-// The list scrolls on its own, so a row opened near its end would show nothing new.
-function showBody(body: HTMLDivElement | null) {
-  body?.closest('li')!.scrollIntoView({ block: 'nearest' })
-}
-
-export function TryEQs({ model, linked, tried, heard, swept, compare, use, back, backTo }: Props) {
+export function TryEQs({ model, linked, tried, heard, swept, pick, use, chooseHeadphones }: Props) {
   const [list, setList] = useState<SharedList | null>(null)
   const [link, setLink] = useState<SharedDetail | null>(null)
   const [missing, setMissing] = useState(false)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const [open, setOpen] = useState<string | null>(null)
-  const [busy, setBusy] = useState<string | null>(null)
+  const [showOthers, setShowOthers] = useState(false)
+  const [loading, setLoading] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ id: string; text: string } | null>(null)
   const [asking, setAsking] = useState<'delete' | 'report' | null>(null)
   const [reported, setReported] = useState<ReadonlySet<string>>(() => new Set())
@@ -79,7 +88,6 @@ export function TryEQs({ model, linked, tried, heard, swept, compare, use, back,
     getEQ(linked, request.signal).then(detail => {
       details.current.set(linked, detail)
       setLink(detail)
-      setOpen(linked)
     }, error => {
       if (request.signal.aborted) return
       if (error instanceof SharedError && error.status === 404) setMissing(true)
@@ -88,31 +96,30 @@ export function TryEQs({ model, linked, tried, heard, swept, compare, use, back,
     return () => request.abort()
   }, [linked, attempt])
 
-  function toggle(id: string) {
-    setOpen(open === id ? null : id)
-    setAsking(null)
-    setError(null)
-  }
-  // Only the last Compare or Use counts, even if an earlier EQ takes longer to load.
-  async function load(id: string, next: (eq: TriedEQ) => void) {
+  // Only the last pick counts, even if an earlier one takes longer to load.
+  async function choose(id: string) {
     const request = ++latest.current
-    setBusy(id)
+    setLoading(id)
+    setAsking(null)
     setError(null)
     try {
       let detail = details.current.get(id)
       if (!detail) details.current.set(id, detail = await getEQ(id))
       const eq = await tryOn(detail, model ?? '')
-      if (request === latest.current) next(eq)
+      if (request === latest.current) pick(eq)
     } catch (e) {
       if (request === latest.current) setError({ id, text: problem(e) })
     }
-    if (request === latest.current) setBusy(null)
+    if (request === latest.current) setLoading(null)
   }
+  // An EQ opened by its link is ready on B.
+  const openLink = useEffectEvent((id: string) => { void choose(id) })
+  useEffect(() => { if (link?.id && model !== null) openLink(link.id) }, [link?.id, model])
   async function send(id: string, action: () => Promise<void>) {
-    setBusy(id)
+    setBusy(true)
     setError(null)
     try { await action() } catch (e) { setError({ id, text: problem(e) }) }
-    setBusy(null)
+    setBusy(false)
   }
   function like({ id, liked }: SharedSummary) {
     void send(id, async () => {
@@ -135,72 +142,81 @@ export function TryEQs({ model, linked, tried, heard, swept, compare, use, back,
     })
   }
 
-  function row(eq: SharedSummary, showModel = true) {
+  const current = tried?.detail.id
+  function row(eq: SharedSummary) {
     const { id, name, by, likes, liked, mine } = eq
-    const waiting = busy === id, canLike = liked || heard.has(id)
-    return <li key={id} data-current={tried?.detail.id === id || undefined}>
-      <button className="te-row" aria-expanded={open === id} onClick={() => toggle(id)}>
-        <span className="te-name"><strong>{name}</strong>{by && <small>by {by}</small>}</span>
-        <small className="te-about">{showModel && <span>{eq.model}</span>}<span>{describe(eq.bands)}</span></small>
-        <small className="te-likes">{likes > 0 && `${likes} ${likes === 1 ? 'like' : 'likes'}`}</small>
-        <Icon name="chevron" size={16} />
-      </button>
-      {open === id && <div className="te-body" ref={showBody}>
-        <SharedGraph graph={eq.graph} />
-        {asking ? <div className="te-actions">
+    const picked = current === id, canLike = liked || heard.has(id)
+    const about = [eq.model !== model && eq.model, mine ? 'Yours' : by && `by ${by}`].filter(Boolean).join(' · ')
+    return <li key={id} data-mine={mine || undefined} data-picked={picked || loading === id || undefined}>
+      <div className="te-row">
+        <Shape graph={eq.graph} />
+        <button className="te-pick" aria-pressed={picked} onClick={e => {
+          // After a click, leave Space to the player.
+          if (e.detail) e.currentTarget.blur()
+          void choose(id)
+        }}><strong>{name}</strong>{about && <small>{about}</small>}</button>
+        <button className="te-like" aria-pressed={liked} disabled={mine || busy || !canLike} title={mine || canLike ? undefined : playFirst}
+          aria-label={`${liked ? 'Unlike' : 'Like'} ${name}, ${likes} ${likes === 1 ? 'like' : 'likes'}`} onClick={() => like(eq)}>
+          <span>{likes || ''}</span><Icon name="heart" size={18} />
+        </button>
+      </div>
+      {picked && tried && <div className="te-actions">
+        {asking ? <>
           <span>{asking === 'delete' ? 'Delete this EQ? Its link will stop working.' : 'Report this EQ?'}</span>
-          <button autoFocus onClick={() => setAsking(null)}>Cancel</button>
-          <button className="te-danger" disabled={waiting} onClick={() => confirm(id)}>{asking === 'delete' ? 'Delete' : 'Report'}</button>
-        </div> : <div className="te-actions">
-          <button className="primary" disabled={waiting || model === null} onClick={e => {
-            // After a click, leave Space to the player.
-            if (e.detail) e.currentTarget.blur()
-            void load(id, compare)
-          }}><Icon name="headphones" size={16} />Compare</button>
-          {!mine && <button aria-pressed={liked} disabled={waiting || !canLike} title={canLike ? undefined : playFirst} onClick={() => like(eq)}>
-            <Icon name="heart" size={16} />{liked ? 'Liked' : 'Like'}</button>}
-          <button disabled={waiting || model === null} onClick={() => load(id, use)}>Use this EQ</button>
-          <CopyLink id={id} />
-          {mine ? <button className="ghost" onClick={() => setAsking('delete')}><Icon name="trash" size={16} />Delete</button>
-            : <button className="ghost" disabled={reported.has(id)} onClick={() => setAsking('report')}>
-              <Icon name="flag" size={16} />{reported.has(id) ? 'Reported' : 'Report'}</button>}
-        </div>}
-        {error?.id === id && <p role="alert">{error.text}</p>}
+          <button className="ghost" autoFocus onClick={() => setAsking(null)}>Cancel</button>
+          <button className="te-danger" disabled={busy} onClick={() => confirm(id)}>{asking === 'delete' ? 'Delete' : 'Report'}</button>
+        </> : <>
+          <button className="te-use" title="Open it as a new session with your sweep marks" onClick={() => use(tried)}>Use this EQ</button>
+          <CopyLink id={id} compact />
+          {mine ? <button className="icon ghost" aria-label="Delete" title="Delete" onClick={() => setAsking('delete')}><Icon name="trash" size={16} /></button>
+            : <button className="icon ghost" aria-label="Report" title={reported.has(id) ? 'Reported' : 'Report'} disabled={reported.has(id)}
+              onClick={() => setAsking('report')}><Icon name="flag" size={16} /></button>}
+        </>}
       </div>}
+      {error?.id === id && <p role="alert">{error.text}</p>}
     </li>
   }
 
   const enough = !!list && list.total >= listMinimum
   const eqs = list?.eqs.filter(eq => eq.id !== link?.id && (enough || eq.mine)) ?? []
-  const groups = enough
-    ? [{ title: model, eqs: eqs.filter(eq => eq.model === model) }, { title: 'Other headphones', eqs: eqs.filter(eq => eq.model !== model) }]
-    : [{ title: 'Published by you', eqs }]
-  return <section className="te" aria-label={tryEQs}>
-    <header className="stage-head">
-      <div>
-        <h1>{tryEQs}</h1>
-        {swept && <p>Every EQ here plays with your sweep corrections added.</p>}
-      </div>
-      <button className="ghost" onClick={back}><Icon name="back" size={16} />Back to {backTo}</button>
-    </header>
-    {failed ? <div className="te-note row wrap" role="alert">
-      <span>Couldn’t load the EQs.</span>
-      <button onClick={() => { setFailed(false); setAttempt(attempt + 1) }}>Try again</button>
-    </div> : <>
+  const same = eqs.filter(eq => !model || eq.model === model || !enough), others = model && enough ? eqs.filter(eq => eq.model !== model) : []
+  const open = showOthers || !same.length && !link
+  return <aside className="te" aria-label="Published EQs">
+    {model && <button className="te-model" aria-haspopup="dialog" title="Change headphones" onClick={chooseHeadphones}>
+      <Icon name="headphones" size={19} /><span>{model}</span><Icon name="chevron" size={16} />
+    </button>}
+    <div className="te-scroll">
+      {link && <ul>{row(link)}</ul>}
       {missing && <p className="te-note" role="alert">The EQ in this link isn’t available anymore.</p>}
-      {!list ? <p className="te-note" role="status">Loading EQs…</p>
-        : !enough ? <div className="te-list te-empty">
+      {failed ? <div className="te-message" role="alert">
+        <p>Couldn’t load the EQs.</p>
+        <button onClick={() => { setFailed(false); setAttempt(attempt + 1) }}>Try again</button>
+      </div> : model === '' ? <div className="te-message">
+        <Icon name="headphones" size={40} />
+        <h2>Which headphones do you have?</h2>
+        <p>You’ll see EQs made on the same model.</p>
+        <button className="primary" aria-haspopup="dialog" onClick={chooseHeadphones}>Choose headphones</button>
+      </div> : !list ? <p className="te-note" role="status">Loading EQs…</p> : <>
+        {same.length > 0 && <ul>{same.map(row)}</ul>}
+        {!enough ? <div className="te-message">
           <h2>Not enough EQs yet</h2>
           <p>We’re waiting for more people to publish theirs. Once there are enough, you can try them here.</p>
           <p>To add yours, click <strong>Publish</strong> in Export.</p>
-        </div> : model === '' && <p className="te-note">Choose your headphones on the Start page to see EQs for them first.</p>}
-    </>}
-    {(link || eqs.length > 0) && <div className="te-list">
-      {link && <ul>{row(link)}</ul>}
-      {groups.map(({ title, eqs }) => eqs.length > 0 && <section key={title}>
-        {(!enough || !!model) && <h2>{title}</h2>}
-        <ul>{eqs.map(eq => row(eq, !enough || eq.model !== model))}</ul>
-      </section>)}
-    </div>}
-  </section>
+        </div> : !same.length && !link && <div className="te-message">
+          <h2>No EQs for your headphones yet</h2>
+          <p>To add yours, click <strong>Publish</strong> in Export.</p>
+        </div>}
+        {others.length > 0 && <>
+          <button className="te-others" aria-expanded={open} onClick={() => setShowOthers(!open)}>
+            Other headphones <small>{others.length}</small><Icon name="chevron" size={16} />
+          </button>
+          {open && <>
+            <p className="te-note">Adjusted for the difference between the two headphones. Less accurate than an EQ made on yours.</p>
+            <ul>{others.map(row)}</ul>
+          </>}
+        </>}
+      </>}
+    </div>
+    {swept && !!model && (enough || !!link) && <small className="te-foot">Your own sweep corrections are added to each EQ.</small>}
+  </aside>
 }

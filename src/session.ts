@@ -26,7 +26,7 @@ export type SweepReview = {
 // A model name alone never implies a correction. The saved curve is the
 // source of truth, including for older AutoEq and custom starting EQs.
 // Imported channels share the same edits. Store their mean and half-difference in dB.
-type StartingEQ = { name: string; base: number[]; stereo?: number[]; startingTarget?: 'AutoEq' | 'Diamond' | 'Imported' }
+type StartingEQ = { name: string; base: number[]; stereo?: number[]; startingTarget?: 'AutoEq' | 'Diamond' | 'Imported' | 'Shared' }
 export type Session = StartingEQ & {
   version: 2
   researchId?: string
@@ -79,7 +79,7 @@ function validBase(base: number[]) {
 }
 function decodeStartingEQ({ name, base, stereo, startingTarget }: StartingEQ): StartingEQ {
   const clean: StartingEQ = { name, base: [...base], startingTarget: undefined }
-  if (base.length && (startingTarget === 'AutoEq' || startingTarget === 'Diamond' || startingTarget === 'Imported')) {
+  if (base.length && (startingTarget === 'AutoEq' || startingTarget === 'Diamond' || startingTarget === 'Imported' || startingTarget === 'Shared')) {
     clean.startingTarget = startingTarget
   }
   if (stereo !== undefined) {

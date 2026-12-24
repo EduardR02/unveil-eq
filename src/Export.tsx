@@ -249,7 +249,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
         </> : <>
           <button className="ghost" aria-label="Back to Compare" onClick={() => go('Compare')}><Icon name="back" /><span>Compare</span></button>
           <button disabled={!text || pending} onClick={copy} aria-live="polite"><Icon name={copied ? 'check' : 'copy'} />{copied ? 'Copied' : 'Copy text'}</button>
-          {openEQ && <button aria-haspopup="dialog" onClick={() => setPublishing(true)}><Icon name="upload" />Publish</button>}
+          {openEQ && <button className="ex-publish" aria-haspopup="dialog" onClick={() => setPublishing(true)}><Icon name="upload" />Publish</button>}
           <button className="primary" disabled={!text || pending} onClick={download}><Icon name="download" />Download .txt</button>
         </>}
       </div>

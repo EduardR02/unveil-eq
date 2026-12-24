@@ -6,7 +6,7 @@ import { decodeSession, fresh, idCurve, type Session } from '../src/session'
 import { add as addSession, initialLibrary } from '../src/sessions'
 import { heardEQ, likeEQ, linkedEQ, SharedError } from '../src/sharedAPI'
 import { carryOver, pack, sharedCurve, type SharedDetail, type SharedEQ } from '../src/sharedEQ'
-import { describe, graphCurve, publishProblem, sharedSession, toSharedEQ, triedCurve, type TriedEQ } from '../src/sharedSession'
+import { graphCurve, publishProblem, sharedSession, toSharedEQ, triedCurve, type TriedEQ } from '../src/sharedSession'
 import { reviewedLayers } from '../src/sweepReview'
 import { limitEQ } from '../src/upperEQ'
 
@@ -18,7 +18,7 @@ const filters = [{ type: 'PK' as const, freq: 9000, gain: -2.5, q: 1.4 }]
 const eq = (changes: Partial<SharedEQ> = {}): SharedEQ =>
   ({ model: 'A', start: 'none', base: null, preference: pack(add(warm, soft)), manual: filters, ...changes })
 const tried = (shared: SharedEQ, model = shared.model, from: Curve | null = null, to: Curve | null = null): TriedEQ => ({
-  detail: { id: '', name: 'Warm', by: '', model: shared.model, day: '', likes: 0, liked: false, mine: false, graph: [], bands: [0, 0, 0], eq: shared } satisfies SharedDetail,
+  detail: { id: '', name: 'Warm', by: '', model: shared.model, day: '', likes: 0, liked: false, mine: false, graph: [], eq: shared } satisfies SharedDetail,
   model, from, to,
 })
 
@@ -60,7 +60,7 @@ for (const [name, session] of Object.entries(listeners)) {
       const saved = decodeSession(JSON.parse(JSON.stringify(sharedSession(session, eqs))))
       close(heard(saved), triedCurve(session, eqs))
       expect(saved).toMatchObject({ name: 'B', marks: session.marks, choices: [], resume: 'Fine tune', manual: [{ ...filters[0], enabled: true }] })
-      expect(saved.startingTarget).toBeUndefined()
+      expect(saved.startingTarget).toBe('Shared')
       expect(saved.stereo).toBeUndefined()
     }
   })
@@ -105,14 +105,15 @@ test('says why a session can’t be published', () => {
   expect(problem(listener({ manual: [{ type: 'PK', freq: 3000, gain: 18, q: 1, enabled: true }] }))).toContain('extreme')
 })
 
-test('describes changes of at least 1 dB', () => {
-  expect(describe([24, -9, -10])).toBe('More bass · Less treble')
-  expect(describe([9, 0, -9])).toBe('Close to neutral')
-})
-
-test('draws the published points', () => {
-  const curve = graphCurve(Array.from({ length: 61 }, (_, i) => i))
-  expect([curve[0], curve[8], curve[16], curve[N - 1]]).toEqual([0, 0.05, 0.1, 6])
+test('publishes your version of a used EQ once you change it', () => {
+  const used = sharedSession(listener(), tried(eq({ model: 'B' })))
+  expect(publishProblem(used, toSharedEQ(used))).toContain('Change this EQ')
+  const changed = { ...used, choices }
+  const shared = toSharedEQ(changed)
+  expect(publishProblem(changed, shared)).toBeUndefined()
+  expect(shared).toMatchObject({ start: 'none', base: null })
+  const expected = add(limitEQ(new Float64Array(used.base), used.upperHz), limitEQ(preference(choices), used.upperHz))
+  expect(shared.preference).toEqual(pack(expected))
 })
 
 const id = '7c0f7a2e-1f0b-4a57-9d3e-0123456789ab'

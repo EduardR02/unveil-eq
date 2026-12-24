@@ -6,7 +6,6 @@ import { createManualLayer, decodeManual, maxManualFilters } from './manual'
 // separate so how an EQ carries over can change without publishing it again.
 export const nameLimit = 40, byLimit = 24
 export const listMinimum = 20 // Published EQs needed before the list is shown.
-const perOctave = 24, step = OCT / perOctave, samples = 10 * perOctave + 1
 const graphStep = OCT / 6
 export const graphPoints = 10 * 6 + 1
 
@@ -14,7 +13,7 @@ export type SharedStart = 'none' | 'Diamond'
 export type SharedEQ = {
   model: string // AutoEq catalog name
   start: SharedStart
-  base: number[] | null // hundredths of a dB, 24 per octave from 20 Hz
+  base: number[] | null // thousandths of a dB at every point of the app's own grid
   preference: number[]
   manual: Filter[]
 }
@@ -24,24 +23,14 @@ export type SharedSummary = {
   day: string // UTC date it was last published
   likes: number; liked: boolean; mine: boolean
   graph: number[] // full EQ, tenths of a dB, 6 per octave from 20 Hz
-  bands: [bass: number, mids: number, treble: number] // changes to the starting EQ, tenths of a dB
 }
 export type SharedList = { total: number; eqs: SharedSummary[] }
 export type SharedDetail = SharedSummary & { eq: SharedEQ }
 export type PublishError = 'name' | 'by' | 'taken' | 'curve'
 
-export function pack(curve: Curve): number[] {
-  return Array.from({ length: samples }, (_, i) => Math.round(curve[i * step] * 100))
-}
-
-export function unpack(values: number[]): Curve {
-  const curve = flat()
-  for (let i = 0; i < N; i++) {
-    const p = i / step, a = Math.floor(p), b = Math.min(samples - 1, a + 1)
-    curve[i] = (values[a] + (p - a) * (values[b] - values[a])) / 100
-  }
-  return curve
-}
+// The curves you tuned, not the filters fitted to them for export.
+export const pack = (curve: Curve): number[] => Array.from(curve, db => Math.round(db * 1000))
+export const unpack = (values: number[]): Curve => Float64Array.from(values, v => v / 1000)
 
 const manualLayer = createManualLayer(48000)
 const manualGain = (filters: Filter[]) =>
@@ -96,19 +85,14 @@ export function safeCurve(curve: Curve) {
   return high - low >= 0.5 // An empty EQ isn't worth publishing.
 }
 
-export function summarize(eq: SharedEQ): Pick<SharedSummary, 'graph' | 'bands'> {
-  const total = sharedCurve(eq), own = add(unpack(eq.preference), manualGain(eq.manual))
-  const level = mean(own, 20, 16000)
-  const band = (from: number, to: number) => Math.round((mean(own, from, to) - level) * 10)
-  return {
-    graph: Array.from({ length: graphPoints }, (_, i) => Math.round(clamp(total[i * graphStep], -40, 40) * 10)),
-    bands: [band(20, 150), band(300, 2000), band(4000, 16000)],
-  }
+export function graphOf(eq: SharedEQ): number[] {
+  const total = sharedCurve(eq)
+  return Array.from({ length: graphPoints }, (_, i) => Math.round(clamp(total[i * graphStep], -40, 40) * 10))
 }
 
 function validSamples(values: unknown): values is number[] {
-  return Array.isArray(values) && values.length === samples
-    && values.every(v => Number.isInteger(v) && Math.abs(v) <= 4800)
+  return Array.isArray(values) && values.length === N
+    && values.every(v => Number.isInteger(v) && Math.abs(v) <= 48000)
 }
 
 // Returns a clean copy, or null for anything the app couldn't have sent.

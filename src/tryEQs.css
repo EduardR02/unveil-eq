@@ -1,54 +1,119 @@
-.te { margin-bottom: 24px }
-.te-note { margin-block: 12px; font-size: 14px }
-.te-note.row { justify-content: flex-start }
-/* Long lists scroll on their own, so the player stays in reach below. */
-.te-list { max-height: max(320px, 46svh); overflow-y: auto; overscroll-behavior: contain; padding: 8px; border-radius: 28px; background: var(--panel); scrollbar-width: thin }
-.te-empty { margin-block: 12px; padding: 24px 28px }
-.te-empty h2 { padding: 0 0 8px; font-size: 17px; color: var(--ink) }
-.te-empty p + p { margin-top: 4px }
-.te-list:not(.te-empty) h2 { padding: 12px 16px 6px; font-size: 14px; font-weight: 650; letter-spacing: 0; color: var(--muted) }
-.te-list ul { list-style: none; margin: 0; padding: 0 }
-.te-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto auto; gap: 2px 16px;
-  width: 100%; min-height: 52px; padding: 10px 16px; border-radius: 20px;
-  background: transparent; text-align: left; overflow-wrap: anywhere;
+/* Your EQ is A in mint and the one you try is B in pink, as everywhere in Compare. */
+.te { display: flex; flex-direction: column; min-width: 0; padding: 8px; border-radius: 36px; background: var(--panel) }
+.te-model {
+  justify-content: flex-start; gap: 12px; min-height: 52px; padding-inline: 18px; border-radius: 28px;
+  background: color-mix(in srgb, var(--lilac-fill) calc(var(--tint) * .62), transparent); text-align: left;
 }
-.te-row:focus-visible { outline-offset: -2px }
-.te-row > svg { color: var(--muted) }
-.te-row[aria-expanded='true'] > svg { transform: rotate(180deg) }
-.te-row small { font-weight: 500 }
-.te-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; font-size: 15px }
-.te-about { display: flex; flex-wrap: wrap; gap: 0 14px }
-.te-about span:last-child { color: var(--soft) }
-.te-likes { font-variant-numeric: tabular-nums; white-space: nowrap }
-/* The EQ on B. */
-.te-list [data-current] .te-name strong { color: var(--pink) }
-.te-body { padding: 4px 16px 18px }
-.te-body > p { margin-top: 10px; font-size: 14px }
-.te-graph { --eq-height: 130px; max-width: 640px }
+.te-model svg { color: var(--lilac) }
+.te-model span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.te-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-top: 8px; border-radius: 28px; scrollbar-width: thin }
+.te ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0; padding: 0; list-style: none }
+.te li { --side: var(--pink); --side-line: var(--pink-line); --side-fill: var(--b-fill); border-radius: 28px; transition: background-color .18s }
+.te li[data-mine] { --side: var(--mint); --side-line: var(--mint-line); --side-fill: var(--a-fill) }
+.te li[data-picked] { background: color-mix(in srgb, var(--side-fill) var(--tint), var(--panel)) }
+.te li > p { padding: 0 18px 14px; font-size: 14px }
+
+.te-row { position: relative; display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; align-items: center; gap: 16px; min-height: 64px; padding-left: 18px }
+.te-shape { width: 76px; height: 38px; color: var(--side-line); overflow: visible }
+.te-shape polygon { fill: currentColor; opacity: .22 }
+.te-shape line { stroke: var(--muted); opacity: .4; vector-effect: non-scaling-stroke }
+.te-shape polyline { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke }
+.te-pick { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 0; min-height: 0; padding: 10px 0; background: none; text-align: left; user-select: none }
+.te-pick::after { content: ''; position: absolute; inset: 0; border-radius: 28px }
+.te-pick:active:not(:disabled) { scale: none }
+.te-pick:focus-visible { outline: none }
+.te-pick:focus-visible::after { outline: 2px solid var(--side-line); outline-offset: -2px }
+.te-pick > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.te-pick strong { font-size: 15.5px; font-weight: 660; letter-spacing: -.015em }
+.te-pick small { font-weight: 500 }
+.te li[data-mine] small { color: var(--mint) }
+.te li[data-picked] small { color: var(--soft) }
+
+.te-like { position: relative; z-index: 1; gap: 7px; min-width: 64px; padding: 0 18px 0 8px; justify-content: flex-end; background: none; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums }
+.te-like:disabled { opacity: 1 }
+.te-like:disabled svg { opacity: .55 }
+.te-like:not(:disabled) { color: var(--pink) }
+.te-like[aria-pressed='true'] svg { fill: currentColor }
+
+.te-actions { display: flex; align-items: center; gap: 4px; padding: 0 10px 10px 14px }
+.te-actions > span { flex: 1; font-size: 14px; line-height: 1.4 }
+.te-actions button { min-height: 40px; font-size: 14px }
+.te-actions .icon { width: 40px; margin-left: auto }
+.te-actions .ghost { color: var(--soft) }
+.te-use { background: var(--side-fill); color: var(--on); font-weight: 700 }
+.te-danger { background: var(--danger-bg); color: var(--danger) }
+.te-link { flex: 1 1 200px }
+
+.te-others { width: 100%; justify-content: flex-start; margin-top: 8px; padding-inline: 18px; background: none; color: var(--soft) }
+.te-others svg { margin-left: auto; color: var(--muted) }
+.te-others[aria-expanded='true'] svg { transform: rotate(180deg) }
+.te-note { padding: 4px 18px 12px; font-size: 13px }
+.te-foot { padding: 12px 18px 8px }
+.te-message { display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 260px; padding: 32px 28px; text-align: center }
+.te-scroll > .te-message:only-child { height: 100% }
+.te-message h2 { font-size: 20px }
+.te-message > svg { margin-bottom: 8px; color: var(--lilac) }
+.te-message button { margin-top: 12px }
+@media (hover: hover) {
+  .te li:not([data-picked]):hover { background: color-mix(in srgb, var(--side-fill) 9%, var(--panel)) }
+  .te-like:not(:disabled):hover { background: none; color: var(--pink); scale: 1.08 }
+}
+
+/* The switch between your EQ and everyone else's sits in Compare's heading. */
+.mu-views button { --step: var(--mint); min-height: 42px; padding-inline: 20px; white-space: nowrap }
+.mu-views button + button { --step: var(--lilac) }
+.mu-views svg { color: var(--step) }
+.mu .stage-head:has(.mu-views) { display: grid; grid-template-columns: 1fr auto 1fr; margin-bottom: 12px }
+.stage-head:has(.mu-views) .mu-exits { justify-self: end }
+.mu-hint { display: grid; place-content: center; min-height: 160px; text-align: center }
+.mu-screen[data-trying]:has(.te-message:only-child) > .mu-hint { display: none }
+
+@media (min-width: 1000px) {
+  .mu-screen[data-trying] { grid-template-columns: minmax(320px, 5fr) minmax(0, 9fr); column-gap: 28px }
+  .mu-screen[data-trying] > * { grid-column: 1 / -1 }
+  .mu-screen[data-trying] > .te ~ * { grid-column: 2 }
+  /* As tall as the player beside it, however long the list is. */
+  .mu-screen[data-trying] > .te { grid-column: 1; grid-row: 3 / span 3; contain: size; min-height: 560px }
+  /* Nothing to pick and nothing to compare yet, so the message gets the page. */
+  .mu-screen[data-trying]:has(.te-message:only-child):has(> .mu-hint) > .te { grid-column: 1 / -1; min-height: 420px }
+  .mu-screen[data-trying] .eq-gain::before { width: 100%; background: var(--rule) }
+  .mu-screen[data-trying] .eq-gain::after { display: none }
+  .mu-screen[data-trying] > .cr-response { margin-top: 8px }
+  .mu-screen[data-trying] .mu-pair > div { padding: 18px 20px; gap: 0 16px; border-radius: 30px }
+  .mu-screen[data-trying] .mu-pair button[data-side]::after { border-radius: 30px }
+}
+@media (max-width: 999px) {
+  .te-scroll { max-height: 440px }
+  .mu-screen[data-trying] > .te { order: 1 }
+  .mu-screen[data-trying] > .cr-response { order: 2 }
+}
+@media (max-width: 760px) {
+  .mu .stage-head:has(.mu-views) { grid-template-columns: 1fr auto }
+  .mu-views { grid-area: 2 / 1 / auto / -1 }
+  .te-row { grid-template-columns: 60px minmax(0, 1fr) auto; gap: 12px; padding-left: 14px }
+  .te-shape { width: 60px }
+}
+
+/* In the Publish dialog. */
+.te-graph { --eq-height: 130px }
 .te-graph .eq-plot { cursor: default }
 .te-graph .eq-shared { color: var(--pink-line) }
 .te-graph .eq-gain::before { width: 100%; background: var(--rule) }
 .te-graph .eq-gain::after { display: none }
-.te-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
-.te-actions > span { flex: 1 1 200px; font-size: 14px }
-.te-actions [aria-pressed='true'] { color: var(--pink) }
-.te-actions [aria-pressed='true'] svg { fill: currentColor }
-.te-actions .te-danger { color: var(--danger); background: var(--danger-bg) }
-.te-link { flex: 1 1 240px }
 .te-publish label { display: grid; gap: 8px; font-size: 15px; font-weight: 680 }
 .te-publish input { width: 100% }
 .te-publish .te-graph { margin-top: 8px }
+.te-published { display: flex; flex-wrap: wrap; gap: 8px }
 
-.tryButton { white-space: nowrap }
-.tryButton[aria-current] { color: var(--lilac); background: color-mix(in srgb, var(--lilac-fill) calc(var(--tint) * .62), transparent) }
-@media (max-width: 720px) {
-  .te-row { grid-template-columns: minmax(0, 1fr) auto auto }
-  .te-about { grid-row: 2; grid-column: 1 / -1 }
+/* Lilac leads to Try EQs from anywhere. */
+.tryButton { gap: 7px; white-space: nowrap; color: var(--lilac) }
+.tryButton[aria-current], .ex-publish, .start-try { background: color-mix(in srgb, var(--lilac-fill) var(--tint), transparent); color: var(--lilac) }
+@media (hover: hover) {
+  .tryButton:hover, .ex-publish:hover, .start .start-try:hover { background: color-mix(in srgb, var(--lilac-fill) calc(var(--tint) * 1.5), transparent); color: var(--lilac) }
 }
 /* Make room for the extra button in the header. */
 @media (max-width: 510px) {
-  .appControls:has(.tryButton) :is(.button:has(.github), .masterLevel > span) { display: none }
+  .appControls:has(.tryButton) :is(.button:has(.github), .masterLevel > span), .tryButton svg { display: none }
 }
 @media (max-width: 400px) {
   .appControls:has(.tryButton) .masterLevel input { width: 40px }

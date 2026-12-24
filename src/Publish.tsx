@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState } from 'react'
 import { useKnownModel } from './ModelPicker'
 import type { Session } from './session'
-import { byLimit, cleanName, nameKey, nameLimit, summarize, type PublishError, type SharedDetail, type SharedSummary } from './sharedEQ'
+import { byLimit, cleanName, nameKey, nameLimit, graphOf, type PublishError, type SharedDetail, type SharedSummary } from './sharedEQ'
 import { listEQs, publishEQ, SharedError } from './sharedAPI'
 import { curveProblem, publishProblem, toSharedEQ, tryEQs } from './sharedSession'
 import { CopyLink, SharedGraph } from './TryEQs'
@@ -25,7 +25,7 @@ export function Publish({ session, close, openEQ }: { session: Session; close: (
   const model = useKnownModel(session.name)
   const eq = useMemo(() => ({ ...toSharedEQ(session), model: model ?? session.name }), [session, model])
   const reason = useMemo(() => publishProblem(session, eq), [session, eq])
-  const graph = useMemo(() => summarize(eq).graph, [eq])
+  const graph = useMemo(() => graphOf(eq), [eq])
   const [previous, setPrevious] = useState<SharedSummary>()
   const [name, setName] = useState('')
   const [by, setBy] = useState(savedNickname)
@@ -64,7 +64,7 @@ export function Publish({ session, close, openEQ }: { session: Session; close: (
   return <Modal title={published ? 'EQ published' : 'Publish your EQ'} close={close}>
     {published ? <>
       <p>{published.name} · {published.model}</p>
-      <div className="te-actions">
+      <div className="te-published">
         <CopyLink id={published.id} />
         <button className="primary" onClick={() => openEQ(published.id)}>Open {tryEQs}</button>
       </div>

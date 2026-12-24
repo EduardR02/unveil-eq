@@ -33,6 +33,7 @@ export function startingLabel({ base, startingTarget }: StartingPreset) {
   if (!base.length) return 'No starting EQ'
   if (startingTarget === 'Diamond') return 'PEQdB Diamond'
   if (startingTarget === 'Imported') return 'Imported EQ'
+  if (startingTarget === 'Shared') return 'Shared EQ'
   return startingTarget === 'AutoEq' ? 'Saved AutoEq' : 'Saved EQ'
 }
 

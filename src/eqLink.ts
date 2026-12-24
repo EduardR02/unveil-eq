@@ -15,6 +15,10 @@ export function newID() {
   return id
 }
 
+// Both addresses serve the same site. Links always use the main one.
+export const mainOrigin = (origin: string) =>
+  origin === 'https://unveil-eq.lightconelabs.workers.dev' ? 'https://unveileq.com' : origin
+
 export const linkedEQ = (pathname: string) => link.exec(pathname)?.[1]
 
 export function eqPath(id: string, name = '') {

@@ -1,4 +1,4 @@
-import { eqPath, linkedEQ } from '../src/eqLink'
+import { eqPath, linkedEQ, mainOrigin } from '../src/eqLink'
 import type { Database } from './eqs'
 
 export type Assets = { fetch(request: Request): Promise<Response> }
@@ -38,7 +38,7 @@ export async function eqPage(request: Request, db: Database, assets: Assets) {
   // Names are written by strangers, so keep them out of search results.
   const rewriter = new HTMLRewriter().on('head', { element: head => head.append('<meta name="robots" content="noindex" />', { html: true }) })
   if (id && eq) {
-    const title = `${eq.name} · ${eq.model}`, url = origin + eqPath(id, eq.name)
+    const title = `${eq.name} · ${eq.model}`, url = mainOrigin(origin) + eqPath(id, eq.name)
     // Attributes only have their quotes escaped.
     const set = (selector: string, attribute: string, value: string) =>
       rewriter.on(selector, { element: tag => tag.setAttribute(attribute, value.replaceAll('&', '&amp;')) })

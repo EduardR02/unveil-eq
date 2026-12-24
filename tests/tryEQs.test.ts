@@ -6,7 +6,7 @@ import { createManualLayer, type ManualFilter } from '../src/manual'
 import { alignedResponse } from '../src/measurement'
 import { decodeSession, fresh, idCurve, type Session } from '../src/session'
 import { add as addSession, initialLibrary } from '../src/sessions'
-import { eqPath, newID } from '../src/eqLink'
+import { eqPath, mainOrigin, newID } from '../src/eqLink'
 import { CookieError, deleteEQ, getEQ, hear, likeEQ, linkedEQ, listEQs, loadOwn, publishEQ, reportEQ, SharedError } from '../src/sharedAPI'
 import { heardOf, isOwn } from '../src/sharedLocal'
 import { carryOver, graphOf, graphPoints, pack, safeCurve, sharedCurve, withinLimits, type SharedDetail, type SharedEQ } from '../src/sharedEQ'
@@ -381,4 +381,9 @@ test('notices when the browser blocks the cookie', async () => {
   await expect(likeEQ(heard, true)).rejects.toThrow('Your browser blocks cookies, so likes don’t work.')
   await expect(reportEQ(heard.id, true)).rejects.toBeInstanceOf(CookieError)
   await expect(reportEQ(heard.id, false)).rejects.toBeInstanceOf(SharedError) // Not heard yet.
+})
+
+test('links use the main address, and local copies keep their own', () => {
+  expect(mainOrigin('https://unveil-eq.lightconelabs.workers.dev')).toBe('https://unveileq.com')
+  for (const origin of ['https://unveileq.com', 'http://localhost:8791']) expect(mainOrigin(origin)).toBe(origin)
 })

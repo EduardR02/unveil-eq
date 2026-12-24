@@ -1,4 +1,4 @@
-import { eqPath } from './eqLink'
+import { eqPath, mainOrigin } from './eqLink'
 import { heardOf, isOwn, ownUnknown, setChanged, setDeleted, setHeard, setOwn, sinceChange } from './sharedLocal'
 import type { PublishError, PublishRequest, SharedDetail, SharedList, SharedPage } from './sharedEQ'
 
@@ -121,4 +121,4 @@ export function reportEQ(id: string, heard: boolean): Promise<void> {
   return heard ? asListener(id, 'reports', send) : send()
 }
 
-export const eqLink = (id: string, name: string) => location.origin + eqPath(id, name)
+export const eqLink = (id: string, name: string) => mainOrigin(location.origin) + eqPath(id, name)

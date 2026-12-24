@@ -1,6 +1,6 @@
 # Unveil EQ
 
-[Try Unveil EQ](https://unveil-eq.lightconelabs.workers.dev/) · [Listening playlist](https://www.youtube.com/playlist?list=PLeL_TpPY9tg8)
+[Try Unveil EQ](https://unveileq.com/) · [Listening playlist](https://www.youtube.com/playlist?list=PLeL_TpPY9tg8)
 
 You can tune your headphones by ear in about 15 minutes, even if you’ve never used an equalizer.
 

@@ -1,5 +1,6 @@
 // bun scripts/measurements.ts — after scripts/autoeq.ts. No model CSVs are downloaded.
 import { join } from 'node:path'
+import { sources } from '../src/fixtures.json'
 import { autoEqRepository, catalogFingerprint } from '../src/measurementCatalog'
 
 const revision = '7ae0f56d53074872b028649617a22bbb4232feb7'
@@ -30,6 +31,20 @@ if (names.join('\n') !== catalog.trim().replaceAll('\r', '') || new Set(names).s
 // sources without a standalone raw CSV, once per source (primarily crinacle).
 const [raw, results] = await Promise.all([tree(root.get('measurements')!.sha, true), tree(root.get('results')!.sha)])
 const fallback = new Map<string, Map<string, Entry>>()
+
+// AutoEq publishes crinacle's corrections, but not his measurements. If someone else measured
+// exactly the same model with a rig we have calibrated, use that. Best agreement between rigs first.
+const preferred = ['oratory1990', 'Kuulokenurkka', 'Super Review', 'Regan Cipher', 'Rtings', 'kr0mka', 'Kazi', 'Jaytiss']
+const rank = (source: string) => (preferred.indexOf(source) + 1) || preferred.length + 1
+const others = new Map<string, { directory: string; key: string; form: string }[]>()
+for (const [path, { type }] of raw) {
+  const match = /^(.+?)\/data\/(over-ear|in-ear|earbud)(?:\/(.+))?\/([^/]+)\.csv$/.exec(path)
+  if (type !== 'blob' || !match) continue
+  const [, folder, form, rig, name] = match, source = folder === 'rtings' ? 'Rtings' : folder
+  const key = `${source}/${rig ? `${rig} ` : ''}${form}`
+  if (!Object.hasOwn(sources, key)) continue
+  others.set(name, [...others.get(name) ?? [], { directory: `measurements/${path.slice(0, -name.length - 5)}`, key, form }])
+}
 const fixtures: [string, string][] = []
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 let codes = ''
@@ -44,21 +59,26 @@ for (const [, name, path] of entries) {
   const dirs = (source === 'Rtings' ? ['Rtings', 'rtings'] : [source])
     .map(folder => `${folder}/${sub}`).filter(dir => raw.get(`${dir}/${name}.csv`)?.type === 'blob')
   if (dirs.length > 1) throw new Error(`Ambiguous measurement: ${path}`)
-  let directory: string
+  let directory: string, used = key
   if (dirs.length) {
     directory = `measurements/${dirs[0]}`
   } else {
     if (!fallback.has(source)) fallback.set(source, await tree(results.get(source)!.sha, true))
-    // Some sources publish corrections but no raw measurements. Never
-    // substitute a different fixture, a similarly named model, or a correction.
-    if (fallback.get(source)!.get(`${fixture}/${name}/${name}.csv`)?.type !== 'blob') {
-      codes += '.'
-      continue
+    // Never substitute a similarly named model, another form or a correction.
+    if (fallback.get(source)!.get(`${fixture}/${name}/${name}.csv`)?.type === 'blob') {
+      directory = `results/${key}`
+    } else {
+      const other = others.get(name)?.filter(item => item.form === form)
+        .sort((a, b) => rank(a.key.split('/')[0]) - rank(b.key.split('/')[0]) || (a.key < b.key ? -1 : 1))[0]
+      if (!other) {
+        codes += '.'
+        continue
+      }
+      ({ directory, key: used } = other)
     }
-    directory = `results/${key}`
   }
   let code = fixtures.findIndex(([dir]) => dir === directory)
-  if (code < 0) code = fixtures.push([directory, key]) - 1
+  if (code < 0) code = fixtures.push([directory, used]) - 1
   if (code >= alphabet.length) throw new Error('Too many AutoEq fixtures')
   codes += alphabet[code]
 }

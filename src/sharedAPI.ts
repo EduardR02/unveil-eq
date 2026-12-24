@@ -8,8 +8,9 @@ export class SharedError extends Error {
 export { linkedEQ } from './eqLink'
 
 async function request(path: string, method = 'GET', body?: unknown, signal?: AbortSignal) {
+  const timeout = AbortSignal.timeout(15000)
   const response = await fetch(`/api/eqs${path}`, {
-    method, signal, credentials: 'same-origin',
+    method, signal: signal ? AbortSignal.any([signal, timeout]) : timeout, credentials: 'same-origin',
     ...(body !== undefined && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   })
   if (!response.ok) {
@@ -20,10 +21,23 @@ async function request(path: string, method = 'GET', body?: unknown, signal?: Ab
   return response.status === 204 ? undefined : response.json()
 }
 
-// The first write sets the cookie. Two at once would count as two browsers.
+// The first write sets the cookie. Two at once would count as two browsers,
+// so wait for other tabs as well, but not forever if one of them is stuck.
+async function alone<T>(run: () => Promise<T>): Promise<T> {
+  let started = false
+  try {
+    return await navigator.locks.request('eq.write', { signal: AbortSignal.timeout(5000) }, () => {
+      started = true
+      return run()
+    })
+  } catch (error) {
+    if (started) throw error
+    return run()
+  }
+}
 let last: Promise<unknown> = Promise.resolve()
 function write(path: string, method: 'POST' | 'DELETE', body?: unknown) {
-  const next = last.then(() => request(path, method, body))
+  const next = last.then(() => alone(() => request(path, method, body)))
   last = next.catch(() => { /* The caller handles it. Later writes still run. */ })
   return next
 }

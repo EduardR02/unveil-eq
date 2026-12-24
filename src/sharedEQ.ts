@@ -70,15 +70,22 @@ export const leastSwing = 0.5 // An EQ flatter than this isn't worth publishing.
 // Strangers will play these. Limits are relative to the mids because the
 // player matches loudness, so an overall gain change is harmless. Hearing is most
 // sensitive from 1 to 6 kHz. Real tunings reach about 18 dB above that.
-export function safeCurve(curve: Curve) {
+const lowest = -36
+const highest = (i: number) => i >= index(1000) && i <= index(6000) ? 12 : 18
+export function withinLimits(curve: Curve) {
   const mids = mean(curve, 200, 2000)
-  const from = index(1000), to = index(6000)
-  for (let i = 0; i < N; i++) {
-    const db = curve[i] - mids
-    if (!Number.isFinite(db)) return false
-    if (db < -36 || db > (i >= from && i <= to ? 12 : 18)) return false
+  return curve.every((db, i) => db - mids >= lowest && db - mids <= highest(i)) // false for NaN too
+}
+export const safeCurve = (curve: Curve) => withinLimits(curve) && swing(curve) >= leastSwing
+
+// The curve with its mids at 0 dB and everything beyond the limits cut off.
+export function limitCurve(curve: Curve): Curve {
+  for (let round = 0; round < 50; round++) {
+    const mids = mean(curve, 200, 2000)
+    curve = curve.map((db, i) => clamp(db - mids, lowest, highest(i)))
+    if (withinLimits(curve)) return curve // Cutting off the mids can move their average.
   }
-  return swing(curve) >= leastSwing
+  return flat()
 }
 
 export const toGraph = (curve: Curve): number[] =>

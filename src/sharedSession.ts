@@ -1,9 +1,9 @@
-import { add, clamp, flat, OCT, type Curve } from './grid'
+import { add, clamp, flat, OCT, type Curve, type Filter } from './grid'
 import { diamond } from './diamond'
 import { preference } from './inference'
 import { createManualLayer } from './manual'
 import { defaultSweepMode, fresh, startingFit, type Session } from './session'
-import { carryOver, leastSwing, pack, safeCurve, sharedCurve, swing, toGraph, type SharedDetail, type SharedEQ } from './sharedEQ'
+import { carryOver, leastSwing, limitCurve, pack, safeCurve, sharedCurve, swing, toGraph, withinLimits, type SharedDetail, type SharedEQ } from './sharedEQ'
 import { reviewedLayers } from './sweepReview'
 import { limitEQ } from './upperEQ'
 
@@ -12,10 +12,13 @@ export const tryEQs = 'Try EQs'
 // A published EQ with the Diamond EQs needed to carry it over to `model`.
 export type TriedEQ = { detail: SharedDetail; model: string; from: Curve | null; to: Curve | null }
 
+// A measurement exists but couldn't be loaded, so trying again can help.
+export class MeasurementError extends Error {}
+
 export async function tryOn(detail: SharedDetail, model: string): Promise<TriedEQ> {
   const { eq } = detail
   if (!model || model === eq.model) return { detail, model, from: null, to: null }
-  const load = (name: string) => diamond(name).catch(() => null)
+  const load = (name: string) => diamond(name).catch(cause => { throw new MeasurementError('Couldn’t load the headphone measurement.', { cause }) })
   const [from, to] = await Promise.all([eq.start === 'none' ? load(eq.model) : null, load(model)])
   return { detail, model, from, to }
 }
@@ -25,19 +28,30 @@ export function adjusted({ detail: { eq }, model, from, to }: TriedEQ): boolean 
   if (model && model !== eq.model) return !!to && (eq.start === 'Diamond' || !!from)
 }
 
+// The server checks the EQ its author heard. On other headphones its starting EQ
+// is replaced, and an upper limit cuts everything but the manual filters, so
+// parts that canceled there may no longer do so. Check what will really play.
+// Ordinary EQs pass and stay exactly as they are.
+function safeLayers(carried: Curve, manual: Filter[], upperHz?: number): { base: number[]; manual: Filter[] } {
+  const curve = carried.map(db => clamp(db, -36, 36))
+  const filters = createManualLayer(48000)(manual.map(filter => ({ ...filter, enabled: true }))).gain ?? flat()
+  const played = add(limitEQ(curve, upperHz), filters)
+  if (withinLimits(played)) return { base: curve.some(Boolean) ? Array.from(curve) : [], manual }
+  return { base: Array.from(limitCurve(add(curve, filters))), manual: [] }
+}
+
 // The published EQ under the listener's own sweep. The player and "Use this EQ"
 // both start here, so what you keep is what you heard. Nothing else of the
 // listener's tuning is used, including an imported base and its L/R difference.
 export function sharedSession(session: Session, { detail: { eq }, model, from, to }: TriedEQ): Session {
   const { name, marks, reviews, pass, settings, fit, upperHz } = session
-  const carried = carryOver({ ...eq, manual: [] }, model, from, to)
-  const base = carried.some(Boolean) ? Array.from(carried, db => clamp(db, -36, 36)) : []
+  const { base, manual } = safeLayers(carryOver({ ...eq, manual: [] }, model, from, to), eq.manual, upperHz)
   return {
     ...fresh(), name, base, startingTarget: base.length ? 'Shared' : undefined, marks, pass, settings, upperHz, fit: startingFit(fit, undefined),
     sweepMode: marks.length ? session.sweepMode : defaultSweepMode(base),
     // Reviews are placed by the listening choices before them, and there are none here.
     reviews: reviews?.map(review => ({ ...review, after: 0 })),
-    manual: eq.manual.length ? eq.manual.map(filter => ({ ...filter, enabled: true })) : undefined,
+    manual: manual.length ? manual.map(filter => ({ ...filter, enabled: true })) : undefined,
     resume: 'Fine tune',
   }
 }

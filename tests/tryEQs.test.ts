@@ -8,8 +8,8 @@ import { decodeSession, fresh, idCurve, type Session } from '../src/session'
 import { add as addSession, initialLibrary } from '../src/sessions'
 import { eqPath, newID } from '../src/eqLink'
 import { heardEQ, likeEQ, linkedEQ, SharedError } from '../src/sharedAPI'
-import { carryOver, graphOf, graphPoints, pack, sharedCurve, type SharedDetail, type SharedEQ } from '../src/sharedEQ'
-import { adjusted, graphCurve, graphDistance, ownGraph, publishProblem, sharedSession, toSharedEQ, triedCurve, type TriedEQ } from '../src/sharedSession'
+import { carryOver, graphOf, graphPoints, pack, safeCurve, sharedCurve, withinLimits, type SharedDetail, type SharedEQ } from '../src/sharedEQ'
+import { adjusted, graphCurve, graphDistance, MeasurementError, ownGraph, publishProblem, sharedSession, toSharedEQ, triedCurve, tryOn, type TriedEQ } from '../src/sharedSession'
 import { reviewedLayers } from '../src/sweepReview'
 import { limitEQ } from '../src/upperEQ'
 
@@ -118,6 +118,44 @@ test('the response graph of a carried-over EQ is right on the listener’s measu
   expect(error(duller, played)).toBeLessThan(1)
   expect(error(measuredA, played)).toBeGreaterThan(3) // the author's measurement would be wrong
   expect(error(duller, sharedCurve(eqs.detail.eq))).toBeGreaterThan(3) // so would the unadjusted EQ
+})
+
+test('an EQ that is only safe with its author’s starting EQ can’t get loud', () => {
+  const bump = shape(17, 3500, 0.2)
+  const attacks: [SharedEQ, Curve | null][] = [
+    // The starting EQ cancels a boost and is replaced or left out on other headphones.
+    [eq({ start: 'Diamond', base: pack(bump.map(db => -2.4 * db)), preference: pack(bump.map(db => 2.6 * db)), manual: [] }), diamondB],
+    [eq({ start: 'Diamond', base: pack(bump.map(db => -2.4 * db)), preference: pack(bump.map(db => 2.6 * db)), manual: [] }), null],
+    // An upper limit removes the curve that cancels manual filters, or a low overall level.
+    [eq({ preference: pack(shape(-34, 14000, 0.3)), manual: [1, 2].map(() => ({ type: 'PK', freq: 14000, gain: 18, q: 2 })) }), diamondB],
+    [eq({ preference: pack(warm.map(db => db - 35)), manual: [] }), diamondB],
+  ]
+  for (const [shared, to] of attacks) {
+    expect(safeCurve(sharedCurve(shared))).toBe(true)
+    for (const model of ['A', 'B']) for (const upperHz of [undefined, 9500]) {
+      const session = listener({ marks: [], upperHz }), eqs = tried(shared, model, diamondA, to)
+      expect(withinLimits(triedCurve(session, eqs))).toBe(true)
+      close(heard(sharedSession(session, eqs)), triedCurve(session, eqs))
+    }
+  }
+  // Ordinary EQs aren't touched.
+  const ordinary = tried(eq(), 'B', diamondA, diamondB)
+  close(triedCurve(listener({ marks: [] }), ordinary), carryOver(ordinary.detail.eq, 'B', diamondA, diamondB))
+  expect(sharedSession(listener(), ordinary).manual).toHaveLength(1)
+})
+
+test('tells a failed measurement download from a model without one', async () => {
+  const mock = (csv: () => Response) => {
+    globalThis.fetch = (async (path: string) => String(path) === './autoeq.txt'
+      ? new Response(Bun.file(new URL('../public/autoeq.txt', import.meta.url))) : csv()) as unknown as typeof globalThis.fetch
+  }
+  const { detail } = tried(eq({ model: 'Philips SHP9500' }))
+  mock(() => status(500))
+  await expect(tryOn(detail, 'Not a headphone')).rejects.toBeInstanceOf(MeasurementError)
+  mock(() => new Response('frequency,raw\n20,0\n20000,0'))
+  expect((await tryOn(detail, 'Not a headphone')).to).toBeNull()
+  expect(adjusted(await tryOn(detail, 'Philips SHP9500'))).toBeUndefined()
+  expect((await tryOn(detail, 'Not a headphone')).from).not.toBeNull()
 })
 
 test('says whether an EQ made on another model could be adjusted', () => {

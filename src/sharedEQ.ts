@@ -46,16 +46,6 @@ function mean(curve: Curve, from: number, to: number) {
   return sum / (b - a + 1)
 }
 
-// One octave wide. Only the broad difference between two headphones carries over.
-function broad(curve: Curve): Curve {
-  const radius = OCT / 2, sums = new Float64Array(N + 1)
-  for (let i = 0; i < N; i++) sums[i + 1] = sums[i] + curve[i]
-  return curve.map((_, i) => {
-    const a = Math.max(0, i - radius), b = Math.min(N, i + radius + 1)
-    return (sums[b] - sums[a]) / (b - a)
-  })
-}
-
 // The published EQ as its author heard it, without their sweep.
 export function sharedCurve({ base, preference, manual }: SharedEQ): Curve {
   const own = add(unpack(preference), manualGain(manual))
@@ -63,12 +53,15 @@ export function sharedCurve({ base, preference, manual }: SharedEQ): Curve {
 }
 
 // The same EQ for a listener's headphones. The listener's sweep goes on top.
-// `from` and `to` are the Diamond EQs of the author's and listener's models.
+// `from` and `to` are the Diamond EQs of the author's and listener's models. They
+// set the same balance on both and already leave out narrow treble detail, so
+// their difference is the one between the headphones. An EQ that started from
+// Diamond gets the listener's instead, which comes to the same thing.
 export function carryOver(eq: SharedEQ, model: string, from: Curve | null, to: Curve | null): Curve {
   if (!model || model === eq.model) return sharedCurve(eq)
   const own = add(unpack(eq.preference), manualGain(eq.manual))
   if (eq.start === 'Diamond') return to ? add(to, own) : own
-  return from && to ? add(own, broad(to.map((db, i) => db - from[i]))) : own
+  return from && to ? own.map((db, i) => db + to[i] - from[i]) : own
 }
 
 export const swing = (curve: Curve) => Math.max(...curve) - Math.min(...curve)

@@ -1,9 +1,12 @@
 import { afterEach, expect, test } from 'bun:test'
-import { add, flat, hz, N, type Curve } from '../src/grid'
+import { correctionFor, diamondTarget } from '../src/diamond'
+import { add, at, flat, hz, index, N, type Curve } from '../src/grid'
 import { preference, type Choice, type Mark } from '../src/inference'
 import { createManualLayer, type ManualFilter } from '../src/manual'
+import { alignedResponse } from '../src/measurement'
 import { decodeSession, fresh, idCurve, type Session } from '../src/session'
 import { add as addSession, initialLibrary } from '../src/sessions'
+import { eqPath, newID } from '../src/eqLink'
 import { heardEQ, likeEQ, linkedEQ, SharedError } from '../src/sharedAPI'
 import { carryOver, graphOf, graphPoints, pack, sharedCurve, type SharedDetail, type SharedEQ } from '../src/sharedEQ'
 import { adjusted, graphCurve, graphDistance, ownGraph, publishProblem, sharedSession, toSharedEQ, triedCurve, type TriedEQ } from '../src/sharedSession'
@@ -75,6 +78,48 @@ test('a tried EQ is the carried-over EQ plus only the sweep', () => {
   close(triedCurve({ ...session, marks: [] }, tried(eq())), sharedCurve(eq()))
 })
 
+// Two models as their rigs measured them: the listener's has less treble, plus
+// a dip and a peak that another seating or ear would move.
+const target = diamondTarget('oratory1990/over-ear')!
+const goal = flat().map((_, i) => target(i))
+const narrow = (gain: number, center: number) => shape(gain, center, 0.05)
+const measuredA = add(goal, shape(3, 300, 1))
+const duller = add(goal, flat().map((_, i) => hz(i) > 5000 ? -5 : 0))
+const measuredB = add(duller, add(narrow(-10, 9000), narrow(8, 12500)))
+const correct = (measured: Curve) => correctionFor(goal.map((db, i) => db - measured[i]))
+
+test('carries over the broad balance between two headphones, not narrow treble detail', () => {
+  const from = correct(measuredA), to = correct(measuredB), shared = eq({ preference: pack(warm), manual: [] })
+  const change = carryOver(shared, 'B', from, to).map((db, i) => db - warm[i])
+  const broad = carryOver(shared, 'B', from, correct(duller)).map((db, i) => db - warm[i])
+  // The author's 3 dB at 300 Hz is undone and the missing 5 dB of treble is added...
+  expect(at(broad, 300) - at(broad, 2500)).toBeGreaterThan(2.4)
+  for (const f of [8000, 12000, 20000]) expect(at(broad, f) - at(broad, 3000)).toBeCloseTo(5, 0)
+  // ...while the 10 dB dip and 8 dB peak mostly stay behind.
+  for (let i = Math.round(index(6000)); i < N; i++) expect(Math.abs(change[i] - broad[i])).toBeLessThan(2)
+  // The same tuning gives the same result whether or not it started from Diamond.
+  const started = eq({ start: 'Diamond', base: pack(from), preference: pack(warm), manual: [] })
+  const plain = eq({ preference: pack(add(from, warm)), manual: [] })
+  close(carryOver(started, 'B', null, to), carryOver(plain, 'B', from, to), 0.002)
+  // Your own model stays exact, even if its measurements were loaded.
+  close(carryOver(plain, 'A', from, to), sharedCurve(plain))
+})
+
+test('the response graph of a carried-over EQ is right on the listener’s measurement', () => {
+  const from = correct(measuredA), to = correct(duller)
+  // Made on A to reach the target, then tried by someone wearing B without a sweep.
+  const eqs = tried(eq({ start: 'Diamond', base: pack(from), preference: pack(flat()), manual: [] }), 'B', null, to)
+  const played = triedCurve(listener({ marks: [] }), eqs), wanted = alignedResponse(goal)
+  // CompareResponse draws alignedResponse(the listener's measurement, EQ) for both A and B.
+  const error = (measured: Curve, curve: Curve) => {
+    const response = alignedResponse(measured, curve)
+    return Math.max(...[60, 300, 1000, 3000, 6500, 16000].map(f => Math.abs(at(response, f) - at(wanted, f))))
+  }
+  expect(error(duller, played)).toBeLessThan(1)
+  expect(error(measuredA, played)).toBeGreaterThan(3) // the author's measurement would be wrong
+  expect(error(duller, sharedCurve(eqs.detail.eq))).toBeGreaterThan(3) // so would the unadjusted EQ
+})
+
 test('says whether an EQ made on another model could be adjusted', () => {
   const diamond = eq({ start: 'Diamond', base: pack(diamondA) })
   expect(adjusted(tried(eq()))).toBeUndefined()
@@ -142,10 +187,14 @@ test('publishes your version of a used EQ once you change it', () => {
   expect(shared.preference).toEqual(pack(expected))
 })
 
-const id = '7c0f7a2e-1f0b-4a57-9d3e-0123456789ab'
-test('only accepts a valid id in a link', () => {
-  expect(linkedEQ(`#eq=${id}`)).toBe(id)
-  for (const hash of ['', '#eq=', '#eq=../x', `#eq=${id}/like`, `#${id}`]) expect(linkedEQ(hash)).toBeUndefined()
+const id = 'k3f9x2tb'
+test('finds the id in a link, whatever the words before it say', () => {
+  for (const name of ['Less boxy, clear vocals', 'Für Élise!', '低音', '']) expect(linkedEQ(eqPath(id, name))).toBe(id)
+  expect(eqPath(id, ' Für “Élise” + 3 dB ')).toBe(`/eq/fur-elise-3-db-${id}`)
+  expect(eqPath(id, '低音')).toBe(`/eq/${id}`)
+  expect(linkedEQ(`/eq/${id}/`)).toBe(id)
+  for (const path of ['/', '/eq/', '/eq/../x', `/eq/${id}/like`, `/eq/a${id}`, `/${id}`, '/eq/aeiouaei']) expect(linkedEQ(path)).toBeUndefined()
+  for (let i = 0; i < 100; i++) expect(linkedEQ(eqPath(newID()))).toBeDefined()
 })
 
 const { fetch } = globalThis

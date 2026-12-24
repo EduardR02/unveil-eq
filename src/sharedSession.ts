@@ -36,8 +36,8 @@ export function adjusted({ detail: { eq }, model, from, to }: TriedEQ): boolean 
   if (model && model !== eq.model) return !!to && (eq.start === 'Diamond' || !!from)
 }
 
-// The server checks the EQ its author heard. On other headphones its starting EQ
-// is replaced, and an upper limit cuts everything but the manual filters, so
+// The server checks the EQ as published. On other headphones its starting EQ
+// is replaced, and the listener's upper limit cuts everything but the manual filters, so
 // parts that canceled there may no longer do so. Check what will really play.
 // Ordinary EQs pass and stay exactly as they are.
 function safeLayers(carried: Curve, manual: Filter[], upperHz?: number): { base: number[]; manual: Filter[] } {
@@ -78,24 +78,25 @@ export function triedCurve(session: Session, tried: TriedEQ, sweep = true): Curv
 const activeFilters = (manual: ManualFilter[] = []): Filter[] =>
   manual.filter(f => f.enabled && f.gain !== 0).map(({ type, freq, gain, q }) => ({ type, freq, gain, q }))
 
+// Without the upper limit, which is personal like the sweep. Listeners have their own.
 export function toSharedEQ(session: Session): SharedEQ {
-  const { name, base, startingTarget, choices, upperHz, manual } = session
+  const { name, base, startingTarget, choices, manual } = session
   const start = startingTarget === 'Diamond' && base.length ? 'Diamond' : 'none'
   // Someone else's EQ already fits these headphones, so your changes simply add to it.
-  const own = limitEQ(preference(choices), upperHz)
-  const tuned = startingTarget === 'Shared' ? add(limitEQ(new Float64Array(base), upperHz), own) : own
+  const own = preference(choices)
+  const tuned = startingTarget === 'Shared' && base.length ? add(new Float64Array(base), own) : own
   return {
     model: name, start,
-    base: start === 'Diamond' ? pack(limitEQ(new Float64Array(base), upperHz)) : null,
+    base: start === 'Diamond' ? pack(new Float64Array(base)) : null,
     preference: pack(tuned),
     manual: activeFilters(manual),
   }
 }
 
-// The listener's EQ without the sweep, in the same form as a published graph. Null if there isn't one.
-export function ownGraph({ base, choices, upperHz, manual }: Session): number[] | null {
-  const tuned = limitEQ(preference(choices), upperHz), gain = createManualLayer(48000)(manual ?? []).gain
-  const own = base.length ? add(tuned, limitEQ(new Float64Array(base), upperHz)) : tuned
+// The listener's EQ without the sweep and upper limit, in the same form as a published graph. Null if there isn't one.
+export function ownGraph({ base, choices, manual }: Session): number[] | null {
+  const tuned = preference(choices), gain = createManualLayer(48000)(manual ?? []).gain
+  const own = base.length ? add(tuned, new Float64Array(base)) : tuned
   const graph = toGraph(gain ? add(own, gain) : own)
   return graph.some(tenths => tenths !== graph[0]) ? graph : null
 }

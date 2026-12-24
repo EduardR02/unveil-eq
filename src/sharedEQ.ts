@@ -2,7 +2,7 @@ import { add, clamp, flat, index, N, OCT, type Curve, type Filter } from './grid
 import { createManualLayer, decodeManual, maxManualFilters } from './manual'
 
 // Shared by the browser and the server. A published EQ is everything except
-// the sweep: starting EQ, Balance and Fine tune, and manual filters. They stay
+// the sweep and upper limit: starting EQ, Balance and Fine tune, and manual filters. They stay
 // separate so how an EQ carries over can change without publishing it again.
 export const nameLimit = 40, byLimit = 24
 export const keepFor = 300 // seconds a browser may keep answers that are the same for everyone
@@ -46,7 +46,7 @@ function mean(curve: Curve, from: number, to: number) {
   return sum / (b - a + 1)
 }
 
-// The published EQ as its author heard it, without their sweep.
+// The published EQ on its author's headphones.
 export function sharedCurve({ base, preference, manual }: SharedEQ): Curve {
   const own = add(unpack(preference), manualGain(manual))
   return base ? add(unpack(base), own) : own

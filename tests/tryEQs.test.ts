@@ -198,7 +198,7 @@ test('compares shapes, ignoring overall gain and the sweep', () => {
 
   const session = listener({ base: Array.from(diamondB), startingTarget: 'Diamond', upperHz: 9500 })
   expect(ownGraph(session)).toEqual(graphOf(toSharedEQ(session)))
-  expect(ownGraph({ ...session, marks: [] })).toEqual(ownGraph(session))
+  expect(ownGraph({ ...session, marks: [], upperHz: undefined })).toEqual(ownGraph(session))
   expect(ownGraph(listener({ choices: [], manual: undefined }))).toBeNull()
   expect(ownGraph(listener({ choices: [], manual: undefined, base: Array.from(diamondA), startingTarget: 'Imported' }))).not.toBeNull()
 })
@@ -210,14 +210,16 @@ test('using an EQ keeps the current session', () => {
   expect(next.others).toEqual([library.active])
 })
 
-test('publishing leaves out the sweep and disabled filters', () => {
+test('publishing leaves out the sweep, upper limit and disabled filters', () => {
   const session = listener({ base: Array.from(diamondB), startingTarget: 'Diamond', upperHz: 9500,
     manual: [...own, { type: 'PK', freq: 500, gain: 3, q: 1, enabled: false }] })
   const shared = toSharedEQ(session)
-  expect(toSharedEQ({ ...session, marks: [] })).toEqual(shared)
+  expect(toSharedEQ({ ...session, marks: [], upperHz: undefined })).toEqual(shared)
   expect(shared).toMatchObject({ model: 'B', start: 'Diamond', manual: [{ type: 'LSC', freq: 100, gain: 6, q: 0.7 }] })
-  expect(shared.preference).toEqual(pack(limitEQ(preference(choices), 9500)))
-  expect(shared.base).toEqual(pack(limitEQ(diamondB, 9500)))
+  expect(shared.preference).toEqual(pack(preference(choices)))
+  expect(shared.base).toEqual(pack(diamondB))
+  // The author still hears it with their own limit.
+  close(triedCurve(session, tried(shared), false), heard({ ...session, marks: [] }), 0.002)
   expect(publishProblem(session, shared)).toBeUndefined()
 })
 
@@ -253,8 +255,8 @@ test('publishes your version of a used EQ once you change it', () => {
   const shared = toSharedEQ(changed)
   expect(publishProblem(changed, shared)).toBeUndefined()
   expect(shared).toMatchObject({ start: 'none', base: null })
-  const expected = add(limitEQ(new Float64Array(used.base), used.upperHz), limitEQ(preference(choices), used.upperHz))
-  expect(shared.preference).toEqual(pack(expected))
+  expect(shared.preference).toEqual(pack(add(new Float64Array(used.base), preference(choices))))
+  expect(toSharedEQ({ ...changed, upperHz: 9500 })).toEqual(shared)
 })
 
 test('the sound of another headphone can only be published once you change it', () => {

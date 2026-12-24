@@ -16,6 +16,7 @@
   --pink: #ff9fbc; --pink-line: #ff9fbc; --pink-fill: #ff9fbc; --pink-weight: 1;
   --balance: #86ccff; --balance-line: #86ccff; --balance-fill: #86ccff;
   --lilac: #b9b6ff; --lilac-line: #b9b6ff; --lilac-fill: #b9b6ff;
+  --amber: #f6c48b; --amber-line: #f6c48b; --amber-fill: #f6c48b;
   /* A and B at equal lightness, so neither side of a comparison looks stronger. */
   --a-fill: #76dcba; --b-fill: #ffabc5;
   --on: #0b0d11; --tint: 18%;
@@ -46,6 +47,7 @@
   --pink: #a52656; --pink-line: #e25485; --pink-fill: #ffa6c1; --pink-weight: .73;
   --balance: #175a94; --balance-line: #2f8dd6; --balance-fill: #8fcdff;
   --lilac: #5143ae; --lilac-line: #8074ea; --lilac-fill: #c0bbff;
+  --amber: #8a4f0c; --amber-line: #cf7f1e; --amber-fill: #ffcb8e;
   --a-fill: #6bdcb7; --b-fill: #ffb1ca; --tint: 32%;
   --warn: #95401f; --guard: #94a0b6; --danger: #9b2c22; --danger-bg: #f8dcd8;
   --menu: #fff; --well: #e4e2ee; --picked: #fff; --wash: #221b3a0c; --edge: #8a869b;
@@ -57,6 +59,7 @@
 [data-step='Balance'] { --step: var(--balance); --step-line: var(--balance-line); --step-fill: var(--balance-fill); }
 [data-step='Fine tune'] { --step: var(--fine); --step-line: var(--fine-line); --step-fill: var(--fine-fill); }
 [data-step='Compare'] { --step: var(--lilac); --step-line: var(--lilac-line); --step-fill: var(--lilac-fill); }
+[data-step='Try EQs'] { --step: var(--amber); --step-line: var(--amber-line); --step-fill: var(--amber-fill); }
 [data-step='Export'] { --step: var(--pink); --step-line: var(--pink-line); --step-fill: var(--pink-fill); }
 
 *, *::before, *::after { box-sizing: border-box }
@@ -200,15 +203,20 @@ main[data-step='Sweep'] { padding-bottom: 12px }
 .wordmark { display: flex; align-items: center; gap: 10px; white-space: nowrap; font-size: 18px; font-weight: 740; letter-spacing: -.035em }
 .masthead nav { display: flex; gap: 2px }
 .masthead nav button {
-  padding: 0 15px; min-height: 38px; background: transparent; color: var(--muted); white-space: nowrap; font-weight: 600;
+  padding: 0 clamp(12px, .9vw, 15px); min-height: 38px; background: transparent; color: var(--muted); white-space: nowrap; font-weight: 600;
 }
-.masthead nav [aria-current] { color: var(--step); background: color-mix(in srgb, var(--step-fill) calc(var(--tint) * .62), transparent); font-weight: 680 }
+.masthead nav [aria-current='step'] { color: var(--step); background: color-mix(in srgb, var(--step-fill) calc(var(--tint) * .62), transparent); font-weight: 680 }
+/* Not a step, so it stands apart and never takes the pill. */
+.masthead nav .navTry { position: relative; margin-left: 17px; color: var(--step) }
+.navTry::before { content: ''; position: absolute; left: -9px; top: 50%; height: 18px; margin-top: -9px; border-left: 1px solid var(--lift) }
+.masthead nav .navTry[aria-current] { color: color-mix(in srgb, var(--step) 60%, var(--fg)); font-weight: 720 }
 .appControls, .masterLevel { display: flex; align-items: center; color: var(--muted) }
-.appControls { justify-self: end; gap: 4px; margin-right: -12px }
+/* Where the steps can't be centered, they still keep some distance. */
+.appControls { justify-self: end; gap: 4px; margin-right: -12px; padding-left: 3.4vw }
 .sessionsButton { padding-inline: 10px; color: var(--fg) }
 .masterLevel > span { width: 4ch; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--muted) }
 .masterLevel input {
-  appearance: none; flex: auto; width: clamp(68px, 7vw, 92px); height: 42px;
+  appearance: none; flex: auto; width: clamp(68px, 5vw, 92px); height: 42px;
   margin: 0 6px; background: transparent;
 }
 .masterLevel input::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: var(--lift) }
@@ -315,7 +323,13 @@ input[aria-invalid='true'] { box-shadow: inset 0 0 0 1.5px var(--warn) }
   .masthead { grid-template-columns: 1fr auto; gap: 0; align-content: center; padding-top: 4px }
   .masthead nav { grid-area: 2 / 1 / auto / -1; margin-inline: -10px }
   .masthead nav button { flex: 1 0 auto; padding-inline: 4px }
+  .appControls { padding-left: 0 }
+  .masterLevel input { width: clamp(68px, 7vw, 92px) }
   main { --page-top: 14px }
+}
+/* Start and Compare still lead there. */
+@media (max-width: 720px) {
+  .masthead nav .navTry { display: none }
 }
 @media (max-width: 540px) {
   :root { font-size: 14px }

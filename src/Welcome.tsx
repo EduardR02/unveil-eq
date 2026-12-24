@@ -76,7 +76,6 @@ export function Welcome({ session, title, go, choose, startOver, privacy, tryEQs
         <button className="start-next" onClick={() => go(hasProgress ? resume : 'Sweep')}>
           {hasProgress ? `Resume ${resume}` : 'Start tuning'}<Icon name="next" size={22} />
         </button>
-        {tryEQs && <button className="start-try" onClick={tryEQs}><Icon name="headphones" size={18} />Try other people’s EQs</button>}
         {hasProgress || selected ? <div className="start-secondary">
           <button className="ghost" onClick={startOver} title="Keep this tuning in Sessions and start a new one">
             <Icon name="rewind" size={17} />Start over
@@ -86,6 +85,9 @@ export function Welcome({ session, title, go, choose, startOver, privacy, tryEQs
           ~15 min
           {cloud && privacy && <><span aria-hidden="true">·</span><button type="button" className="start-privacy" aria-haspopup="dialog" onClick={privacy}>Privacy</button></>}
         </small>}
+        {tryEQs && <div className="start-others">
+          <button className="start-try" onClick={tryEQs}>Try other people’s EQs<Icon name="next" size={16} /></button>
+        </div>}
       </div>
     </div>
     <Ribbon className="start-ribbon" />

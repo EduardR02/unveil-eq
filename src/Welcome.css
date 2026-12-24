@@ -38,6 +38,10 @@ main[data-step='Start'] {
 .start-action .ghost { padding-inline: 14px }
 .start-secondary { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px 18px }
 .start-meta { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 6px }
+/* Its own line, so Start tuning stays the obvious choice. */
+.start-others { flex-basis: 100% }
+.start-try { padding: 0; border-radius: 6px; background: transparent; color: var(--amber); font-size: 15px }
+.start-try svg { transition: translate .16s }
 .start-privacy {
   position: relative; min-height: 0; padding: 2px 0; border-radius: 2px;
   background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; line-height: 1.6;
@@ -50,6 +54,8 @@ main[data-step='Start'] {
 @media (hover: hover) {
   .start .start-model:hover { background: var(--raise) }
   .start .start-next:hover { background: color-mix(in srgb, var(--step-fill) 82%, var(--fg)) }
+  .start .start-try:hover { background: transparent; color: color-mix(in srgb, var(--amber) 70%, var(--fg)) }
+  .start-try:hover svg { translate: 3px }
   .start .start-privacy:hover {
     background: transparent;
     color: var(--fg); text-decoration-color: currentColor;

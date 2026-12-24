@@ -410,11 +410,13 @@ function App({ store }: { store: SessionStore }) {
       <div className="masthead">
         <div className="wordmark">{mark}<span>Unveil EQ</span></div>
         <nav aria-label="Tuning steps">{stages.map(name =>
-          <button key={name} data-step={name} aria-current={view === name ? 'step' : undefined} onClick={() => go(name)}>
+          <button key={name} data-step={trying && name === 'Compare' ? tryEQs : name} onClick={() => go(name)}
+            aria-current={(trying ? name === 'Compare' : stage === name) ? 'step' : undefined}>
             {name}
-          </button>)}</nav>
+          </button>)}
+          {cloud && <button className="navTry" data-step={tryEQs} aria-current={trying ? 'page' : undefined} onClick={() => openEQs()}>{tryEQs}</button>}
+        </nav>
         <div className="appControls">{output}
-          {cloud && <button className="ghost sessionsButton tryButton" aria-current={trying ? 'page' : undefined} onClick={() => openEQs()}><Icon name="headphones" size={18} />{tryEQs}</button>}
           <button className="ghost sessionsButton" aria-haspopup="dialog" onClick={sessions}>Sessions</button>
           <button className="icon ghost" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={() => openDialog('settings')}><Icon name="settings" size={20} /></button>
           <ThemeButton />
@@ -425,7 +427,7 @@ function App({ store }: { store: SessionStore }) {
         </div>
       </div>
     </header>
-    <main ref={main} tabIndex={-1} aria-label={view} data-step={trying ? 'Compare' : stage}>
+    <main ref={main} tabIndex={-1} aria-label={view} data-step={view}>
       {warning && <p className="notice" role="alert">{warning} {warning !== stale && 'Download your work in Sessions before leaving.'}</p>}
       {view === 'Start' && <Welcome {...{ session, go, title, startOver }} choose={() => openDialog('headphones')} privacy={openPrivacy} tryEQs={cloud ? () => openEQs() : undefined} />}
       {studio !== 'closed' && <div hidden={studio === 'hidden' && !trying}>

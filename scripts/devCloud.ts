@@ -34,24 +34,54 @@ const env = {
 }
 
 if (Bun.argv.includes('--seed')) {
-  const models = ['Sennheiser HD 600', 'Sennheiser HD 650', 'HIFIMAN HE400se', 'Beyerdynamic DT 770 Pro (80 Ohm)']
-  const names = ['Warm with soft treble', 'Bass for techno', 'Late night', 'Clear vocals', 'Less boxy', 'Old records']
-  const insert = db.query(`INSERT OR IGNORE INTO shared_eqs (id, owner, model, name, name_key, author, published, data, graph)
+  const catalog = new Set((await Bun.file('public/autoeq.txt').text()).trim().split(/\r?\n/))
+  // The first model gets the long list. The others share the rest.
+  const models = ['HIFIMAN Ananda Nano', 'Sennheiser HD 600', 'Sennheiser HD 650', 'Sennheiser HD 560S', 'Sennheiser HD 800 S', 'HIFIMAN Sundara',
+    'HIFIMAN HE400se', 'HIFIMAN Edition XS', 'Beyerdynamic DT 770 Pro (80 Ohm)', 'Beyerdynamic DT 990 Pro', 'AKG K371', 'AKG K702',
+    'Audio-Technica ATH-M50x', 'Sony WH-1000XM4', 'Apple AirPods Max', 'Focal Clear', 'Audeze LCD-X']
+  const unknown = models.filter(model => !catalog.has(model))
+  if (unknown.length) throw new Error(`Not in the catalog: ${unknown.join(', ')}`)
+  // Each part of a name says what its curve does: bass, low mids, presence and treble in dB.
+  const lows: [string, number, number][] = [['Warm', 3, 1], ['Bass boost', 7, 0], ['Sub bass only', 5, -1], ['Lean', -2, -1], ['Less boxy', 0, -4], ['Fuller', 2, 2.5], ['', 1, 0]]
+  const highs: [string, number, number][] = [['soft treble', -1, -4], ['more air', 0, 4], ['clear vocals', 3, 0], ['less sibilance', 0, -3], ['calm upper mids', -3.5, -1], ['', 0.5, 1]]
+  const own: [string, number, number, number, number][] = [['Late night', -1, 0, -2, -3], ['Techno', 6, -1, 0, 2], ['Old records', 3, 1, 1, -5],
+    ['Podcasts', -4, 0, 3, -1], ['Daily', 2, 0, -1, -1], ['Orchestra', 1, 0.5, -1, 2], ['Metal', 3, -3, 2, 0], ['Movies', 5, 0, 2, -1], ['Jazz trio', 2, 1.5, 0.5, 1]]
+  const people = ['', 'Mira', '', 'jk', 'Tobi', '', 'lowpass', 'Ana', '', 'Henrik', 'nullsweep', '', 'P. Okafor', 'yuki']
+  // The same numbers every time.
+  let state = 7
+  const random = () => (state = Math.imul(state, 48271) % 0x7fffffff, (state & 0x7fffffff) / 0x7fffffff)
+  const pick = <T>(list: T[]) => list[Math.floor(random() * list.length)]
+
+  const insert = db.query(`INSERT INTO shared_eqs (id, owner, model, name, name_key, author, published, data, graph)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-  const listen = db.query('INSERT OR IGNORE INTO shared_listeners (eq_id, browser, liked) VALUES (?, ?, ?)')
-  models.forEach((model, m) => names.forEach((name, n) => {
-    const bass = [3, 7, 1, -2, 0, 4][n], mids = [0, -1, 0, 2, -4, 1][n], treble = [-3, 1, -4, 2, 1, -5][n]
-    const curve = flat().map((_, i) => {
-      const f = hz(i)
-      return bass / (1 + (f / 140) ** 2) + mids * Math.exp(-((Math.log2(f / 700) / 1.2) ** 2)) + treble / (1 + (5000 / f) ** 2)
+  const listen = db.query('INSERT INTO shared_listeners (eq_id, browser, liked) VALUES (?, ?, ?)')
+  db.transaction(() => {
+    for (const table of ['shared_listeners', 'shared_reports']) db.exec(`DELETE FROM ${table} WHERE eq_id IN (SELECT id FROM shared_eqs WHERE owner LIKE 'sample-%')`)
+    db.exec("DELETE FROM shared_eqs WHERE owner LIKE 'sample-%'")
+    models.forEach((model, m) => {
+      const used = new Set<string>()
+      for (let n = 0; n < (m ? 5 + m % 6 : 34);) {
+        const [low, bass, mids] = pick(lows), [high, presence, treble] = pick(highs)
+        const [name, ...gains] = random() < 0.25 ? pick(own)
+          : [low && high ? `${low}, ${high}` : low || high && high[0].toUpperCase() + high.slice(1), bass, mids, presence, treble] as const
+        const key = nameKey(name)
+        if (!key || used.has(key) || db.query('SELECT 1 FROM shared_eqs WHERE model = ? AND name_key = ?').get(model, key)) continue
+        used.add(key)
+        const [b, l, p, t] = gains.map(gain => gain * (0.7 + 0.7 * random())), corner = 90 + 90 * random(), dip = 5500 + 3500 * random()
+        const curve = flat().map((_, i) => {
+          const f = hz(i), bump = (center: number, width: number) => Math.exp(-((Math.log2(f / center) / width) ** 2))
+          return b / (1 + (f / corner) ** 2) + l * bump(300, 1.1) + p * bump(3000, 0.8) + t / (1 + (7000 / f) ** 2) - 2 * bump(dip, 0.25)
+        })
+        const eq: SharedEQ = { model, start: 'none', base: null, preference: pack(curve),
+          manual: random() < 0.3 ? [{ type: 'PK', freq: Math.round(1500 + 6000 * random()), gain: -1.5 - Math.round(4 * random()) / 2, q: 2 }] : [] }
+        const place = String(m * 100 + n++).padStart(12, '0'), id = `00000000-0000-4000-8000-${place}`
+        insert.run(id, `sample-${place}`, model, name, key, pick(people), Date.now() - Math.floor(random() ** 2 * 200 * 86400000), JSON.stringify(eq), JSON.stringify(graphOf(eq)))
+        // A few are well known, many have barely been heard.
+        const listeners = Math.floor(random() ** 3 * 160), liking = 0.1 + 0.5 * random()
+        for (let i = 0; i < listeners; i++) listen.run(id, `listener-${i}`, random() < liking ? 1 : 0)
+      }
     })
-    const eq: SharedEQ = { model, start: 'none', base: null, preference: pack(curve),
-      manual: n === 1 ? [{ type: 'PK', freq: 3200, gain: -2.5, q: 1.4 }] : [] }
-    const id = `00000000-0000-4000-8000-0000000000${m}${n}`
-    insert.run(id, `sample-${m}-${n}`, model, name, nameKey(name), ['', 'Mira', 'jk', '', 'Tobi', ''][n],
-      Date.now() - (m * 6 + n) * 86400000, JSON.stringify(eq), JSON.stringify(graphOf(eq)))
-    for (let i = 0; i < 3 + n + m; i++) listen.run(id, `listener-${i}`, i % (2 + m) === 0 ? 1 : 0)
-  }))
+  })()
 }
 
 const csp = /Content-Security-Policy: (.+)/.exec(await Bun.file('public/_headers').text())![1]

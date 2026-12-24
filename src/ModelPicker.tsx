@@ -20,6 +20,19 @@ export function useModelName({ name, base, startingTarget }: StartingPreset) {
   return checked.matches ? name : ''
 }
 
+// null while checking, '' if there's no name or it isn't in the catalog, such as an old filename.
+export function useKnownModel(name: string) {
+  const [checked, setChecked] = useState<{ name: string; known: boolean }>()
+  useEffect(() => {
+    if (!name) return
+    let live = true
+    models().then(names => names.includes(name), () => false).then(known => { if (live) setChecked({ name, known }) })
+    return () => { live = false }
+  }, [name])
+  if (!name) return ''
+  return checked?.name !== name ? null : checked.known ? name : ''
+}
+
 export type ModelEntry = { name: string; text: string; edges: Set<number> }
 
 export function indexModels(list: readonly string[]): ModelEntry[] {

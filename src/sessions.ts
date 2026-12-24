@@ -55,7 +55,8 @@ function entry(library: Library, session: Session, title: string, legacyModel?: 
   return { id, title: nextSessionTitle(library, title, id), session, legacyModel }
 }
 
-function add(library: Library, session: Session, title: string, legacyModel?: string): Library {
+// Opens a new session. The current one stays in Sessions.
+export function add(library: Library, session: Session, title: string, legacyModel?: string): Library {
   return { active: entry(library, session, title, legacyModel), others: [library.active, ...library.others] }
 }
 

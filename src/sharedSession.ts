@@ -1,0 +1,81 @@
+import { add, clamp, flat, OCT, type Curve } from './grid'
+import { diamond } from './diamond'
+import { preference } from './inference'
+import { createManualLayer } from './manual'
+import { defaultSweepMode, fresh, startingFit, type Session } from './session'
+import { carryOver, pack, safeCurve, sharedCurve, type SharedDetail, type SharedEQ, type SharedSummary } from './sharedEQ'
+import { reviewedLayers } from './sweepReview'
+import { limitEQ } from './upperEQ'
+
+export const tryEQs = 'Try EQs'
+
+// A published EQ with the Diamond EQs needed to carry it over to `model`.
+export type TriedEQ = { detail: SharedDetail; model: string; from: Curve | null; to: Curve | null }
+
+export async function tryOn(detail: SharedDetail, model: string): Promise<TriedEQ> {
+  const { eq } = detail
+  if (!model || model === eq.model) return { detail, model, from: null, to: null }
+  const load = (name: string) => diamond(name).catch(() => null)
+  const [from, to] = await Promise.all([eq.start === 'none' ? load(eq.model) : null, load(model)])
+  return { detail, model, from, to }
+}
+
+// The published EQ under the listener's own sweep. The player and "Use this EQ"
+// both start here, so what you keep is what you heard. Nothing else of the
+// listener's tuning is used, including an imported base and its L/R difference.
+export function sharedSession(session: Session, { detail: { eq }, model, from, to }: TriedEQ): Session {
+  const { name, marks, reviews, pass, settings, fit, upperHz } = session
+  const carried = carryOver({ ...eq, manual: [] }, model, from, to)
+  const base = carried.some(Boolean) ? Array.from(carried, db => clamp(db, -36, 36)) : []
+  return {
+    ...fresh(), name, base, marks, pass, settings, upperHz, fit: startingFit(fit, undefined),
+    sweepMode: marks.length ? session.sweepMode : defaultSweepMode(base),
+    // Reviews are placed by the listening choices before them, and there are none here.
+    reviews: reviews?.map(review => ({ ...review, after: 0 })),
+    manual: eq.manual.length ? eq.manual.map(filter => ({ ...filter, enabled: true })) : undefined,
+    resume: 'Fine tune',
+  }
+}
+
+// That session has no listening choices, so this is all of it.
+export function triedCurve(session: Session, tried: TriedEQ): Curve {
+  const next = sharedSession(session, tried)
+  const { correction } = reviewedLayers(next, undefined, next.upperHz)
+  const manual = createManualLayer(next.fit.rate)(next.manual ?? []).gain
+  return manual ? add(correction, manual) : correction
+}
+
+export function toSharedEQ(session: Session): SharedEQ {
+  const { name, base, startingTarget, choices, upperHz, manual = [] } = session
+  const start = startingTarget === 'Diamond' && base.length ? 'Diamond' : 'none'
+  return {
+    model: name, start,
+    base: start === 'Diamond' ? pack(limitEQ(new Float64Array(base), upperHz)) : null,
+    preference: pack(limitEQ(preference(choices), upperHz)),
+    manual: manual.filter(f => f.enabled && f.gain !== 0).map(({ type, freq, gain, q }) => ({ type, freq, gain, q })),
+  }
+}
+
+export const curveProblem = 'This EQ is too extreme or too close to flat to publish.'
+
+export function publishProblem(session: Session, eq: SharedEQ): string | undefined {
+  if (session.base.length && eq.start === 'none') return 'EQs that start from an imported or saved EQ can’t be published.'
+  if (!eq.model) return 'Choose your headphone model on the Start page first.'
+  if (!eq.manual.length && !eq.preference.some(Boolean)) return 'Your sweep isn’t published, and you haven’t changed anything else yet.'
+  if (!safeCurve(sharedCurve(eq))) return curveProblem
+}
+
+const bandNames = ['bass', 'mids', 'treble']
+export function describe(bands: SharedSummary['bands']) {
+  const changes = bands.flatMap((tenths, i) => Math.abs(tenths) < 10 ? [] : [`${tenths > 0 ? 'More' : 'Less'} ${bandNames[i]}`])
+  return changes.length ? changes.join(' · ') : 'Close to neutral'
+}
+
+export function graphCurve(graph: number[]): Curve {
+  const curve = flat(), step = OCT / 6
+  for (let i = 0; i < curve.length; i++) {
+    const p = i / step, a = Math.floor(p), left = graph[a]
+    curve[i] = (left + (p - a) * ((graph[a + 1] ?? left) - left)) / 10
+  }
+  return curve
+}

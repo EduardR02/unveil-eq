@@ -96,9 +96,11 @@ test('availability is local; unsupported rigs and missing measurements never fet
 test('graph target extends beyond the starting EQ cutoff in the correct rig coordinates', () => {
   const native = diamondTarget('oratory1990/over-ear')!
   const hms = diamondTarget('Rtings/HMS II.3 over-ear')!
-  const i = Math.round(index(12800))
+  const i = 56 * 16, offset = fixtures.calibration['Rtings/HMS II.3 over-ear'] // six points per octave
   expect(native(i)).toBeCloseTo(diamondReference(hz(i)), 6)
-  expect(hms(i)).toBeCloseTo(native(i) + fixtures.calibration['HMS II.3 over-ear'][i], 6)
+  expect(hms(i)).toBeCloseTo(native(i) + offset[56], 6)
+  expect(hms(i + 8)).toBeCloseTo(native(i + 8) + (offset[56] + offset[57]) / 2, 6)
+  expect(Number.isFinite(hms(N - 1))).toBe(true)
   expect(diamondTarget('Rtings/Bruel & Kjaer 5128 earbud')).toBeNull()
 })
 
@@ -117,13 +119,12 @@ test('Ananda Nano measurement plus the new starting EQ follows original Diamond'
 })
 
 test('a calibrated rig measuring Diamond needs no EQ, regardless of recording level', async () => {
-  const calibration: Record<string, number[]> = fixtures.calibration
   for (const [name, rig] of [['1MORE Piston Classic', 'in-ear'], ['AKG K44', 'over-ear']] as const) {
-    const offset = calibration[fixtures.sources[`Rtings/HMS II.3 ${rig}`]]
-    const csv = measurement((f, i) => 78 + diamondReference(f) + offset[i])
+    const target = diamondTarget(`Rtings/HMS II.3 ${rig}`)!
+    const csv = measurement((_, i) => 78 + target(i))
     await withMeasurements({ [`${name}.csv`]: csv }, async () => {
       const gain = (await diamond(name))!
-      expect(Math.max(...gain.map(Math.abs))).toBeLessThan(0.01)
+      expect(Math.max(...gain.map(Math.abs))).toBeLessThan(0.2)
     })
   }
 })

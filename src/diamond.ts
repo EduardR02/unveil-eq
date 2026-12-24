@@ -6,13 +6,19 @@ import { loadMeasurement, measurementSource } from './measurement'
 export const diamondSource = 'https://peqdb.com/studio/'
 
 const { sources, calibration }: { sources: Record<string, string>; calibration: Record<string, number[]> } = fixtures
+const step = OCT / 6 // scripts/diamond.ts: six calibration points per octave
 
 // Diamond is an acoustic response, not the smoothed, treble-limited starting EQ.
 export function diamondTarget(source: string | null) {
   const rig = source && sources[source]
   if (!rig) return null
   const offset = rig === 'native' ? null : calibration[rig]
-  return (i: number) => diamondReference(hz(i)) + (offset === null ? 0 : offset[i])
+  return (i: number) => {
+    const target = diamondReference(hz(i))
+    if (!offset) return target
+    const p = i / step, a = Math.floor(p)
+    return target + offset[a] + (p - a) * ((offset[a + 1] ?? offset[a]) - offset[a])
+  }
 }
 
 export async function hasDiamond(name: string) {

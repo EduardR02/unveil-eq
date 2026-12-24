@@ -1,41 +1,71 @@
 /* Your EQ is A in mint and the one you try is B in pink, as everywhere in Compare. */
-.te { display: flex; flex-direction: column; min-width: 0; padding: 8px; border-radius: 36px; background: var(--panel) }
+.te {
+  display: flex; flex-direction: column; min-width: 0; padding: 8px 8px 0; border-radius: 36px; background: var(--panel);
+  container-type: inline-size; overflow: clip;
+}
 .te-model {
   justify-content: flex-start; gap: 12px; min-height: 52px; padding-inline: 18px; border-radius: 28px;
   background: color-mix(in srgb, var(--step-fill) calc(var(--tint) * .62), transparent); text-align: left;
 }
 .te-model svg { color: var(--step) }
 .te-model span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.te-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-top: 8px; border-radius: 28px; scrollbar-width: thin }
+/* The scrollbar runs in the panel's padding, so rows are as wide as the button above.
+   Rows fade out at the top and bottom instead of being cut in half. */
+.te-scroll {
+  flex: 1; min-height: 0; margin-right: -8px; padding-block: 8px; overflow: hidden auto; overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.te-scroll > * { width: 100cqw }
+@supports selector(::-webkit-scrollbar) {
+  .te-scroll { scrollbar-width: auto; scrollbar-color: auto }
+  .te-scroll::-webkit-scrollbar { width: 8px }
+  .te-scroll::-webkit-scrollbar-track { margin-block: 12px 28px }
+  .te-scroll::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 8px; background: var(--lift) content-box }
+}
+@supports (animation-timeline: scroll()) {
+  .te-scroll {
+    --above: 0px; --below: 0px;
+    mask-image: linear-gradient(transparent, #000 var(--above), #000 calc(100% - var(--below)), transparent);
+    animation: te-above linear both, te-below linear both; animation-timeline: scroll(self); animation-range: 0 20px, calc(100% - 20px) 100%;
+    /* It only follows the scroll position, so reduced motion keeps it. */
+    animation-duration: auto !important;
+  }
+}
+@property --above { syntax: '<length>'; inherits: false; initial-value: 0px }
+@property --below { syntax: '<length>'; inherits: false; initial-value: 0px }
+@keyframes te-above { to { --above: 20px } }
+@keyframes te-below { from { --below: 20px } }
 .te ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0; padding: 0; list-style: none }
 .te li { --side: var(--pink); --side-line: var(--pink-line); --side-fill: var(--b-fill); border-radius: 28px; transition: background-color .18s }
 .te li[data-mine] { --side: var(--mint); --side-line: var(--mint-line); --side-fill: var(--a-fill) }
 .te li[data-picked] { background: color-mix(in srgb, var(--side-fill) var(--tint), var(--panel)) }
 .te li > p { padding: 0 18px 14px; font-size: 14px }
+.te li > [role='status'] { color: var(--soft) }
 
 .te-row { position: relative; display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; align-items: center; gap: 16px; min-height: 64px; padding-left: 18px }
 .te-shape { width: 76px; height: 38px; color: var(--side-line); overflow: visible }
 .te-shape polygon { fill: currentColor; opacity: .22 }
 .te-shape line { stroke: var(--muted); opacity: .4; vector-effect: non-scaling-stroke }
 .te-shape polyline { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke }
-.te-pick { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 0; min-height: 0; padding: 10px 0; background: none; text-align: left; user-select: none }
+.te-pick { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 0; min-height: 0; padding: 12px 0; background: none; text-align: left; user-select: none }
 .te-pick::after { content: ''; position: absolute; inset: 0; border-radius: 28px }
 .te-pick:active:not(:disabled) { scale: none }
 .te-pick:focus-visible { outline: none }
 .te-pick:focus-visible::after { outline: 2px solid var(--side-line); outline-offset: -2px }
 .te-pick > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.te-pick strong { font-size: 15.5px; font-weight: 660; letter-spacing: -.015em }
-.te-pick small { font-weight: 500 }
+.te-pick strong { line-height: 1.4; font-size: 15.5px; font-weight: 660; letter-spacing: -.015em }
+.te-pick small { line-height: 1.5; font-weight: 500 }
 .te li[data-mine] small { color: var(--mint) }
 .te li[data-picked] small { color: var(--soft) }
 
 .te-like { position: relative; z-index: 1; gap: 7px; min-width: 64px; padding: 0 18px 0 8px; justify-content: flex-end; background: none; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums }
 .te-like:disabled { opacity: 1 }
-.te-like:disabled svg { opacity: .55 }
-.te-like:not(:disabled) { color: var(--pink) }
+.te-like svg { opacity: .55; transition: opacity .3s }
+.te-like[data-ready] { color: var(--pink) }
+.te-like[data-ready] svg { opacity: 1 }
 .te-like[aria-pressed='true'] svg { fill: currentColor }
 
-.te-actions { display: flex; align-items: center; gap: 4px; padding: 0 10px 10px 14px }
+.te-actions { display: flex; align-items: center; gap: 4px; padding: 0 12px 12px }
 .te-actions > span { flex: 1; font-size: 14px; line-height: 1.4 }
 .te-actions button { min-height: 40px; font-size: 14px }
 .te-actions .icon { width: 40px; margin-left: auto }
@@ -44,19 +74,23 @@
 .te-danger { background: var(--danger-bg); color: var(--danger) }
 .te-link { flex: 1 1 200px }
 
-.te-others { width: 100%; justify-content: flex-start; margin-top: 8px; padding-inline: 18px; background: none; color: var(--soft) }
+.te-more { margin-block: 4px; color: var(--soft) }
+.te-sort { width: fit-content; min-height: 36px; margin-left: 2px; padding-block: 4px; background-color: transparent; color: var(--soft); font-size: 14px; font-weight: 600 }
+.te .te-search { width: calc(100cqw - 16px); margin: 0 8px 8px }
+.te-others { justify-content: flex-start; margin-top: 8px; padding-inline: 18px; background: none; color: var(--soft) }
 .te-others svg { margin-left: auto; color: var(--muted) }
 .te-others[aria-expanded='true'] svg { transform: rotate(180deg) }
 .te-note { padding: 4px 18px 12px; font-size: 13px }
-.te-foot { padding: 12px 18px 8px }
 .te-message { display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 260px; padding: 32px 28px; text-align: center }
 .te-scroll > .te-message:only-child { height: 100% }
+.te-message:not(:only-child) { min-height: 0; padding-block: 24px }
 .te-message h2 { font-size: 20px }
 .te-message > svg { margin-bottom: 8px; color: var(--step) }
 .te-message button { margin-top: 12px }
 @media (hover: hover) {
   .te li:not([data-picked]):hover { background: color-mix(in srgb, var(--side-fill) 9%, var(--panel)) }
-  .te-like:not(:disabled):hover { background: none; color: var(--pink); scale: 1.08 }
+  .te-like:not(:disabled):hover { background: none; scale: 1.08 }
+  .te-like:not(:disabled, [data-ready]):hover { color: var(--soft) }
 }
 
 /* The switch between your EQ and everyone else's sits in Compare's heading. */
@@ -83,6 +117,10 @@
   .mu-screen[data-trying] .mu-pair > div { padding: 18px 20px; gap: 0 16px; border-radius: 30px }
   .mu-screen[data-trying] .mu-pair button[data-side]::after { border-radius: 30px }
 }
+@media (min-width: 1000px) and (max-width: 1240px) {
+  .mu-screen[data-trying] .mu-pair button[data-side] { --node: 64px }
+  .mu-screen[data-trying] .mu-pair select { font-size: 18px }
+}
 @media (max-width: 999px) {
   .te-scroll { max-height: 440px }
   .mu-screen[data-trying] > .te { order: 1 }
@@ -91,7 +129,9 @@
 @media (max-width: 760px) {
   .mu .stage-head:has(.mu-views) { grid-template-columns: 1fr auto }
   .mu-views { grid-area: 2 / 1 / auto / -1 }
-  .te-row { grid-template-columns: 60px minmax(0, 1fr) auto; gap: 12px; padding-left: 14px }
+}
+@container (width < 360px) {
+  .te-row { grid-template-columns: 60px minmax(0, 1fr) auto; gap: 14px }
   .te-shape { width: 60px }
 }
 

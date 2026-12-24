@@ -421,7 +421,7 @@ export function Music({ session, update, correction, rawPreference, compensation
     pairRow.current.scrollIntoView({ block: 'center' })
   }, [pair, uploaded])
 
-  const sharedKey = shared?.key
+  const sharedKey = shared?.key, sharedSide = shared ? pair.indexOf(shared.index) : -1
   useLayoutEffect(() => {
     if (!sharedKey) return
     setTrial(null); setHeard(0); setChannel(1)
@@ -995,7 +995,9 @@ export function Music({ session, update, correction, rawPreference, compensation
       </>}
     </section>}
     {compare && !empty && !trial && diff && <CompareResponse session={session} a={diff.a.curve} b={diff.b.curve}
-      rightA={diff.a.right} rightB={diff.b.right} />}
+      rightA={diff.a.right} rightB={diff.b.right}
+      gains={trying ? `Shows what each EQ changes${marks.length && sharedSide >= 0 ? ', including your sweep corrections' : ''}.` : undefined}
+      origin={shared?.origin && sharedSide >= 0 ? `${letters[sharedSide]} ${shared.origin}` : undefined} />}
     </div>
     {!empty && <div className="mu-extras">
       <details className="mu-more" key={resume}>

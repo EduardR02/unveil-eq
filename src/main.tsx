@@ -11,7 +11,7 @@ import { cloud, countAction, useTraffic } from './traffic'
 import { useComparison, type SharedProfile } from './CompareEQ'
 import { useKnownModel } from './ModelPicker'
 import { TryEQs } from './TryEQs'
-import { sharedSession, triedCurve, tryEQs, type TriedEQ } from './sharedSession'
+import { adjusted, ownGraph, sharedSession, triedCurve, tryEQs, type TriedEQ } from './sharedSession'
 import { heardEQ, linkedEQ } from './sharedAPI'
 import { Guide, Icon, Modal, SettingsForm } from './ui'
 import { StartingSound } from './StartingSound'
@@ -143,8 +143,15 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   const failed = first.failed || second.failed
   function retry() { first.retry(); second.retry() }
   const curves = { correction: corrected, preference: preferred, manual, compiled }
-  const shared = useMemo<SharedProfile | null>(() => tried && {
-    key: tried, name: tried.detail.name, description: tried.detail.model, curve: triedCurve(session, tried),
+  const shared = useMemo<SharedProfile | null>(() => {
+    if (!tried) return null
+    const { name, model } = tried.detail, fits = adjusted(tried)
+    return {
+      key: tried, name, curve: triedCurve(session, tried),
+      description: fits === undefined ? model : `${model} · ${fits ? 'Adjusted for yours' : 'Not adjusted'}`,
+      origin: fits === undefined ? undefined : fits ? `was made on the ${model} and adjusted for your ${tried.model}.`
+        : `was made on the ${model} and couldn’t be adjusted for your ${tried.model} because a measurement is missing.`,
+    }
   }, [tried, session.marks, session.reviews, session.sweepMode, fit, upperHz])
   const comparison = useComparison(corrected, preferred, manual.gain, compiled, baseline, shown ? go : null, scope, !!session.reviews?.length, compare, imported?.stereo,
     trying ? shared : undefined)
@@ -187,6 +194,7 @@ function App({ store }: { store: SessionStore }) {
   const [tried, setTried] = useState<TriedEQ | null>(null)
   const [heard, setHeard] = useState<ReadonlySet<string>>(() => new Set())
   const model = useKnownModel(trying ? session.name : '')
+  const own = useMemo(() => trying ? ownGraph(session) : null, [trying, session])
   const view = trying ? tryEQs : stage
   const stats = useTraffic(trying ? 'Start' : stage, session)
   const researchEnabled = useResearchEnabled()
@@ -433,7 +441,7 @@ function App({ store }: { store: SessionStore }) {
       {studio !== 'closed' && <div hidden={studio === 'hidden' && !trying}>
         <Studio key={device} {...{ session, title, update, go }} shown={studio === 'open' || trying} open={openDialog} muted={level === 0}
           {...{ trying, onHeard }} tried={trying && tried?.model === model ? tried : null} openEQ={cloud ? openEQs : undefined}
-          published={trying && <TryEQs {...{ model, linked, heard }} tried={tried?.model === model ? tried : null} swept={session.marks.length > 0}
+          published={trying && <TryEQs {...{ model, own, linked, heard }} tried={tried?.model === model ? tried : null}
             pick={setTried} use={keepEQ} chooseHeadphones={() => openDialog('headphones')} />}
           saved={stage === 'Export' && !!store.save && !unsaved && !warning}
           active={(studio === 'open' || trying) && !dialog && (visible || player.playingLive)} />

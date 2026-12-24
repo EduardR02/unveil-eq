@@ -8,14 +8,15 @@ import type { StartingPreset } from './startingEQ'
 import { useMeasurement } from './useMeasurement'
 import './compareResponse.css'
 
-type Props = { session: StartingPreset; a: Curve; b: Curve; rightA?: Curve; rightB?: Curve }
+// `gains` says what the lines show without the headphone response, `origin` where one of the EQs comes from.
+type Props = { session: StartingPreset; a: Curve; b: Curve; rightA?: Curve; rightB?: Curve; gains?: string; origin?: string }
 
 function project(eq: Curve, measured?: Curve) {
   if (!measured) return eq
   return eq.every(gain => gain === eq[0]) ? measured : alignedResponse(measured, eq)
 }
 
-export const CompareResponse = memo(function CompareResponse({ session, a, b, rightA, rightB }: Props) {
+export const CompareResponse = memo(function CompareResponse({ session, a, b, rightA, rightB, gains, origin }: Props) {
   const [right, setRight] = useState(false)
   const name = useModelName(session)
   const { source, enabled, setEnabled, data, error } = useMeasurement(name)
@@ -71,8 +72,9 @@ export const CompareResponse = memo(function CompareResponse({ session, a, b, ri
       </div>}
     </div>
     <ResponsePlot traces={traces} label={measured ? 'Inspect estimated headphone response by frequency' : 'Inspect A/B EQ gain by frequency'} />
-    {enabled && <p className="cr-note" id={note} role="status">{measurement
-      ? <>{name && `${name} · `}<a href={measurement.url} target="_blank" rel="noreferrer">{measurement.source}</a> measurement</>
-      : error ?? 'Loading headphone measurement…'}</p>}
+    {enabled ? <p className="cr-note" id={note} role="status">{measurement
+      ? <>{name && `${name} · `}<a href={measurement.url} target="_blank" rel="noreferrer">{measurement.source}</a> measurement{origin && `. ${origin}`}</>
+      : error ?? 'Loading headphone measurement…'}</p>
+      : gains && <p className="cr-note">{gains} {origin}</p>}
   </section>
 })

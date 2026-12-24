@@ -11,12 +11,12 @@ type Profile = { name: string; description: string; curve: Curve | null; right?:
 type Pair = [number, number]
 type Selection = { pair: Pair; uploaded: boolean }
 // A published EQ picked in the Try EQs view. Each pick has its own key.
-export type SharedProfile = Profile & { key: object }
+export type SharedProfile = Profile & { key: object; origin?: string }
 export type LoadEQ = (profile: Imported) => void
 export type Comparison = Selection & {
   profiles: Profile[]; setPair: (pair: Pair) => void
   total: Curve; withoutManual: Curve; onImport: LoadEQ | null
-  trying: boolean; shared: { key: object; index: number } | null
+  trying: boolean; shared: { key: object; index: number; origin?: string } | null
 }
 
 const original: Selection = { pair: [0, 1], uploaded: false }
@@ -100,7 +100,7 @@ export function useComparison(correction: Curve, preference: Curve, manual: Curv
     if (trying) choose({ key, selection: next })
     else select(next)
   }
-  return { profiles, ...current, setPair, total, withoutManual, onImport, trying, shared: key && { key, index: sharedIndex } }
+  return { profiles, ...current, setPair, total, withoutManual, onImport, trying, shared: key && { key, index: sharedIndex, origin: shared?.origin } }
 }
 
 export function CompareEQ({ onImport }: { onImport: LoadEQ }) {

@@ -3,7 +3,7 @@ import { diamond } from './diamond'
 import { preference } from './inference'
 import { createManualLayer } from './manual'
 import { defaultSweepMode, fresh, startingFit, type Session } from './session'
-import { carryOver, pack, safeCurve, sharedCurve, type SharedDetail, type SharedEQ } from './sharedEQ'
+import { carryOver, pack, safeCurve, sharedCurve, toGraph, type SharedDetail, type SharedEQ } from './sharedEQ'
 import { reviewedLayers } from './sweepReview'
 import { limitEQ } from './upperEQ'
 
@@ -18,6 +18,11 @@ export async function tryOn(detail: SharedDetail, model: string): Promise<TriedE
   const load = (name: string) => diamond(name).catch(() => null)
   const [from, to] = await Promise.all([eq.start === 'none' ? load(eq.model) : null, load(model)])
   return { detail, model, from, to }
+}
+
+// Whether it could be adjusted for the listener's headphones. Undefined if there was no need.
+export function adjusted({ detail: { eq }, model, from, to }: TriedEQ): boolean | undefined {
+  if (model && model !== eq.model) return !!to && (eq.start === 'Diamond' || !!from)
 }
 
 // The published EQ under the listener's own sweep. The player and "Use this EQ"
@@ -57,6 +62,25 @@ export function toSharedEQ(session: Session): SharedEQ {
     preference: pack(tuned),
     manual: manual.filter(f => f.enabled && f.gain !== 0).map(({ type, freq, gain, q }) => ({ type, freq, gain, q })),
   }
+}
+
+// The listener's EQ without the sweep, in the same form as a published graph. Null if there isn't one.
+export function ownGraph({ base, choices, upperHz, manual }: Session): number[] | null {
+  const tuned = limitEQ(preference(choices), upperHz), gain = createManualLayer(48000)(manual ?? []).gain
+  const own = base.length ? add(tuned, limitEQ(new Float64Array(base), upperHz)) : tuned
+  const graph = toGraph(gain ? add(own, gain) : own)
+  return graph.some(tenths => tenths !== graph[0]) ? graph : null
+}
+
+// How differently two graphs shape the sound, in dB. Overall gain doesn't count.
+export function graphDistance(a: number[], b: number[]) {
+  let sum = 0, squares = 0
+  for (let i = 0; i < a.length; i++) {
+    const difference = a[i] - b[i]
+    sum += difference
+    squares += difference * difference
+  }
+  return Math.sqrt(Math.max(0, squares / a.length - (sum / a.length) ** 2)) / 10
 }
 
 export const curveProblem = 'This EQ is too extreme or too close to flat to publish.'

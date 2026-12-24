@@ -199,6 +199,10 @@
   position: relative; z-index: 1; align-self: end; justify-self: start; width: auto; field-sizing: content; max-width: 100%; min-height: 40px; padding: 4px 34px 4px 0;
   background-color: transparent; background-position: right 8px center; font-size: 22px; font-weight: 660; letter-spacing: -.025em; cursor: pointer;
 }
+/* A long name ends before the arrow. */
+@supports (appearance: base-select) {
+  .mu-pair select { overflow: clip; overflow-clip-margin: content-box }
+}
 .mu-pair small { font-size: 14px; color: var(--soft) }
 .mu-listen > .mu-question { flex-direction: column; justify-content: center; text-align: center; margin-top: 8px }
 .mu-listen > .mu-keys { justify-self: center }

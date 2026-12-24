@@ -5,8 +5,8 @@ import { createManualLayer, type ManualFilter } from '../src/manual'
 import { decodeSession, fresh, idCurve, type Session } from '../src/session'
 import { add as addSession, initialLibrary } from '../src/sessions'
 import { heardEQ, likeEQ, linkedEQ, SharedError } from '../src/sharedAPI'
-import { carryOver, pack, sharedCurve, type SharedDetail, type SharedEQ } from '../src/sharedEQ'
-import { graphCurve, publishProblem, sharedSession, toSharedEQ, triedCurve, type TriedEQ } from '../src/sharedSession'
+import { carryOver, graphOf, graphPoints, pack, sharedCurve, type SharedDetail, type SharedEQ } from '../src/sharedEQ'
+import { adjusted, graphCurve, graphDistance, ownGraph, publishProblem, sharedSession, toSharedEQ, triedCurve, type TriedEQ } from '../src/sharedSession'
 import { reviewedLayers } from '../src/sweepReview'
 import { limitEQ } from '../src/upperEQ'
 
@@ -73,6 +73,31 @@ test('a tried EQ is the carried-over EQ plus only the sweep', () => {
   const eqs = tried(eq(), 'B', diamondA, diamondB)
   close(triedCurve(session, eqs), add(carryOver(eqs.detail.eq, 'B', diamondA, diamondB), sweep))
   close(triedCurve({ ...session, marks: [] }, tried(eq())), sharedCurve(eq()))
+})
+
+test('says whether an EQ made on another model could be adjusted', () => {
+  const diamond = eq({ start: 'Diamond', base: pack(diamondA) })
+  expect(adjusted(tried(eq()))).toBeUndefined()
+  expect(adjusted(tried(eq(), 'B', diamondA, diamondB))).toBe(true)
+  expect(adjusted(tried(eq(), 'B', null, diamondB))).toBe(false)
+  expect(adjusted(tried(eq(), 'B', diamondA, null))).toBe(false)
+  expect(adjusted(tried(diamond, 'B', null, diamondB))).toBe(true)
+  expect(adjusted(tried(diamond, 'B'))).toBe(false)
+  expect(adjusted(tried(eq(), ''))).toBeUndefined()
+})
+
+test('compares shapes, ignoring overall gain and the sweep', () => {
+  const zero = new Array<number>(graphPoints).fill(0), steps = zero.map((_, i) => i % 2 ? 30 : -30)
+  expect(graphDistance(steps, steps)).toBe(0)
+  expect(graphDistance(steps, steps.map(v => v + 60))).toBeCloseTo(0)
+  expect(graphDistance(zero.concat(0), steps.concat(-30))).toBeCloseTo(3, 1)
+  expect(graphDistance(zero, steps)).toBe(graphDistance(steps, zero))
+
+  const session = listener({ base: Array.from(diamondB), startingTarget: 'Diamond', upperHz: 9500 })
+  expect(ownGraph(session)).toEqual(graphOf(toSharedEQ(session)))
+  expect(ownGraph({ ...session, marks: [] })).toEqual(ownGraph(session))
+  expect(ownGraph(listener({ choices: [], manual: undefined }))).toBeNull()
+  expect(ownGraph(listener({ choices: [], manual: undefined, base: Array.from(diamondA), startingTarget: 'Imported' }))).not.toBeNull()
 })
 
 test('using an EQ keeps the current session', () => {

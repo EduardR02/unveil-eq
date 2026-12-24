@@ -10,6 +10,7 @@ type Env = {
   VISITS: Limiter
   SUBMISSIONS: Limiter
   ASSETS: Assets
+  TURNSTILE_SECRET?: string // Publishing needs a Turnstile token once this is set.
 }
 
 const result = (status: number) => new Response(null, { status })
@@ -77,6 +78,15 @@ async function overLimit(request: Request, limiter: Limiter, purpose = '') {
   } catch { return result(503) }
 }
 
+async function passesTurnstile(secret: string, body: unknown) {
+  const token = (body as { turnstile?: unknown } | null)?.turnstile
+  if (typeof token !== 'string' || !token || token.length > 2048) return false
+  const response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+    method: 'POST', body: new URLSearchParams({ secret, response: token }), signal: AbortSignal.timeout(10000),
+  })
+  return (await response.json() as { success?: unknown }).success === true
+}
+
 async function sharedEQs(request: Request, env: Env, pathname: string, origin: string) {
   const route = eqRoute(request.method, pathname)
   if (typeof route === 'number') return result(route)
@@ -89,6 +99,9 @@ async function sharedEQs(request: Request, env: Env, pathname: string, origin: s
   let body: unknown
   if (hasBody) try { body = await request.json() } catch { return result(400) }
   try {
+    if (action === 'publish' && env.TURNSTILE_SECRET && !await passesTurnstile(env.TURNSTILE_SECRET, body)) {
+      return Response.json({ error: 'turnstile' }, { status: 422 })
+    }
     return await handleEQs(request, env.DB, route, () => overLimit(request, env.SUBMISSIONS, 'new '), body)
   } catch { return result(500) }
 }

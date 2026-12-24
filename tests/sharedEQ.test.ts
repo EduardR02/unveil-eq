@@ -22,7 +22,7 @@ const eq = (bass = 4, model = models[0]): SharedEQ => ({
   manual: [{ type: 'PK', freq: 3000, gain: -2, q: 1 }],
 })
 
-function setup({ limit = Infinity } = {}) {
+function setup({ limit = Infinity, secret = undefined as string | undefined } = {}) {
   const db = new Database(':memory:')
   db.exec(schema)
   type Statement = { all(): Promise<{ results: never[] }> }
@@ -52,6 +52,7 @@ function setup({ limit = Infinity } = {}) {
       return { success: used.get(key)! <= limit }
     } },
     ASSETS: { fetch: async () => new Response(await read('index.html'), { headers: { ETag: 'x', 'Content-Type': 'text/html' } }) },
+    TURNSTILE_SECRET: secret,
   }
   function browser(cookie = '') {
     async function call(method: string, path: string, value?: unknown, origin = site) {
@@ -432,4 +433,19 @@ test('a link serves the app with a preview, and a removed EQ is a 404', async ()
   db.exec('DROP TABLE shared_eqs')
   expect((await page(`/eq/${id}`)).status).toBe(200)
   expect(linkedEQ(`/eq/anything-${id}`)).toBe(id)
+})
+
+test('publishing needs a Turnstile token once a key is set', async () => {
+  const { fetch } = globalThis, { browser } = setup({ secret: 'key' }), { call } = browser(), sent: string[] = []
+  globalThis.fetch = (async (_url: string, { body }: { body: URLSearchParams }) => {
+    sent.push(String(body))
+    return Response.json({ success: body.get('response') === 'good' })
+  }) as unknown as typeof fetch
+  try {
+    const request = { name: 'Warm', by: '', eq: eq() }
+    expect(await call('POST', '', request)).toMatchObject({ status: 422, json: { error: 'turnstile' } })
+    expect((await call('POST', '', { ...request, turnstile: 'bad' })).status).toBe(422)
+    expect((await call('POST', '', { ...request, turnstile: 'good' })).status).toBe(200)
+    expect(sent).toEqual(['secret=key&response=bad', 'secret=key&response=good'])
+  } finally { globalThis.fetch = fetch }
 })

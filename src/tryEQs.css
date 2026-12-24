@@ -134,7 +134,7 @@
 }
 .mu-screen[data-trying] .mu-pair small { text-wrap: balance }
 .mu-screen[data-trying] .mu-imports .mu-keys { min-height: 0 }
-.mu-hint { display: grid; place-content: center; min-height: 160px; text-align: center }
+.mu-hint { display: grid; place-content: center; justify-items: center; gap: 16px; min-height: 160px; text-align: center }
 .mu-screen[data-trying]:has(.te-scroll > .te-message:only-child) > .mu-hint { display: none }
 
 @media (min-width: 1000px) {

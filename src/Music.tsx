@@ -727,7 +727,7 @@ export function Music({ session, update, correction, rawPreference, compensation
   if (deck.choosing) return deck.panel
 
   const spectrum = fine && deck.audible && <MusicSpectrum />
-  const addEQ = compare && !trying && onImport && !trial && <CompareEQ key={`${pair[0]}:${pair[1]}`}
+  const addEQ = compare && onImport && !trial && <CompareEQ key={`${pair[0]}:${pair[1]}`}
     onImport={profile => { changeTest(null); onImport(profile) }} />
   // Only the digits may change while a slider moves, never the place of the words around them.
   const playback = <span className="mu-playing" data-side={currentSide}>
@@ -945,7 +945,10 @@ export function Music({ session, update, correction, rawPreference, compensation
         </div>
       </div>
       {keys}
-    </section> : empty ? trying ? <p className="mu-hint">Pick an EQ to hear it.</p> : <div className="row wrap mu-empty">
+    </section> : empty ? trying ? <div className="mu-hint">
+      <p>Pick an EQ to hear it.</p>
+      {addEQ}
+    </div> : <div className="row wrap mu-empty">
       {addEQ}
       <button onClick={() => go('Balance')}>Go to Balance <Icon name="next" /></button>
     </div> : <section className="mu-listen">

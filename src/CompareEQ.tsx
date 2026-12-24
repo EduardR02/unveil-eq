@@ -82,8 +82,14 @@ export function useComparison(correction: Curve, preference: Curve, manual: Curv
       const description = right ? 'Separate EQ for each ear' : 'Same EQ for both ears'
       setImports([...imports, { ...profile, name, file, description }])
     }
-    select({ pair: [index < 0 ? profiles.length : firstImport + index, tuning ? 1 : 0], uploaded: true })
-    go('Compare')
+    const added = index < 0 ? profiles.length : firstImport + index
+    if (trying) {
+      setMine(added)
+      choose({ key, selection: { pair: [added, key ? sharedIndex : tuning ? 1 : 0], uploaded: true } })
+    } else {
+      select({ pair: [added, tuning ? 1 : 0], uploaded: true })
+      go('Compare')
+    }
   })
   // Keep the requested pair while a preview refits, but never render a hidden selection.
   // The Try EQs view has its own pair, so opening it doesn't change the one in Compare.
@@ -91,7 +97,9 @@ export function useComparison(correction: Curve, preference: Curve, manual: Curv
   // Your own published EQ can be the same as your tuning. Then compare it with the original.
   const own = !!tuning && !(shared?.curve && !stereo && sameShape(tuning, shared.curve))
   const [chosen, choose] = useState<{ key: object | null; selection: Selection } | null>(null)
-  const picked = useMemo<Selection | null>(() => key && { pair: [own ? 1 : 0, sharedIndex], uploaded: false }, [key, own, sharedIndex])
+  const [mine, setMine] = useState<number | null>(null) // what you chose to compare published EQs with
+  const against = mine !== null && profiles[mine].curve ? mine : own ? 1 : 0
+  const picked = useMemo<Selection | null>(() => key && { pair: [against, sharedIndex], uploaded: false }, [key, against, sharedIndex])
   const selection = (trying ? chosen?.key === key ? chosen.selection : picked : requested) ?? (headphones ? starting : original)
   const fallback = compare && selection.pair.some(i => !profiles[i].curve)
     ? Math.max(0, profiles.findIndex((profile, i) => i > 0 && profile.curve)) : null
@@ -99,8 +107,10 @@ export function useComparison(correction: Curve, preference: Curve, manual: Curv
     [fallback, selection])
   function setPair(pair: Pair) {
     const next = { pair, uploaded: false }
-    if (trying) choose({ key, selection: next })
-    else select(next)
+    if (trying) {
+      choose({ key, selection: next })
+      if (key && pair[0] !== sharedIndex) setMine(pair[0])
+    } else select(next)
   }
   return { profiles, ...current, setPair, total, withoutManual, onImport, trying, shared: key && { key, index: sharedIndex } }
 }

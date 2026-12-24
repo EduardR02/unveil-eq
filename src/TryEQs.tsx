@@ -326,7 +326,7 @@ export function TryEQs({ model, own, linked, tried, heard, pick, use, chooseHead
             Other headphones <small>{list.others}</small><Icon name="chevron" size={16} />
           </button>
           {open && <>
-            <p className="te-note">Adjusted to your headphones, so less exact.</p>
+            <p className="te-note">Less exact than EQs made on your headphones.</p>
             <Others {...{ model, row }} own={elsewhere} linked={link?.id} results={others} setResults={setOthers} />
           </>}
         </>}

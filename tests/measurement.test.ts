@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from 'bun:test'
-import { at, flat, hz, index } from '../src/grid'
-import { alignedResponse, loadMeasurement, measurementSource, parseMeasurement } from '../src/measurement'
+import { at, flat, hz, index, N } from '../src/grid'
+import { alignedResponse, loadMeasurement, measurementSource, overlapOffset, parseMeasurement } from '../src/measurement'
 
 test('response comparison ignores overall gain and keeps bass, treble and local cuts visible', () => {
   const measured = flat().fill(6)
@@ -102,4 +102,15 @@ test('standalone CSV missing: only the same recommended fixture’s results CSV 
     expect(result.url).toEndWith(`/results/oratory1990/over-ear/${name}/${name}.csv`)
     expect(result.curve[0]).toBe(-3)
   } finally { fetch.mockRestore() }
+})
+
+test('two EQs that differ only in level or in one range overlap everywhere else', () => {
+  const shape = Float64Array.from({ length: N }, (_, i) => 3 * Math.sin(i / 90))
+  expect(overlapOffset(shape, shape.map(db => db - 5))).toBeCloseTo(5)
+  // A bass shelf on one of them stays a bass shelf.
+  const shelf = shape.map((db, i) => db - 4 + (i < index(150) ? 8 : 0))
+  expect(overlapOffset(shape, shelf)).toBeCloseTo(4)
+  // Opposite shelves meet in the mids.
+  const tilted = shape.map((db, i) => db - 2 + (i < index(200) ? 6 : i > index(4000) ? -6 : 0))
+  expect(overlapOffset(shape, tilted)).toBeCloseTo(2)
 })

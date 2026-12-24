@@ -2,7 +2,7 @@ import { memo, useId, useMemo, useState } from 'react'
 import { ResponsePlot } from './EQPlot'
 import { diamondTarget } from './diamond'
 import { N, type Curve } from './grid'
-import { alignedResponse } from './measurement'
+import { alignedResponse, overlapOffset } from './measurement'
 import { useModelName } from './ModelPicker'
 import type { StartingPreset } from './startingEQ'
 import { useMeasurement } from './useMeasurement'
@@ -10,9 +10,15 @@ import './compareResponse.css'
 
 type Props = { session: StartingPreset; a: Curve; b: Curve; rightA?: Curve; rightB?: Curve }
 
+const isFlat = (eq: Curve) => eq.every(gain => gain === eq[0])
 function project(eq: Curve, measured?: Curve) {
   if (!measured) return eq
-  return eq.every(gain => gain === eq[0]) ? measured : alignedResponse(measured, eq)
+  return isFlat(eq) ? measured : alignedResponse(measured, eq)
+}
+// No EQ stays where it is, and the other curve moves to it. Otherwise B moves to A.
+function overlap(eqA: Curve, eqB: Curve, measured?: Curve): [Curve, Curve] {
+  const a = project(eqA, measured), b = project(eqB, measured), offset = overlapOffset(a, b)
+  return !offset ? [a, b] : isFlat(eqB) ? [a.map(db => db - offset), b] : [a, b.map(db => db + offset)]
 }
 
 export const CompareResponse = memo(function CompareResponse({ session, a, b, rightA, rightB }: Props) {
@@ -29,8 +35,7 @@ export const CompareResponse = memo(function CompareResponse({ session, a, b, ri
   const measured = useMemo(() => measurement && alignedResponse(measurement.curve), [measurement]) ?? undefined
   const diamond = useMemo(() => measured && targetSelected && target
     ? alignedResponse(Float64Array.from({ length: N }, (_, i) => target(i))) : null, [measured, targetSelected, target])
-  const projectedA = useMemo(() => project(curveA, measured), [curveA, measured])
-  const projectedB = useMemo(() => project(curveB, measured), [curveB, measured])
+  const [projectedA, projectedB] = useMemo(() => overlap(curveA, curveB, measured), [curveA, curveB, measured])
   const traces = useMemo(() => {
     const lines = [
       { label: 'A', tone: 'compare-a', curve: projectedA },

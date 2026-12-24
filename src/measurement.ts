@@ -14,6 +14,33 @@ export function alignedResponse(response: Curve, eq?: Curve): Curve {
   return response.map((db, i) => db + (eq ? eq[i] : 0) - mean)
 }
 
+const overlapStart = Math.ceil(index(30)), overlapEnd = Math.floor(index(16000))
+const midsStart = index(200), midsEnd = index(4000), perDb = 10
+
+// Graph only: how far to move `b` so that as much of the two curves as possible coincides. The
+// player matches loudness, so a constant difference isn't audible. An average or a median would
+// land between a bass shelf and the rest, and match neither. The mids count double.
+export function overlapOffset(a: Curve, b: Curve) {
+  const near = 1.5 // dB apart that still looks like overlapping
+  let low = Infinity, high = -Infinity
+  for (let i = overlapStart; i <= overlapEnd; i++) {
+    const gap = a[i] - b[i]
+    low = Math.min(low, gap)
+    high = Math.max(high, gap)
+  }
+  const first = Math.floor(low * perDb), counts = new Float64Array(Math.ceil(high * perDb) - first + 1)
+  for (let i = overlapStart; i <= overlapEnd; i++) {
+    counts[Math.round((a[i] - b[i]) * perDb) - first] += i >= midsStart && i <= midsEnd ? 2 : 1
+  }
+  let best = 0, most = -1
+  for (let at = 0; at < counts.length; at++) {
+    let score = 0
+    for (let k = 0; k < counts.length; k++) if (counts[k]) score += counts[k] * Math.exp(-(((k - at) / perDb / near) ** 2) / 2)
+    if (score > most) { most = score; best = at }
+  }
+  return (best + first) / perDb
+}
+
 export type Measurement = { source: string; url: string; curve: Curve }
 let catalog: Promise<string[]> | undefined
 

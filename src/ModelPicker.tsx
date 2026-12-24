@@ -67,7 +67,9 @@ export function matchModels(entries: readonly ModelEntry[], query: string, limit
   return ranked.flat().slice(0, limit)
 }
 
-export function ModelPicker({ selected, choose, imported }: { selected: string; choose: (name: string) => void; imported: boolean }) {
+export function ModelPicker({ selected, choose, imported, tuning = true }: {
+  selected: string; choose: (name: string) => void; imported: boolean; tuning?: boolean // false where only the model matters
+}) {
   const [list, setList] = useState<string[]>([])
   const [query, setQuery] = useState('')
   const [failed, setFailed] = useState(false)
@@ -76,10 +78,10 @@ export function ModelPicker({ selected, choose, imported }: { selected: string; 
   const hits = useMemo(() => matchModels(entries, query), [entries, query])
   return <div className="preset-search">
     {!failed && <>
-      <p id="preset-search-help">{selected ? 'A different model opens a new session without EQ. Your current tuning stays in Sessions.'
+      {(tuning || selected) && <p id="preset-search-help">{selected ? 'A different model opens a new session without EQ. Your current tuning stays in Sessions.'
         : imported ? 'Choose a model to see its measurement in Compare. Your imported EQ stays on.'
-        : 'Choose your headphones to see their measurement in Compare or try PEQdB Diamond. Picking a model alone won’t change the sound.'}</p>
-      <input type="search" value={query} onChange={event => setQuery(event.target.value)} autoFocus={!!selected || imported}
+        : 'Choose your headphones to see their measurement in Compare or try PEQdB Diamond. Picking a model alone won’t change the sound.'}</p>}
+      <input type="search" value={query} onChange={event => setQuery(event.target.value)} autoFocus={!!selected || imported || !tuning}
         onKeyDown={event => {
           if (event.key !== 'Enter' || event.nativeEvent.isComposing || !hits.length) return
           event.preventDefault()

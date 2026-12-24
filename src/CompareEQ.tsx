@@ -7,7 +7,7 @@ import { Icon } from './ui'
 import './compareEQ.css'
 
 type Imported = { name: string } & MusicProfile
-type Profile = { name: string; description: string; hint?: string; curve: Curve | null; right?: Curve }
+type Profile = { name: string; description: string; curve: Curve | null; right?: Curve }
 type Pair = [number, number]
 type Selection = { pair: Pair; uploaded: boolean }
 // A published EQ picked in the Try EQs view. Each pick has its own key.
@@ -87,9 +87,11 @@ export function useComparison(correction: Curve, preference: Curve, manual: Curv
   })
   // Keep the requested pair while a preview refits, but never render a hidden selection.
   // The Try EQs view has its own pair, so opening it doesn't change the one in Compare.
-  const trying = shared !== undefined, key = shared?.key ?? null, hasTuning = !!tuning
+  const trying = shared !== undefined, key = shared?.key ?? null
+  // Your own published EQ can be the same as your tuning. Then compare it with the original.
+  const own = !!tuning && !(shared?.curve && !stereo && sameShape(tuning, shared.curve))
   const [chosen, choose] = useState<{ key: object | null; selection: Selection } | null>(null)
-  const picked = useMemo<Selection | null>(() => key && { pair: [hasTuning ? 1 : 0, sharedIndex], uploaded: false }, [key, hasTuning, sharedIndex])
+  const picked = useMemo<Selection | null>(() => key && { pair: [own ? 1 : 0, sharedIndex], uploaded: false }, [key, own, sharedIndex])
   const selection = (trying ? chosen?.key === key ? chosen.selection : picked : requested) ?? (headphones ? starting : original)
   const fallback = compare && selection.pair.some(i => !profiles[i].curve)
     ? Math.max(0, profiles.findIndex((profile, i) => i > 0 && profile.curve)) : null

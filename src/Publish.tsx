@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useKnownModel } from './ModelPicker'
 import type { Session } from './session'
 import { byLimit, cleanName, nameKey, nameLimit, graphOf, type PublishError, type SharedDetail, type SharedSummary } from './sharedEQ'
@@ -32,7 +32,9 @@ export function Publish({ session, close, openEQ }: { session: Session; close: (
   const [error, setError] = useState<keyof typeof problems | null>(null)
   const [sending, setSending] = useState(false)
   const [published, setPublished] = useState<SharedDetail>()
-  const hint = useId()
+  const hint = useId(), first = useRef(null as HTMLInputElement | null)
+  // On a phone, the keyboard would cover the graph.
+  useEffect(() => { if (matchMedia('(pointer: fine)').matches) first.current?.focus() }, [])
 
   useEffect(() => {
     if (!model || reason) return
@@ -66,7 +68,7 @@ export function Publish({ session, close, openEQ }: { session: Session; close: (
       <p>{published.name} · {published.model}</p>
       <div className="te-published">
         <CopyLink id={published.id} />
-        <button className="primary" onClick={() => openEQ(published.id)}>Open {tryEQs}</button>
+        <button className="primary" data-step={tryEQs} autoFocus onClick={() => openEQ(published.id)}>Open {tryEQs}</button>
       </div>
     </> : reason ? <p>{reason}</p> : <form className="te-publish stack" onSubmit={event => {
       event.preventDefault()
@@ -77,7 +79,7 @@ export function Publish({ session, close, openEQ }: { session: Session; close: (
         <SharedGraph graph={graph} />
       </div>
       <label>Name
-        <input type="text" required maxLength={nameLimit} placeholder="Warm with soft treble" value={name}
+        <input ref={first} type="text" required maxLength={nameLimit} placeholder="Warm with soft treble" value={name}
           aria-invalid={error === 'name' || error === 'taken'} aria-describedby={hint} onChange={e => { setName(e.target.value); setError(null) }} />
       </label>
       <label>Nickname (optional)
@@ -88,7 +90,7 @@ export function Publish({ session, close, openEQ }: { session: Session; close: (
         Everyone can see this. Your sweep isn’t included.
         {previous && ` This replaces “${previous.name}”.`}
       </>}</small>
-      <button type="submit" className="primary" disabled={sending || !model || !name.trim()}>{sending ? 'Publishing…' : 'Publish'}</button>
+      <button type="submit" className="primary" data-step={tryEQs} disabled={sending || !model || !name.trim()}>{sending ? 'Publishing…' : 'Publish'}</button>
     </form>}
   </Modal>
 }

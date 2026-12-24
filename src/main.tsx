@@ -9,9 +9,9 @@ import { Export } from './Export'
 import { ResearchSetting, useResearchEnabled } from './Research'
 import { cloud, countAction, useTraffic } from './traffic'
 import { useComparison, type SharedProfile } from './CompareEQ'
-import { useKnownModel } from './ModelPicker'
+import { ModelPicker, useKnownModel } from './ModelPicker'
 import { TryEQs } from './TryEQs'
-import { adjusted, ownGraph, sharedSession, triedCurve, tryEQs, type TriedEQ } from './sharedSession'
+import { ownGraph, sharedSession, triedCurve, tryEQs, type TriedEQ } from './sharedSession'
 import { heardEQ, linkedEQ } from './sharedAPI'
 import { Guide, Icon, Modal, SettingsForm } from './ui'
 import { StartingSound } from './StartingSound'
@@ -145,12 +145,11 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   const curves = { correction: corrected, preference: preferred, manual, compiled }
   const shared = useMemo<SharedProfile | null>(() => {
     if (!tried) return null
-    const { name, model, by } = tried.detail, fits = adjusted(tried)
+    const { name, model, by } = tried.detail, made = tried.model !== model ? `Made on the ${model}` : by ? '' : model
     return {
       key: tried, name, curve: triedCurve(session, tried),
       // Your own model is already named above the list.
-      description: [(fits !== undefined || !by) && model, fits !== undefined && (fits ? 'Adjusted' : 'Not adjusted'), by && `by ${by}`.replaceAll(' ', '\u00a0')].filter(Boolean).join(' · '),
-      hint: fits === false ? 'No measurement for one of the headphones' : undefined,
+      description: [made, by && `by ${by}`.replaceAll(' ', '\u00a0')].filter(Boolean).join(' '),
     }
   }, [tried, session.marks, session.reviews, session.sweepMode, fit, upperHz])
   const comparison = useComparison(corrected, preferred, manual.gain, compiled, baseline, shown ? go : null, scope, !!session.reviews?.length, compare, imported?.stereo,
@@ -358,6 +357,13 @@ function App({ store }: { store: SessionStore }) {
     void persist(next, 'transaction')
     return true
   }
+  // In Try EQs only the model matters. Naming an unnamed pair keeps its tuning.
+  function chooseModel(name: string) {
+    const { name: previous, base, startingTarget } = current.current.active.session
+    if (!previous && (!base.length || startingTarget === 'Imported')) update({ name })
+    else if (name !== previous) changeDevice(name)
+    close()
+  }
   function switchStartingEQ(preset: StartingPreset) {
     const active = current.current.active.session
     if (sameBase(active, preset) || !hasWork(active)) return false
@@ -447,9 +453,10 @@ function App({ store }: { store: SessionStore }) {
           active={(studio === 'open' || trying) && !dialog && (visible || player.playingLive)} />
       </div>}
     </main>
-    {dialog && <Modal key={dialog} title={titles[dialog]} close={close}>
+    {dialog && <Modal key={dialog} title={trying && dialog === 'headphones' ? 'Your headphones' : titles[dialog]} close={close}>
       {dialog === 'guide' && visible && <><Guide />{output}</>}
-      {dialog === 'headphones' && <StartingSound key={device} session={session} update={update} dialog={{ changeDevice, switchStartingEQ, close }} />}
+      {dialog === 'headphones' && trying ? <div className="starting-sound"><ModelPicker selected={model ?? ''} choose={chooseModel} imported={false} tuning={false} /></div>
+        : dialog === 'headphones' && <StartingSound key={device} session={session} update={update} dialog={{ changeDevice, switchStartingEQ, close }} />}
       {dialog === 'settings' && <SettingsForm {...{ session, update, close }} />}
       {cloud && dialog === 'settings' && <details className="stats" ref={privacySection}>
         <summary className="row">Privacy and sharing <Icon name="chevron" size={16} /></summary>

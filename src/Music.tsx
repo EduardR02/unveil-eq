@@ -809,7 +809,7 @@ export function Music({ session, update, correction, rawPreference, compensation
       {fine && !exploring && <span className="mu-progress">{review || pad ? 'Sweep check' : adjustmentLabel} <small>Full mix</small></span>}
       {compare && tryEQs && <div className="seg mu-views" role="group" aria-label="EQs to compare">
         <button aria-pressed={!trying} onClick={() => go('Compare')}><Icon name="peak" size={20} />Your EQ</button>
-        <button aria-pressed={trying} onClick={tryEQs}><Icon name="headphones" size={19} />Try EQs</button>
+        <button aria-pressed={trying} onClick={tryEQs}><Icon name="people" size={19} />Try EQs</button>
       </div>}
       {compare && <div className="mu-exits is-key">
         {playlist}
@@ -945,7 +945,7 @@ export function Music({ session, update, correction, rawPreference, compensation
         </div>
       </div>
       {keys}
-    </section> : empty ? trying ? <p className="mu-hint">Click an EQ in the list to hear it.</p> : <div className="row wrap mu-empty">
+    </section> : empty ? trying ? <p className="mu-hint">Pick an EQ to hear it.</p> : <div className="row wrap mu-empty">
       {addEQ}
       <button onClick={() => go('Balance')}>Go to Balance <Icon name="next" /></button>
     </div> : <section className="mu-listen">
@@ -967,7 +967,7 @@ export function Music({ session, update, correction, rawPreference, compensation
               const index = Number(e.target.value)
               setPair(side ? [pair[0], index] : [index, pair[1]]); setChannel(side)
             }}>{profiles.map(({ name, curve }, i) => !curve ? null : <option key={i} value={i} disabled={pair[1 - side] === i}>{name}</option>)}</select>
-            <small id={`mu-source-${side}`} title={profile.hint}>{profile.description}</small>
+            <small id={`mu-source-${side}`}>{profile.description}</small>
           </div>
         })}</div>
         <div className="row wrap mu-imports">{addEQ}{keys}</div>

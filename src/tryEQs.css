@@ -41,26 +41,36 @@
 .te li[data-picked] { background: color-mix(in srgb, var(--side-fill) var(--tint), var(--panel)) }
 .te li > p { padding: 0 18px 14px; font-size: 14px }
 .te li > [role='status'] { color: var(--soft) }
+.te-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px 12px 18px; font-size: 14px }
+.te-error p { color: inherit; line-height: 1.4 }
+.te-error button { flex: none; min-height: 40px; color: var(--fg); font-size: 14px }
+/* Only seen when loading takes long enough to notice. */
+.te li[aria-busy] .te-shape { animation: te-busy .7s .25s ease-in-out infinite alternate }
+.te-loading { animation: te-show .2s .3s backwards }
+@keyframes te-busy { to { opacity: .25 } }
+@keyframes te-show { from { opacity: 0 } }
 
 .te-row { position: relative; display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; align-items: center; gap: 16px; min-height: 64px; padding-left: 18px }
 .te-shape { width: 76px; height: 38px; color: var(--side-line); overflow: visible }
 .te-shape polygon { fill: currentColor; opacity: .22 }
 .te-shape line { stroke: var(--muted); opacity: .4; vector-effect: non-scaling-stroke }
 .te-shape polyline { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke }
-.te-pick { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 0; min-height: 0; padding: 12px 0; background: none; text-align: left; user-select: none }
+.te-pick { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 0; min-height: 0; padding: 12px 0; border-radius: 0; overflow: hidden; background: none; text-align: left; user-select: none }
 .te-pick::after { content: ''; position: absolute; inset: 0; border-radius: 28px }
 .te-pick:active:not(:disabled) { scale: none }
 .te-pick:focus-visible { outline: none }
 .te-pick:focus-visible::after { outline: 2px solid var(--side-line); outline-offset: -2px }
-.te-pick > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.te-pick strong, .te-pick span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .te-pick strong { line-height: 1.4; font-size: 15.5px; font-weight: 660; letter-spacing: -.015em }
-.te-pick small { display: flex; line-height: 1.5; font-weight: 500; white-space: pre; font-variant-numeric: tabular-nums }
-.te-pick small span { min-width: 0; overflow: hidden; text-overflow: ellipsis }
+/* A long model name gets its own line. Every part starts with a dot, and the first one on a line is cut off with the edge. */
+.te-pick small { display: flex; flex-wrap: wrap; margin-left: -9px; line-height: 1.5; font-weight: 500; font-variant-numeric: tabular-nums }
+.te-pick small span::before { content: '·'; display: inline-block; width: 9px; text-align: center }
 .te li[data-mine] small { color: var(--mint) }
 .te li[data-picked] small { color: var(--soft) }
 
 .te-like { position: relative; z-index: 1; gap: 7px; width: 72px; margin-left: -10px; padding: 0 18px 0 0; justify-content: flex-end; background: none; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums }
 .te-like:disabled { opacity: 1 }
+.te-like:focus-visible { outline-color: var(--side-line); outline-offset: -4px }
 .te-like svg { opacity: .55; transition: opacity .3s }
 .te-like[data-ready] { color: var(--pink) }
 .te-like[data-ready] svg { opacity: 1 }
@@ -72,6 +82,7 @@
 .te-actions button { min-height: 40px; font-size: 14px }
 .te-actions .icon { width: 40px; margin-left: auto }
 .te-actions .ghost { color: var(--soft) }
+.te-reported { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding-right: 11px; color: var(--soft) }
 .te-use { background: var(--side-fill); color: var(--on); font-weight: 700 }
 .te-danger { background: var(--danger-bg); color: var(--danger) }
 .te-link { flex: 1 1 200px }
@@ -80,13 +91,15 @@
 .te-more button { min-height: 40px; color: var(--soft); font-size: 14px }
 .te-sort { width: fit-content; min-height: 36px; margin-left: 2px; padding-block: 4px; background-color: transparent; color: var(--soft); font-size: 14px; font-weight: 600 }
 .te .te-search { width: calc(100cqw - 16px); margin: 0 8px 8px }
+/* Fewer matches don't move the search field. */
+.te-found[data-searching] { min-height: min(360px, 42svh) }
 .te-others { justify-content: flex-start; margin-top: 8px; padding-inline: 18px; background: none; color: var(--soft) }
 .te-others svg { margin-left: auto; color: var(--muted) }
 .te-others[aria-expanded='true'] svg { transform: rotate(180deg) }
 .te-note { padding: 4px 18px 12px; font-size: 13px }
 .te-message { display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 260px; padding: 32px 28px; text-align: center }
 .te-scroll > .te-message:only-child { height: 100% }
-.te-message:not(:only-child) { min-height: 0; padding-block: 24px }
+.te-found .te-message, .te-scroll > .te-message:not(:only-child) { min-height: 0; padding-block: 24px }
 .te-message h2 { font-size: 20px }
 .te-message p span { display: inline-block; white-space: pre-wrap }
 .te-message > svg { margin-bottom: 8px; color: var(--step) }
@@ -116,8 +129,10 @@
 @supports (appearance: base-select) {
   .mu-screen[data-trying] .mu-pair select { white-space: normal; line-height: 1.2; text-wrap: balance }
 }
+.mu-screen[data-trying] .mu-pair small { text-wrap: balance }
+.mu-screen[data-trying] .mu-imports .mu-keys { min-height: 0 }
 .mu-hint { display: grid; place-content: center; min-height: 160px; text-align: center }
-.mu-screen[data-trying]:has(.te-message:only-child) > .mu-hint { display: none }
+.mu-screen[data-trying]:has(.te-scroll > .te-message:only-child) > .mu-hint { display: none }
 
 @media (min-width: 1000px) {
   .mu-screen[data-trying] { grid-template-columns: minmax(344px, 5fr) minmax(0, 9fr); column-gap: 28px }
@@ -126,10 +141,11 @@
   /* As tall as the player beside it, however long the list is. */
   .mu-screen[data-trying] > .te { grid-column: 1; grid-row: 3 / span 3; contain: size; min-height: 560px }
   /* Nothing to pick and nothing to compare yet, so the message gets the page. */
-  .mu-screen[data-trying]:has(.te-message:only-child):has(> .mu-hint) > .te { grid-column: 1 / -1; min-height: 420px }
+  .mu-screen[data-trying]:has(.te-scroll > .te-message:only-child):has(> .mu-hint) > .te { grid-column: 1 / -1; min-height: 420px }
   .mu-screen[data-trying] .eq-gain::before { width: 100%; background: var(--rule) }
   .mu-screen[data-trying] .eq-gain::after { display: none }
   .mu-screen[data-trying] > .cr-response { margin-top: 8px }
+  .mu-hint { min-height: 420px; font-size: 16px }
   .mu-screen[data-trying] .mu-pair > div { padding: 18px 20px; gap: 0 16px; border-radius: 30px }
   .mu-screen[data-trying] .mu-pair button[data-side]::after { border-radius: 30px }
 }
@@ -138,9 +154,8 @@
   .mu-screen[data-trying] .mu-pair select { font-size: 18px }
 }
 @media (max-width: 999px) {
-  .te-scroll { max-height: 440px }
-  .mu-screen[data-trying] > .te { order: 1 }
-  .mu-screen[data-trying] > .cr-response { order: 2 }
+  /* Short enough to see A and B below it, and at its end the page scrolls on. */
+  .te-scroll { max-height: clamp(260px, 50svh, 440px); overscroll-behavior: auto }
 }
 @media (max-width: 760px) {
   .mu .stage-head:has(.mu-views) { grid-template-columns: 1fr auto }
@@ -154,7 +169,7 @@
 /* In the Publish dialog. */
 .te-graph { --eq-height: 130px }
 .te-graph .eq-plot { cursor: default }
-.te-graph .eq-shared { color: var(--pink-line) }
+.te-graph .eq-shared { color: var(--mint-line) }
 .te-graph .eq-gain::before { width: 100%; background: var(--rule) }
 .te-graph .eq-gain::after { display: none }
 .te-publish label { display: grid; gap: 8px; font-size: 15px; font-weight: 680 }

@@ -288,11 +288,16 @@ function App({ store }: { store: SessionStore }) {
     window.addEventListener('hashchange', follow)
     return () => window.removeEventListener('hashchange', follow)
   }, [openEQs])
+  const counted = useRef(new Set<string>())
   const onHeard = useCallback(() => {
-    if (!tried || tried.detail.mine || heard.has(tried.detail.id)) return
-    const { id } = tried.detail
-    heardEQ(id).then(({ tries }) => setHeard(previous => new Map(previous).set(id, tries)), () => { /* Tries again the next time it plays. */ })
-  }, [tried, heard])
+    if (!tried || tried.detail.mine || counted.current.has(tried.detail.id)) return
+    const { id, tries } = tried.detail
+    counted.current.add(id)
+    // You can like it now, even if the server is slow to count you.
+    setHeard(previous => previous.has(id) ? previous : new Map(previous).set(id, tries))
+    heardEQ(id).then(({ tries }) => setHeard(previous => new Map(previous).set(id, tries)),
+      () => { counted.current.delete(id) /* Tries again the next time it plays. */ })
+  }, [tried])
   const go = useCallback((next: Stage) => {
     if (device !== generation.current) return
     leaveEQs()

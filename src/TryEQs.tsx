@@ -57,7 +57,7 @@ async function adjustable(eqs: SharedSummary[]) {
 class MeasurementError extends Error {}
 // Adjusts an EQ to `model`. Without a measurement of both headphones it stays as it is.
 async function adjust(detail: SharedDetail, model: string) {
-  const eq = await tryOn(detail, model)
+  const eq = await tryOn(detail, model).catch(() => { throw new MeasurementError() })
   if (adjusted(eq) === false) {
     const measured = await Promise.all([hasDiamond(model), hasDiamond(detail.model)]).catch(() => [true])
     if (measured.every(Boolean)) throw new MeasurementError()
@@ -176,7 +176,11 @@ export function TryEQs({ model, own, linked, tried, heard, pick, use, chooseHead
   useEffect(() => () => { ++latest.current }, [])
 
   useEffect(() => {
-    if (model === null) return
+    // Nothing from before you chose your headphones applies to them.
+    setList(null)
+    setOthers(null)
+    setFailed(false)
+    if (!model) return
     const request = new AbortController()
     async function load(model: string) {
       const [list, measured] = await Promise.all([listEQs(model, request.signal), hasDiamond(model)])
@@ -347,14 +351,15 @@ export function TryEQs({ model, own, linked, tried, heard, pick, use, chooseHead
     <div className="te-scroll" ref={scroll} tabIndex={-1}>
       {link && <ul>{row(link)}</ul>}
       {missing && <p className="te-note" role="alert">This EQ was removed.</p>}
-      {failed ? <div className="te-message" role="alert">
+      {failed && <div className="te-message" role="alert">
         <p>Couldn’t load the EQs.</p>
         <button onClick={() => { setFailed(false); setAttempt(attempt + 1) }}>Try again</button>
-      </div> : model === '' ? <div className="te-message">
+      </div>}
+      {model === '' ? <div className="te-message">
         <Icon name="headphones" size={40} />
         <h2>Which headphones do you have?</h2>
         <button className="primary" aria-haspopup="dialog" onClick={chooseHeadphones}>Choose headphones</button>
-      </div> : !list ? <p className="te-note te-loading" role="status">Loading EQs…</p> : <>
+      </div> : failed ? null : !list ? <p className="te-note te-loading" role="status">Loading EQs…</p> : <>
         {same.length > 5 && <select className="te-sort" aria-label="Sort EQs" value={choices.includes(order) ? order : 'popular'} onChange={e => setOrder(e.target.value as Order)}>
           {choices.map(name => <option key={name} value={name}>{orders[name]}</option>)}
         </select>}

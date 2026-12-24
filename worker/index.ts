@@ -111,7 +111,7 @@ export default {
     const { pathname, origin } = new URL(request.url)
     if (pathname === '/api/eqs' || pathname.startsWith('/api/eqs/')) {
       const response = await sharedEQs(request, env, pathname, origin)
-      response.headers.set('Cache-Control', 'no-store')
+      if (!response.headers.has('Cache-Control')) response.headers.set('Cache-Control', 'no-store')
       return response
     }
     if (pathname.startsWith('/eq/')) {

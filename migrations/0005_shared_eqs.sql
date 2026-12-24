@@ -7,10 +7,12 @@ CREATE TABLE shared_eqs (
   name_key TEXT, -- NULL while hidden, so someone else can use the name
   author TEXT NOT NULL,
   published INTEGER NOT NULL, -- ms, when the curve last changed
+  measured INTEGER NOT NULL, -- 1 if we have a measurement to adjust it to other headphones
   -- Kept by the triggers below, so lists never count listeners.
   heard INTEGER NOT NULL DEFAULT 0,
   likes INTEGER NOT NULL DEFAULT 0,
-  score REAL AS (likes / (heard + 8.0)) STORED,
+  score REAL NOT NULL DEFAULT 0, -- likes / (heard + 8)
+  fresh INTEGER NOT NULL DEFAULT 1, -- 1 until 10 browsers have heard it
   -- 0 visible, 1 hidden by reports, 2 approved. Reports never hide an approved one.
   -- To bring one back: UPDATE shared_eqs SET hidden = 2 WHERE id = '...'
   hidden INTEGER NOT NULL DEFAULT 0,
@@ -20,11 +22,20 @@ CREATE TABLE shared_eqs (
   UNIQUE (model, name_key)
 );
 
--- The best and the least heard, for one model and for all of them.
-CREATE INDEX shared_eqs_model_best ON shared_eqs (model, score DESC, published DESC, id) WHERE hidden <> 1;
-CREATE INDEX shared_eqs_best ON shared_eqs (score DESC, published DESC, id) WHERE hidden <> 1;
-CREATE INDEX shared_eqs_model_new ON shared_eqs (model, id) WHERE hidden <> 1 AND heard < 10;
-CREATE INDEX shared_eqs_new ON shared_eqs (id) WHERE hidden <> 1 AND heard < 10;
+-- The best and the least heard, for one model and for everyone else's, and the newest for one model.
+CREATE INDEX shared_eqs_model_best ON shared_eqs (model, score DESC, published DESC, id DESC) WHERE hidden <> 1;
+CREATE INDEX shared_eqs_best ON shared_eqs (score DESC, published DESC, id DESC) WHERE hidden <> 1 AND measured;
+CREATE INDEX shared_eqs_model_fresh ON shared_eqs (model, id) WHERE hidden <> 1 AND fresh;
+CREATE INDEX shared_eqs_fresh ON shared_eqs (id) WHERE hidden <> 1 AND measured AND fresh;
+CREATE INDEX shared_eqs_model_new ON shared_eqs (model, published DESC, id DESC) WHERE hidden <> 1;
+
+-- Each name from each of its words on, without spaces, so a search doesn't read every EQ.
+CREATE TABLE shared_words (
+  eq_id TEXT NOT NULL,
+  start TEXT NOT NULL,
+  PRIMARY KEY (eq_id, start)
+) WITHOUT ROWID;
+CREATE INDEX shared_words_start ON shared_words (start, eq_id);
 
 CREATE TABLE shared_listeners (
   eq_id TEXT NOT NULL,
@@ -55,6 +66,12 @@ END;
 
 CREATE TRIGGER shared_liked AFTER UPDATE OF liked ON shared_listeners WHEN NEW.liked <> OLD.liked BEGIN
   UPDATE shared_eqs SET likes = likes + NEW.liked - OLD.liked WHERE id = NEW.eq_id;
+END;
+
+-- Every index with a changed column costs another written row, so only touch them when something moves.
+CREATE TRIGGER shared_ranked AFTER UPDATE OF heard, likes ON shared_eqs
+WHEN NEW.score <> round(NEW.likes / (NEW.heard + 8.0), 2) OR NEW.fresh <> (NEW.heard < 10) BEGIN
+  UPDATE shared_eqs SET score = round(NEW.likes / (NEW.heard + 8.0), 2), fresh = NEW.heard < 10 WHERE id = NEW.id;
 END;
 
 CREATE TRIGGER shared_added AFTER INSERT ON shared_eqs WHEN NEW.hidden <> 1 BEGIN

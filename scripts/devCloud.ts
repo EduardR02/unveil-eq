@@ -4,8 +4,9 @@ import { Database } from 'bun:sqlite'
 import { mkdir, readdir } from 'node:fs/promises'
 import { flat, hz } from '../src/grid'
 import { idLetters } from '../src/eqLink'
-import { graphOf, nameKey, pack, type SharedEQ } from '../src/sharedEQ'
+import { graphOf, nameKey, nameStarts, pack, type SharedEQ } from '../src/sharedEQ'
 import worker from '../worker'
+import { measured } from '../worker/eqs'
 
 process.chdir(`${import.meta.dir}/..`)
 await mkdir('.wrangler', { recursive: true })
@@ -14,7 +15,7 @@ if (!db.query("SELECT 1 FROM sqlite_master WHERE name = 'shared_eqs'").get()) {
   for (const file of (await readdir('migrations')).sort()) db.exec(await Bun.file(`migrations/${file}`).text())
 }
 
-type Statement = { all(): Promise<{ results: never[] }> }
+type Statement = { rows(): never[] }
 const allow = { limit: async () => ({ success: true }) }
 const env = {
   DB: {
@@ -22,16 +23,9 @@ const env = {
       run: async () => db.query(sql).run(...args),
       first: async <T>() => db.query(sql).get(...args) as T | null,
       all: async <T>() => ({ results: db.query(sql).all(...args) as T[] }),
+      rows: () => db.query(sql).all(...args) as never[],
     }) }),
-    async batch(statements: Statement[]) {
-      const results = []
-      db.exec('BEGIN')
-      try {
-        for (const statement of statements) results.push(await statement.all())
-        db.exec('COMMIT')
-        return results
-      } catch (error) { db.exec('ROLLBACK'); throw error }
-    },
+    batch: async (statements: Statement[]) => db.transaction(() => statements.map(statement => ({ results: statement.rows() })))(),
   },
   VISITS: allow, SUBMISSIONS: allow, ASSETS: { fetch: file },
 }
@@ -55,11 +49,12 @@ if (Bun.argv.includes('--seed')) {
   const random = () => (state = Math.imul(state, 48271) % 0x7fffffff, (state & 0x7fffffff) / 0x7fffffff)
   const pick = <T>(list: T[]) => list[Math.floor(random() * list.length)]
 
-  const insert = db.query(`INSERT INTO shared_eqs (id, owner, model, name, name_key, author, published, data, graph)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+  const insert = db.query(`INSERT INTO shared_eqs (id, owner, model, name, name_key, author, published, data, graph, measured)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+  const addWord = db.query('INSERT INTO shared_words VALUES (?, ?)')
   const listen = db.query('INSERT INTO shared_listeners (eq_id, browser, liked) VALUES (?, ?, ?)')
   db.transaction(() => {
-    for (const table of ['shared_listeners', 'shared_reports']) db.exec(`DELETE FROM ${table} WHERE eq_id IN (SELECT id FROM shared_eqs WHERE owner LIKE 'sample-%')`)
+    for (const table of ['shared_listeners', 'shared_reports', 'shared_words']) db.exec(`DELETE FROM ${table} WHERE eq_id IN (SELECT id FROM shared_eqs WHERE owner LIKE 'sample-%')`)
     db.exec("DELETE FROM shared_eqs WHERE owner LIKE 'sample-%'")
     models.forEach((model, m) => {
       const used = new Set<string>()
@@ -78,7 +73,8 @@ if (Bun.argv.includes('--seed')) {
         const eq: SharedEQ = { model, start: 'none', base: null, preference: pack(curve),
           manual: random() < 0.3 ? [{ type: 'PK', freq: Math.round(1500 + 6000 * random()), gain: -1.5 - Math.round(4 * random()) / 2, q: 2 }] : [] }
         const place = String(m * 100 + n++).padStart(12, '0'), id = Array.from({ length: 8 }, () => pick([...idLetters])).join('')
-        insert.run(id, `sample-${place}`, model, name, key, pick(people), Date.now() - Math.floor(random() ** 2 * 200 * 86400000), JSON.stringify(eq), JSON.stringify(graphOf(eq)))
+        insert.run(id, `sample-${place}`, model, name, key, pick(people), Date.now() - Math.floor(random() ** 2 * 200 * 86400000), JSON.stringify(eq), JSON.stringify(graphOf(eq)), Number(measured(model)))
+        for (const start of nameStarts(name)) addWord.run(id, start)
         // A few are well known, many have barely been heard.
         const listeners = Math.floor(random() ** 3 * 160), liking = 0.1 + 0.5 * random()
         for (let i = 0; i < listeners; i++) listen.run(id, `listener-${i}`, random() < liking ? 1 : 0)

@@ -1,8 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useKnownModel } from './ModelPicker'
 import type { Session } from './session'
-import { byLimit, cleanName, nameKey, nameLimit, graphOf, type PublishError, type SharedDetail, type SharedSummary } from './sharedEQ'
-import { listEQs, publishEQ, SharedError } from './sharedAPI'
+import { byLimit, cleanName, nameKey, nameLimit, graphOf, type PublishError } from './sharedEQ'
+import { loadOwn, publishEQ, SharedError } from './sharedAPI'
+import { useLocal } from './sharedLocal'
 import { curveProblem, publishProblem, toSharedEQ, tryEQs } from './sharedSession'
 import { CopyLink, SharedGraph } from './TryEQs'
 import { Modal } from './ui'
@@ -27,26 +28,21 @@ export function Publish({ session, close, openEQ }: { session: Session; close: (
   const eq = useMemo(() => ({ ...toSharedEQ(session), model: model ?? session.name }), [session, model])
   const reason = useMemo(() => publishProblem(session, eq), [session, eq])
   const graph = useMemo(() => graphOf(eq), [eq])
-  const [previous, setPrevious] = useState<SharedSummary>()
+  const { mine } = useLocal(), previous = mine.find(eq => eq.model === model)
   const [name, setName] = useState('')
   const [by, setBy] = useState(savedNickname)
   const [error, setError] = useState<keyof typeof problems | null>(null)
   const [sending, setSending] = useState(false)
-  const [published, setPublished] = useState<SharedDetail>()
+  const [published, setPublished] = useState<Awaited<ReturnType<typeof publishEQ>>>()
   const hint = useId(), first = useRef(null as HTMLInputElement | null)
   // On a phone, the keyboard would cover the graph.
   useEffect(() => { if (matchMedia('(pointer: fine)').matches) first.current?.focus() }, [])
 
   useEffect(() => {
-    if (!model || reason) return
-    const request = new AbortController()
-    listEQs(model, request.signal).then(({ eqs }) => {
-      const own = eqs.find(eq => eq.mine && eq.model === model)
-      setPrevious(own)
-      if (own) setName(name => name || own.name)
-    }, () => { /* Publishing still works without the prefilled name. */ })
-    return () => request.abort()
-  }, [model, reason])
+    if (!reason) loadOwn().catch(() => { /* Publishing still works without the prefilled name. */ })
+  }, [reason])
+  const previousName = previous?.name
+  useEffect(() => { if (previousName) setName(name => name || previousName) }, [previousName])
 
   async function submit() {
     const title = cleanName(name, nameLimit), nickname = cleanName(by, byLimit)

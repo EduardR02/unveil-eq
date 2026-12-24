@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test'
 import { correctionFor, diamondTarget } from '../src/diamond'
 import { add, at, flat, hz, index, N, type Curve } from '../src/grid'
 import { preference, type Choice, type Mark } from '../src/inference'
@@ -7,7 +7,8 @@ import { alignedResponse } from '../src/measurement'
 import { decodeSession, fresh, idCurve, type Session } from '../src/session'
 import { add as addSession, initialLibrary } from '../src/sessions'
 import { eqPath, newID } from '../src/eqLink'
-import { CookieError, heardEQ, likeEQ, linkedEQ, publishEQ, reportEQ, SharedError } from '../src/sharedAPI'
+import { CookieError, deleteEQ, getEQ, hear, likeEQ, linkedEQ, listEQs, loadOwn, publishEQ, reportEQ, SharedError } from '../src/sharedAPI'
+import { heardOf, isOwn } from '../src/sharedLocal'
 import { carryOver, graphOf, graphPoints, pack, safeCurve, sharedCurve, withinLimits, type SharedDetail, type SharedEQ } from '../src/sharedEQ'
 import { adjusted, graphCurve, graphDistance, MeasurementError, ownGraph, publishProblem, sharedSession, toSharedEQ, triedCurve, tryOn, type TriedEQ } from '../src/sharedSession'
 import { reviewedLayers } from '../src/sweepReview'
@@ -21,7 +22,7 @@ const filters = [{ type: 'PK' as const, freq: 9000, gain: -2.5, q: 1.4 }]
 const eq = (changes: Partial<SharedEQ> = {}): SharedEQ =>
   ({ model: 'A', start: 'none', base: null, preference: pack(add(warm, soft)), manual: filters, ...changes })
 const tried = (shared: SharedEQ, model = shared.model, from: Curve | null = null, to: Curve | null = null): TriedEQ => ({
-  detail: { id: '', name: 'Warm', by: '', model: shared.model, day: '', tries: 0, likes: 0, liked: false, mine: false, graph: [], eq: shared } satisfies SharedDetail,
+  detail: { id: '', name: 'Warm', by: '', model: shared.model, published: 0, tries: 0, likes: 0, graph: [], eq: shared } satisfies SharedDetail,
   model, from, to,
 })
 
@@ -282,30 +283,102 @@ function serve(...replies: Response[]) {
 }
 const status = (status: number) => new Response(null, { status })
 
+const saved = () => JSON.parse(localStorage.getItem('eq.shared')!)
+let published = 1000
+// Each test has an EQ of its own, because what this browser did stays until the page closes.
+const another = () => ({ id: newID(), published: ++published })
+beforeAll(() => {
+  const values = new Map<string, string>()
+  Object.assign(globalThis, { localStorage: {
+    getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value) }, removeItem: (key: string) => { values.delete(key) },
+  } })
+})
+afterAll(() => { delete (globalThis as { localStorage?: unknown }).localStorage })
+
 test('writes run one at a time and continue after a failure', async () => {
-  const sent = serve(status(500), status(204))
-  const [first, second] = await Promise.allSettled([heardEQ(id), heardEQ(id)])
+  const sent = serve(status(500), Response.json({ likes: 1 })), eq = another()
+  const [first, second] = await Promise.allSettled([likeEQ(eq, true), likeEQ(eq, true)])
   expect([first.status, second.status]).toEqual(['rejected', 'fulfilled'])
   expect(sent).toHaveLength(2)
 })
 
+test('a listener is counted once, also on later visits, until the curve changes', async () => {
+  const eq = another()
+  let sent = serve(status(500), Response.json({ tries: 4, liked: false }))
+  await Promise.all([hear(eq), hear(eq)])
+  expect(heardOf(eq)).toMatchObject({ counted: false, liked: false }) // Enough to like it.
+  expect(saved()?.heard[eq.id]).toBeUndefined()
+  await hear(eq)
+  await hear(eq)
+  expect(sent).toEqual(['heard', 'heard'])
+  expect(heardOf(eq)).toMatchObject({ counted: true, tries: 4 })
+  expect(saved().heard[eq.id]).toEqual([eq.published, 0])
+
+  const newer = { ...eq, published: ++published }
+  expect(heardOf(newer)).toBeUndefined()
+  sent = serve(Response.json({ tries: 1, liked: true })) // Liked before, but this browser had forgotten.
+  await hear(newer)
+  expect(sent).toEqual(['heard'])
+  expect(saved().heard[eq.id]).toEqual([newer.published, 1])
+})
+
 test('a like refused after the author’s changes is retried once', async () => {
-  const sent = serve(status(403), status(204), Response.json({ likes: 3 }))
-  expect(await likeEQ(id, true)).toEqual({ likes: 3 })
+  const sent = serve(status(403), Response.json({ tries: 1, liked: false }), Response.json({ likes: 3 })), eq = another()
+  await likeEQ(eq, true)
+  expect(heardOf(eq)).toMatchObject({ likes: 3, liked: true })
   expect(sent).toEqual(['like', 'heard', 'like'])
-  serve(status(403), status(204), status(500))
-  await expect(likeEQ(id, true)).rejects.toBeInstanceOf(SharedError)
+  serve(status(403), Response.json({ tries: 1, liked: false }), status(500))
+  await expect(likeEQ(eq, false)).rejects.toBeInstanceOf(SharedError)
+})
+
+test('nothing is asked for twice, except what failed or your own changes affect', async () => {
+  const page = { eqs: [], next: null }, model = 'A'
+  localStorage.setItem('eq.shared', JSON.stringify({ heard: {}, own: [], changed: 0 }))
+  let sent = serve(status(500), Response.json(page), Response.json({ id }))
+  await expect(listEQs({ model })).rejects.toBeInstanceOf(SharedError)
+  await Promise.all([listEQs({ model }), listEQs({ model })])
+  await getEQ(id)
+  await getEQ(id)
+  expect(sent).toHaveLength(3)
+
+  // Now the browser's cached copies are too old, so ask with another address.
+  await loadOwn()
+  sent = serve(Response.json({ id: 'kkkkkkkk' }), Response.json({ eqs: [{ id: 'kkkkkkkk' }], next: null }), Response.json(page), status(204), Response.json(page))
+  await publishEQ({ name: 'Warm', by: '', eq: eq() })
+  expect(isOwn('kkkkkkkk')).toBe(true)
+  await getEQ('kkkkkkkk') // It came with the answer.
+  await listEQs({ model })
+  await loadOwn()
+  await deleteEQ('kkkkkkkk')
+  expect(isOwn('kkkkkkkk')).toBe(false)
+  expect(saved().own).toEqual([])
+  await listEQs({ model })
+  expect(sent.map(path => path.replace(/v=\w+/, 'v'))).toEqual(['eqs', 'mine', 'eqs?model=A&v', 'kkkkkkkk', 'eqs?model=A&v'])
+  localStorage.setItem('eq.shared', JSON.stringify({ ...saved(), changed: 1 }))
+})
+
+test('asks which EQs are yours only if there may be some', async () => {
+  const sent = serve(Response.json({ eqs: [{ id }], next: null }), Response.json({ eqs: [], next: null }), Response.json({ id: 'zzzzzzzz' }), Response.json({ eqs: [], next: null }))
+  localStorage.setItem('eq.shared', JSON.stringify({ heard: {}, own: [], changed: 0 }))
+  await loadOwn()
+  expect(sent).toEqual([])
+  localStorage.removeItem('eq.shared') // Cleared, but the cookie is still there.
+  await loadOwn()
+  expect(sent).toEqual(['mine'])
+  expect(isOwn(id)).toBe(true)
+  expect(saved().own).toEqual([id])
 })
 
 test('notices when the browser blocks the cookie', async () => {
-  const eqs = { name: 'Warm', by: '', eq: eq() }
-  serve(Response.json({ id, mine: true }), Response.json({ id, mine: false }))
-  expect(await publishEQ(eqs)).toMatchObject({ mine: false })
-  serve(Response.json({ id, mine: true }), status(500))
+  const eqs = { name: 'Warm', by: '', eq: eq() }, blocked = () => Response.json({ tries: 1, liked: false }), heard = another()
+  serve(Response.json({ id }), Response.json({ eqs: [], next: null }))
+  expect(await publishEQ(eqs)).toMatchObject({ id, mine: false })
+  expect(isOwn(id)).toBe(false)
+  serve(Response.json({ id }), status(500))
   expect(await publishEQ(eqs)).toMatchObject({ mine: true })
 
-  serve(status(403), Response.json({ tries: 1 }), status(403), status(403), Response.json({ tries: 1 }), status(403), status(403))
-  await expect(likeEQ(id, true)).rejects.toThrow('Your browser blocks cookies, so likes don’t work.')
-  await expect(reportEQ(id, true)).rejects.toBeInstanceOf(CookieError)
-  await expect(reportEQ(id, false)).rejects.toBeInstanceOf(SharedError) // Not heard yet.
+  serve(status(403), blocked(), status(403), status(403), blocked(), status(403), status(403))
+  await expect(likeEQ(heard, true)).rejects.toThrow('Your browser blocks cookies, so likes don’t work.')
+  await expect(reportEQ(heard.id, true)).rejects.toBeInstanceOf(CookieError)
+  await expect(reportEQ(heard.id, false)).rejects.toBeInstanceOf(SharedError) // Not heard yet.
 })

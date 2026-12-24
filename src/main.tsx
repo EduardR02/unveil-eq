@@ -12,7 +12,7 @@ import { useComparison, type SharedProfile } from './CompareEQ'
 import { ModelPicker, useKnownModel } from './ModelPicker'
 import { TryEQs } from './TryEQs'
 import { ownGraph, sharedSession, triedCurve, tryEQs, type TriedEQ } from './sharedSession'
-import { heardEQ, linkedEQ } from './sharedAPI'
+import { hear, linkedEQ } from './sharedAPI'
 import { Guide, Icon, Modal, SettingsForm } from './ui'
 import { StartingSound } from './StartingSound'
 import { idCurve, player, stages, type Session, type Stage, type Update } from './session'
@@ -194,7 +194,6 @@ function App({ store }: { store: SessionStore }) {
   const [linked, setLinked] = useState(() => linkedEQ(location.pathname))
   const [tried, setTried] = useState<TriedEQ | null>(null)
   const [sweep, setSweep] = useState(true) // whether published EQs play with your sweep
-  const [heard, setHeard] = useState<ReadonlyMap<string, number>>(() => new Map()) // tries of the EQs played for long enough
   const model = useKnownModel(trying ? session.name : '')
   const own = useMemo(() => trying ? ownGraph(session) : null, [trying, session])
   const view = trying ? tryEQs : stage
@@ -282,16 +281,7 @@ function App({ store }: { store: SessionStore }) {
     setTrying(true)
     setStudio(current => current === 'closed' ? 'hidden' : current)
   }, [])
-  const counted = useRef(new Set<string>())
-  const onHeard = useCallback(() => {
-    if (!tried || tried.detail.mine || counted.current.has(tried.detail.id)) return
-    const { id, tries } = tried.detail
-    counted.current.add(id)
-    // You can like it now, even if the server is slow to count you.
-    setHeard(previous => previous.has(id) ? previous : new Map(previous).set(id, tries))
-    heardEQ(id).then(({ tries }) => setHeard(previous => new Map(previous).set(id, tries)),
-      () => { counted.current.delete(id) /* Tries again the next time it plays. */ })
-  }, [tried])
+  const onHeard = useCallback(() => { if (tried) void hear(tried.detail) }, [tried])
   const go = useCallback((next: Stage) => {
     if (device !== generation.current) return
     leaveEQs()
@@ -446,7 +436,7 @@ function App({ store }: { store: SessionStore }) {
       {studio !== 'closed' && <div hidden={studio === 'hidden' && !trying}>
         <Studio key={device} {...{ session, title, update, go }} shown={studio === 'open' || trying} open={openDialog} muted={level === 0}
           {...{ trying, sweep, setSweep, onHeard }} tried={trying && tried?.model === model ? tried : null} openEQ={cloud ? openEQs : undefined}
-          published={trying && <TryEQs {...{ model, own, linked, heard }} sweep={sweep && session.marks.length > 0} tried={tried?.model === model ? tried : null}
+          published={trying && <TryEQs {...{ model, own, linked }} sweep={sweep && session.marks.length > 0} tried={tried?.model === model ? tried : null}
             pick={setTried} use={keepEQ} chooseHeadphones={() => openDialog('headphones')} />}
           saved={stage === 'Export' && !!store.save && !unsaved && !warning}
           active={(studio === 'open' || trying) && !dialog && (visible || player.playingLive)} />

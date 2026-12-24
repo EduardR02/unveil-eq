@@ -24,10 +24,11 @@ async function fixtureFor(name: string) {
       throw new Error('AutoEq measurement index and catalog differ.')
     return names
   }).catch(err => { catalog = undefined; throw err })
-  const row = (await catalog).indexOf(name)
-  if (row < 0 || codes[row] === '.') return null
-  return fixtures[alphabet.indexOf(codes[row])]
+  return fixtureAt((await catalog).indexOf(name))
 }
+
+// For a row of autoeq.txt.
+export const fixtureAt = (row: number) => row < 0 || codes[row] === '.' ? null : fixtures[alphabet.indexOf(codes[row])]
 
 // Local lookup only: the exact source/fixture key from results/README.md.
 export async function measurementSource(name: string): Promise<string | null> {

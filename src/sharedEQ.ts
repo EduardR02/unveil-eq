@@ -6,6 +6,7 @@ import { createManualLayer, decodeManual, maxManualFilters } from './manual'
 // separate so how an EQ carries over can change without publishing it again.
 export const nameLimit = 40, byLimit = 24
 export const listMinimum = 20 // Published EQs needed before the list is shown.
+export const keepFor = 300 // seconds a browser may keep answers that are the same for everyone
 const graphStep = OCT / 6
 export const graphPoints = 10 * 6 + 1
 
@@ -20,14 +21,14 @@ export type SharedEQ = {
 export type PublishRequest = { name: string; by: string; eq: SharedEQ }
 export type SharedSummary = {
   id: string; name: string; by: string; model: string
-  day: string // UTC date it was last published
+  published: number // ms, when its curve last changed
   tries: number // browsers that played it for 3 seconds
-  likes: number; liked: boolean; mine: boolean
+  likes: number
   graph: number[] // full EQ, tenths of a dB, 6 per octave from 20 Hz
 }
-// `eqs` are for one model, plus your own for any model. `others` counts the EQs for other models.
-export type SharedList = { total: number; others: number; eqs: SharedSummary[] }
-export type OtherEQs = { eqs: SharedSummary[] }
+export type SharedPage = { eqs: SharedSummary[]; next: string | null } // `next` continues the list.
+// For one model. `others` counts the EQs for other models.
+export type SharedList = SharedPage & { total: number; others: number }
 export type SharedDetail = SharedSummary & { eq: SharedEQ }
 export type PublishError = 'name' | 'by' | 'taken' | 'curve' | 'copy'
 
@@ -121,3 +122,10 @@ export function cleanName(value: unknown, limit: number): string | null {
 
 // Names that differ only in case, spacing or punctuation count as the same.
 export const nameKey = (name: string) => name.normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()
+
+// The name from each of its words on, so a search for any of them finds it.
+export function nameStarts(name: string) {
+  const words = name.split(/[^\p{L}\p{N}\p{M}]+/u).map(nameKey).filter(Boolean)
+  return words.map((_, i) => words.slice(i).join(''))
+}
+export const leastSearch = 2

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import type { Session, Stage } from './session'
 import { guidedCount } from './inference'
 import { startingLabel } from './startingEQ'
+import { tryEQs } from './sharedSession'
 import { headphoneFamily } from './headphoneFamily'
 import { hifiMan } from './HiFiMan'
 import { hd600 } from './HD600'
@@ -28,8 +29,8 @@ const artwork = {
   hd800: illustration(hd800),
 }
 
-export function Welcome({ session, title, go, choose, startOver, privacy }: {
-  session: Session; title: string; go: (stage: Stage) => void; choose: () => void; startOver: () => void; privacy?: () => void
+export function Welcome({ session, title, go, choose, startOver, privacy, openEQs }: {
+  session: Session; title: string; go: (stage: Stage) => void; choose: () => void; startOver: () => void; privacy?: () => void; openEQs?: () => void
 }) {
   const { name, base, resume, marks, choices } = session
   const rounds = guidedCount(choices)
@@ -58,18 +59,28 @@ export function Welcome({ session, title, go, choose, startOver, privacy }: {
           <dd>Adjust specific ranges by ear, then compare before you export.</dd>
         </dl>
       </>}
-      <button className="start-model" onClick={choose} aria-haspopup="dialog">
-        <Icon name="headphones" size={19} />
-        <span>
-          <span>{selected ? name || startingLabel(session) : <>Starting sound <small>(optional)</small></>}</span>
-          <small id="start-model-detail">
-            {!selected ? 'Headphone model and starting EQ' : !name && imported ? 'No model selected'
-              : base.length ? `Starting EQ: ${startingLabel(session)}` : 'No starting EQ'}
-            {imported && session.stereo && ' · L/R locked'}
-          </small>
-        </span>
-        <span>{selected ? 'Change' : 'Choose'}<Icon name="chevron" size={16} /></span>
-      </button>
+      <div className="start-choices">
+        <button className="start-model" onClick={choose} aria-haspopup="dialog">
+          <Icon name="headphones" size={19} />
+          <span>
+            <span>{selected ? name || startingLabel(session) : <>Starting sound <small>(optional)</small></>}</span>
+            <small>
+              {!selected ? 'Headphone model and starting EQ' : !name && imported ? 'No model selected'
+                : base.length ? `Starting EQ: ${startingLabel(session)}` : 'No starting EQ'}
+              {imported && session.stereo && ' · L/R locked'}
+            </small>
+          </span>
+          <span>{selected ? 'Change' : 'Choose'}<Icon name="chevron" size={16} /></span>
+        </button>
+        {openEQs && <button className="start-model" data-step={tryEQs} onClick={openEQs}>
+          <Icon name="people" size={19} />
+          <span>
+            <span>EQs from other people</span>
+            <small>Listen with your own music</small>
+          </span>
+          <span>{tryEQs}<Icon name="next" size={16} /></span>
+        </button>}
+      </div>
       <p>Put on your headphones in a quiet room and turn off any other EQ. Set the volume so you can hear details comfortably.</p>
       <div className="start-action">
         <button className="start-next" onClick={() => go(hasProgress ? resume : 'Sweep')}>

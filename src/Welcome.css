@@ -23,12 +23,14 @@ main[data-step='Start'] {
 .start-steps dd { margin: 0; color: var(--soft); text-wrap: pretty }
 .start-progress { display: flex; flex-wrap: wrap; gap: 6px 20px; font-variant-numeric: tabular-nums }
 .start-progress strong { font-size: 18px; color: var(--step) }
+.start-choices { justify-self: start; display: grid; width: min(100%, 460px); border-radius: 34px; background: var(--panel) }
+.start-model + .start-model::before { content: ''; position: absolute; inset: 0 22px auto calc(41px + var(--gap)); border-top: 1px solid var(--line); transition: opacity .16s }
 .start-model {
-  justify-self: start; width: min(100%, 460px); min-height: 68px; gap: 14px; text-align: left; font-size: 15px; padding: 12px 22px; background: var(--panel);
+  --gap: 14px; position: relative; border-radius: 34px; min-height: 68px; gap: var(--gap); text-align: left; font-size: 15px; padding: 12px 22px; background: none;
 }
 .start-model > span:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere }
 .start-model small { font-weight: 500 }
-#start-model-detail { display: block; margin-top: 2px }
+.start-model > span > small { display: block; margin-top: 2px }
 .start-model > svg { color: var(--muted) }
 .start-model > span:last-child { display: inline-flex; align-items: center; gap: 6px; color: var(--step); font-size: 14px }
 .start-action { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px }
@@ -48,6 +50,7 @@ main[data-step='Start'] {
   .start-privacy::after { content: ''; position: absolute; inset: -10px -8px }
 }
 @media (hover: hover) {
+  .start-model:hover + .start-model::before, .start-model:hover::before { opacity: 0 }
   .start .start-model:hover { background: var(--raise) }
   .start .start-next:hover { background: color-mix(in srgb, var(--step-fill) 82%, var(--fg)) }
   .start .start-privacy:hover {
@@ -80,7 +83,7 @@ main[data-step='Start'] {
   .start-setup > p:not(.start-intro, .start-progress) { order: 1 }
   .start-intro { font-size: 15px }
   .start-steps { gap: 10px 14px }
-  .start-model { gap: 8px; font-size: 14px }
+  .start-model { --gap: 8px; font-size: 14px }
   .start-action { justify-content: space-between }
   .start-next { font-size: 16px; gap: 8px }
 }

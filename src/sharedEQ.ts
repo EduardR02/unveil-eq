@@ -5,7 +5,6 @@ import { createManualLayer, decodeManual, maxManualFilters } from './manual'
 // the sweep: starting EQ, Balance and Fine tune, and manual filters. They stay
 // separate so how an EQ carries over can change without publishing it again.
 export const nameLimit = 40, byLimit = 24
-export const listMinimum = 20 // Published EQs needed before the list is shown.
 export const keepFor = 300 // seconds a browser may keep answers that are the same for everyone
 const graphStep = OCT / 6
 export const graphPoints = 10 * 6 + 1

@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { EQPlot } from './EQPlot'
-import { leastSearch, listMinimum, nameKey, type SharedDetail, type SharedList, type SharedPage, type SharedSummary } from './sharedEQ'
+import { leastSearch, nameKey, type SharedDetail, type SharedList, type SharedPage, type SharedSummary } from './sharedEQ'
 import { CookieError, deleteEQ, eqLink, getEQ, likeEQ, listEQs, loadOwn, reportEQ, SharedError, type ListQuery } from './sharedAPI'
 import { heardOf, setHeard, useLocal } from './sharedLocal'
 import { adjusted, graphCurve, graphDistance, MeasurementError, tryOn, type TriedEQ } from './sharedSession'
@@ -334,11 +334,10 @@ export function TryEQs({ model, own, linked, tried, sweep, pick, use, chooseHead
     </li>
   }
 
-  const enough = !!list && list.total! >= listMinimum
   const other = (eq: SharedSummary) => eq.id !== link?.id && !deleted.has(eq.id)
   const yours = mine.filter(other), elsewhere = yours.filter(eq => eq.model !== model)
-  const { pages } = shownList, eqs = enough && pages ? pages.eqs.filter(other) : []
-  const same = enough ? sorted(eqs, yours.filter(eq => eq.model === model), sort && shownList !== sortedEQs ? 'popular' : order, own, !pages?.next) : yours
+  const { pages } = shownList, eqs = pages ? pages.eqs.filter(other) : []
+  const same = sorted(eqs, yours.filter(eq => eq.model === model), sort && shownList !== sortedEQs ? 'popular' : order, own, !pages?.next)
   const open = showOthers ?? (!same.length && !link)
   const choices = own ? orderNames : orderNames.slice(0, 2)
   return <aside className="te" aria-label="Published EQs">
@@ -364,16 +363,12 @@ export function TryEQs({ model, own, linked, tried, sweep, pick, use, chooseHead
         {same.length > 5 && <select className="te-sort" aria-label="Sort EQs" value={choices.includes(order) ? order : 'popular'} onChange={e => setOrder(e.target.value as Order)}>
           {choices.map(name => <option key={name} value={name}>{orders[name]}</option>)}
         </select>}
-        {same.length > 0 && <List key={shownList.pages!.key} eqs={same} more={enough && !!pages?.next} load={shownList.more} row={row} />}
-        {!enough ? <div className="te-message">
-          <h2>Waiting for more EQs</h2>
-          <p><span>This list opens at {listMinimum} EQs. </span><span>{list.total === 1 ? 'There is 1' : `There are ${list.total}`} so far.</span></p>
-          <p>You can publish yours in Export.</p>
-        </div> : !same.length && !link && <div className="te-message">
-          <h2>No EQs for your headphones yet</h2>
+        {same.length > 0 && <List key={shownList.pages!.key} eqs={same} more={!!pages?.next} load={shownList.more} row={row} />}
+        {!same.length && !link && <div className="te-message">
+          <h2>{list.total ? 'No EQs for your headphones yet' : 'No EQs yet'}</h2>
           <p>You can publish yours in Export.</p>
         </div>}
-        {enough && !!model && list.others! > 0 && measured?.model === model && (!measured.is
+        {!!model && list.others! > 0 && measured?.model === model && (!measured.is
           ? <p className="te-note">We can’t show EQs for other headphones because we have no measurement of yours.</p> : <>
           <button className="te-others" aria-expanded={open} onClick={() => setShowOthers(!open)}>
             Other headphones<Icon name="chevron" size={16} />

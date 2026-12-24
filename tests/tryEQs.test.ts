@@ -257,6 +257,20 @@ test('publishes your version of a used EQ once you change it', () => {
   expect(shared.preference).toEqual(pack(expected))
 })
 
+test('the sound of another headphone can only be published once you change it', () => {
+  const another = tried(eq({ model: 'HD 600', preference: pack(flat()), manual: [] }), 'B', diamondA, diamondB)
+  close(triedCurve(listener(), another, false), add(diamondB, diamondA.map(db => -db)))
+  const used = decodeSession(JSON.parse(JSON.stringify(sharedSession(listener(), another))))
+  close(heard(used), triedCurve(listener(), another))
+  expect(used).toMatchObject({ name: 'B', startingTarget: 'Shared' })
+  expect(publishProblem(used, toSharedEQ(used))).toContain('Change something')
+  for (const change of [{ choices }, { manual: own }]) {
+    const changed = { ...used, ...change }
+    expect(publishProblem(changed, toSharedEQ(changed))).toBeUndefined()
+    expect(toSharedEQ(changed).model).toBe('B')
+  }
+})
+
 const id = 'k3f9x2tb'
 test('finds the id in a link, whatever the words before it say', () => {
   for (const name of ['Less boxy, clear vocals', 'Für Élise!', '低音', '']) expect(linkedEQ(eqPath(id, name))).toBe(id)

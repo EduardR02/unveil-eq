@@ -3,9 +3,10 @@ import { EQPlot } from './EQPlot'
 import { leastSearch, nameKey, type SharedDetail, type SharedList, type SharedPage, type SharedSummary } from './sharedEQ'
 import { CookieError, deleteEQ, eqLink, getEQ, likeEQ, listEQs, loadOwn, reportEQ, SharedError, type ListQuery } from './sharedAPI'
 import { heardOf, setHeard, useLocal } from './sharedLocal'
-import { adjusted, graphCurve, graphDistance, MeasurementError, tryOn, type TriedEQ } from './sharedSession'
-import { hasDiamond } from './diamond'
-import { Icon } from './ui'
+import { adjusted, graphCurve, graphDistance, MeasurementError, tryHeadphone, tryOn, type TriedEQ } from './sharedSession'
+import { diamondModels, hasDiamond } from './diamond'
+import { ModelPicker } from './ModelPicker'
+import { Icon, Modal } from './ui'
 import './tryEQs.css'
 
 export function SharedGraph({ graph }: { graph: number[] }) {
@@ -47,6 +48,7 @@ function Shape({ graph }: { graph: number[] }) {
   </svg>
 }
 
+const noCurve = [0, 0]
 const playFirst = 'Listen for 3 seconds first.'
 const listeners = (count: number) => !count ? 'New' : count === 1 ? '1 listener' : `${count} listeners`
 
@@ -163,10 +165,11 @@ type Props = {
   model: string | null // null while checking the listener's model
   own: number[] | null // the listener's EQ as a graph, without the sweep
   linked?: string; tried: TriedEQ | null; sweep: boolean
+  headphone: TriedEQ | null; setHeadphone: (headphone: TriedEQ) => void // the last one you wanted yours to sound like
   pick: (eq: TriedEQ | null) => void; use: (eq: TriedEQ) => void; chooseHeadphones: () => void
 }
 
-export function TryEQs({ model, own, linked, tried, sweep, pick, use, chooseHeadphones }: Props) {
+export function TryEQs({ model, own, linked, tried, sweep, headphone, setHeadphone, pick, use, chooseHeadphones }: Props) {
   const local = useLocal(), { mine, own: ownIDs, deleted } = local
   const [order, setOrder] = useState<Order>('popular')
   const loaded = useEQs(model ? { model } : null), list = loaded.done && model ? loaded.pages : null
@@ -183,6 +186,8 @@ export function TryEQs({ model, own, linked, tried, sweep, pick, use, chooseHead
   const [folded, setFolded] = useState(false)
   const [early, setEarly] = useState<string | null>(null) // the EQ you tried to like before hearing it
   const [loading, setLoading] = useState<string | null>(null)
+  const [searching, setSearching] = useState(false)
+  const [wanted, setWanted] = useState<string | null>(null) // the other headphone, until it's loaded
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ id: string; text: string; retry?: boolean } | null>(null)
   const [asking, setAsking] = useState<'delete' | 'report' | null>(null)
@@ -217,7 +222,7 @@ export function TryEQs({ model, own, linked, tried, sweep, pick, use, chooseHead
   const failed = linkFailed || loaded.failed || sortedEQs.failed
 
   // Only the last pick counts, even if an earlier one takes longer to load.
-  async function choose(id: string) {
+  async function choose(id: string, name = '') {
     const request = ++latest.current
     setLoading(id)
     setFolded(false)
@@ -225,8 +230,14 @@ export function TryEQs({ model, own, linked, tried, sweep, pick, use, chooseHead
     setEarly(null)
     setError(null)
     try {
-      const eq = await tryOn(await getEQ(id), model ?? '')
-      if (request === latest.current) pick(eq)
+      const eq = await (id ? tryOn(await getEQ(id), model ?? '') : tryHeadphone(name, model!))
+      if (request === latest.current) {
+        pick(eq)
+        if (!id) {
+          setHeadphone(eq)
+          setWanted(null)
+        }
+      }
     } catch (e) {
       if (request === latest.current) setError({ id, text: problem(e), retry: !(e instanceof SharedError && e.status === 404) })
     }
@@ -286,29 +297,30 @@ export function TryEQs({ model, own, linked, tried, sweep, pick, use, chooseHead
     if (row.top < top + edge) box.scrollTop += row.top - top - edge
     else if (row.bottom > bottom - edge) box.scrollTop += row.bottom - bottom + edge
   }, [current, folded, asking, early])
+  // Another headphone is a row too, but nobody published it.
   function row(eq: SharedSummary) {
     const { id, name, by } = eq, known = heardOf(eq, local), mine = ownIDs.has(id)
     const { liked = false, likes = eq.likes, tries = eq.tries } = known ?? {}
-    const picked = current === id, open = picked && !folded, canLike = !!known
-    const about = eq.model !== model ? mine ? `${eq.model} · Yours` : eq.model : mine ? 'Yours' : by && `by ${by}`
+    const picked = current === id && tried!.detail.name === name, open = picked && !folded, canLike = !!known
+    const about = !id ? 'Without EQ' : eq.model !== model ? mine ? `${eq.model} · Yours` : eq.model : mine ? 'Yours' : by && `by ${by}`
     return <li key={id} data-mine={mine || undefined} data-picked={picked || loading === id || undefined} aria-busy={loading === id || undefined}>
       <div className="te-row">
         <Shape graph={eq.graph} />
         <button className="te-pick" aria-pressed={picked} aria-expanded={picked ? open : undefined} onClick={e => {
           // After a click, leave Space to the player.
           if (e.detail) e.currentTarget.blur()
-          if (!picked) return void choose(id)
+          if (!picked) return void choose(id, name)
           // Back to this one while another was still loading.
-          if (loading) {
+          if (loading !== null) {
             ++latest.current
             setLoading(null)
           }
-          setFolded(open && !loading)
+          setFolded(open && loading === null)
           setAsking(null)
         }}><strong>{name}</strong><small>
-          {about && <span>{about}</span>}<span>{listeners(tries)}</span>
+          {about && <span>{about}</span>}{id && <span>{listeners(tries)}</span>}
         </small></button>
-        {(!mine || likes > 0) && <button className="te-like" aria-pressed={liked} data-ready={canLike || undefined} disabled={mine} title={mine || canLike ? undefined : playFirst}
+        {id && (!mine || likes > 0) && <button className="te-like" aria-pressed={liked} data-ready={canLike || undefined} disabled={mine} title={mine || canLike ? undefined : playFirst}
           aria-label={`${liked ? 'Unlike' : 'Like'} ${name}, ${likes} ${likes === 1 ? 'like' : 'likes'}`} onClick={() => like(eq)}>
           <span>{likes || ''}</span><Icon name="heart" size={18} />
         </button>}
@@ -320,8 +332,8 @@ export function TryEQs({ model, own, linked, tried, sweep, pick, use, chooseHead
           <button className="te-danger" disabled={busy} onClick={e => confirm(id, !e.detail)}>{asking === 'delete' ? 'Delete' : 'Report'}</button>
         </> : <>
           <button className="te-use" title={`Open it as a new session${sweep ? ' with your sweep marks' : ''}`} onClick={() => use(tried)}>Use this EQ</button>
-          <CopyLink {...{ id, name }} compact />
-          {reported.has(id) ? <small className="te-reported" role="status"><Icon name="check" size={15} />Reported</small>
+          {id && <CopyLink {...{ id, name }} compact />}
+          {!id ? null : reported.has(id) ? <small className="te-reported" role="status"><Icon name="check" size={15} />Reported</small>
             : <button key="ask" className="icon ghost" aria-label={mine ? 'Delete' : 'Report'} title={mine ? 'Delete' : 'Report'} autoFocus={cancelled.current}
               onClick={() => setAsking(mine ? 'delete' : 'report')}><Icon name={mine ? 'trash' : 'flag'} size={16} /></button>}
         </>}
@@ -329,7 +341,7 @@ export function TryEQs({ model, own, linked, tried, sweep, pick, use, chooseHead
       {early === id && !canLike && <p role="status">{playFirst}</p>}
       {open && tried && adjusted(tried) === false && <p>There’s no measurement to adjust this to your headphones, so it plays unchanged.</p>}
       {error?.id === id && <div className="te-error" role="alert">
-        <p>{error.text}</p>{error.retry && <button onClick={() => void choose(id)}>Try again</button>}
+        <p>{error.text}</p>{error.retry && <button onClick={() => void choose(id, name)}>Try again</button>}
       </div>}
     </li>
   }
@@ -340,6 +352,16 @@ export function TryEQs({ model, own, linked, tried, sweep, pick, use, chooseHead
   const same = sorted(eqs, yours.filter(eq => eq.model === model), sort && shownList !== sortedEQs ? 'popular' : order, own, !pages?.next)
   const open = showOthers ?? (!same.length && !link)
   const choices = own ? orderNames : orderNames.slice(0, 2)
+  const chosen = headphone && headphone.model === model ? headphone.detail : null
+  const another = wanted ? { id: '', name: wanted, by: '', model: wanted, published: 0, tries: 0, likes: 0, graph: noCurve } : chosen
+  const soundLike = measured?.model === model && measured.is && <>
+    <button className="te-others" aria-haspopup="dialog" onClick={e => {
+      // After a click, the focus shouldn't come back here from the dialog. Leave Space to the player.
+      if (e.detail) e.currentTarget.blur()
+      setSearching(true)
+    }}>Sound like another headphone<Icon name="headphones" size={16} /></button>
+    {another && <ul>{row(another)}</ul>}
+  </>
   return <aside className="te" aria-label="Published EQs">
     {model && <button className="te-model" aria-haspopup="dialog" title="Change headphones" onClick={chooseHeadphones}>
       <Icon name="headphones" size={19} /><span>{model}</span><Icon name="chevron" size={16} />
@@ -380,5 +402,14 @@ export function TryEQs({ model, own, linked, tried, sweep, pick, use, chooseHead
         </>)}
       </>}
     </div>
+    {soundLike && <div className="te-foot">{soundLike}</div>}
+    {searching && <Modal title="Sound like another headphone" close={() => setSearching(false)}>
+      <p>We use measurements for this. It’s not exact.</p>
+      <ModelPicker selected="" imported={false} tuning={false} load={async () => (await diamondModels()).filter(name => name !== model)} choose={name => {
+        setSearching(false)
+        setWanted(name === chosen?.name ? null : name)
+        void choose('', name)
+      }} />
+    </Modal>}
   </aside>
 }

@@ -145,7 +145,7 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   const curves = { correction: corrected, preference: preferred, manual, compiled }
   const shared = useMemo<SharedProfile | null>(() => {
     if (!tried) return null
-    const { name, model, by } = tried.detail, made = tried.model !== model ? `Made on the ${model}` : by ? '' : model
+    const { id, name, model, by } = tried.detail, made = !id ? 'Without EQ' : tried.model !== model ? `Made on the ${model}` : by ? '' : model
     const swept = triedCurve(session, tried), plain = triedCurve(session, tried, false)
     const hasSweep = session.marks.some(mark => !mark.excluded) && swept.some((db, i) => db !== plain[i])
     return {
@@ -193,6 +193,7 @@ function App({ store }: { store: SessionStore }) {
   const [trying, setTrying] = useState(() => cloud && !!linkedEQ(location.pathname))
   const [linked, setLinked] = useState(() => linkedEQ(location.pathname))
   const [tried, setTried] = useState<TriedEQ | null>(null)
+  const [headphone, setHeadphone] = useState<TriedEQ | null>(null) // the last one chosen under Sound like another headphone
   const [sweep, setSweep] = useState(true) // whether published EQs play with your sweep
   const model = useKnownModel(trying ? session.name : '')
   const own = useMemo(() => trying ? ownGraph(session) : null, [trying, session])
@@ -281,7 +282,7 @@ function App({ store }: { store: SessionStore }) {
     setTrying(true)
     setStudio(current => current === 'closed' ? 'hidden' : current)
   }, [])
-  const onHeard = useCallback(() => { if (tried) void hear(tried.detail) }, [tried])
+  const onHeard = useCallback(() => { if (tried?.detail.id) void hear(tried.detail) }, [tried])
   const go = useCallback((next: Stage) => {
     if (device !== generation.current) return
     leaveEQs()
@@ -436,7 +437,7 @@ function App({ store }: { store: SessionStore }) {
       {studio !== 'closed' && <div hidden={studio === 'hidden' && !trying}>
         <Studio key={device} {...{ session, title, update, go }} shown={studio === 'open' || trying} open={openDialog} muted={level === 0}
           {...{ trying, sweep, setSweep, onHeard }} tried={trying && tried?.model === model ? tried : null} openEQ={cloud ? openEQs : undefined}
-          published={trying && <TryEQs {...{ model, own, linked }} sweep={sweep && session.marks.length > 0} tried={tried?.model === model ? tried : null}
+          published={trying && <TryEQs {...{ model, own, linked, headphone, setHeadphone }} sweep={sweep && session.marks.length > 0} tried={tried?.model === model ? tried : null}
             pick={setTried} use={keepEQ} chooseHeadphones={() => openDialog('headphones')} />}
           saved={stage === 'Export' && !!store.save && !unsaved && !warning}
           active={(studio === 'open' || trying) && !dialog && (visible || player.playingLive)} />

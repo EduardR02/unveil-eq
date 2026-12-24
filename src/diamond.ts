@@ -1,7 +1,8 @@
+import { models } from './baseline'
 import { diamondReference } from './diamond-reference'
 import fixtures from './fixtures.json'
 import { clamp, flat, hz, index, OCT, type Curve } from './grid'
-import { alignedResponse, loadMeasurement, measurementSource } from './measurement'
+import { alignedResponse, fixtureAt, loadMeasurement, measurementSource } from './measurement'
 
 export const diamondSource = 'https://peqdb.com/studio/'
 
@@ -23,6 +24,11 @@ export function diamondTarget(source: string | null) {
 
 export async function hasDiamond(name: string) {
   return !!diamondTarget(await measurementSource(name))
+}
+
+// Every model for which hasDiamond is true.
+export async function diamondModels() {
+  return (await models()).filter((_, row) => diamondTarget(fixtureAt(row)?.[1] ?? null))
 }
 
 const boostStep = 36 / OCT

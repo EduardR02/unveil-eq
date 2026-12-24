@@ -23,6 +23,14 @@ export async function tryOn(detail: SharedDetail, model: string): Promise<TriedE
   return { detail, model, from, to }
 }
 
+// How another headphone sounds without EQ. That's an empty EQ made on it, carried
+// over like a published one. It has no id, because it isn't published.
+export async function tryHeadphone(name: string, model: string): Promise<TriedEQ> {
+  const eq: SharedEQ = { model: name, start: 'none', base: null, preference: pack(flat()), manual: [] }
+  const tried = await tryOn({ id: '', name, by: '', model: name, published: 0, tries: 0, likes: 0, graph: [], eq }, model)
+  return { ...tried, detail: { ...tried.detail, graph: toGraph(carryOver(eq, model, tried.from, tried.to)) } }
+}
+
 // Whether it could be adjusted for the listener's headphones. Undefined if there was no need.
 export function adjusted({ detail: { eq }, model, from, to }: TriedEQ): boolean | undefined {
   if (model && model !== eq.model) return !!to && (eq.start === 'Diamond' || !!from)

@@ -99,6 +99,9 @@
 .te-others { justify-content: flex-start; margin-top: 8px; padding-inline: 18px; background: none; color: var(--soft) }
 .te-others svg { margin-left: auto; color: var(--muted) }
 .te-others[aria-expanded='true'] svg { transform: rotate(180deg) }
+/* Below the list, so it's there without scrolling past everyone's EQs. */
+.te-foot { padding-bottom: 8px }
+.te-foot .te-others { width: 100%; margin: 0; outline-offset: -2px }
 .te-note { padding: 4px 18px 12px; font-size: 13px }
 .te-message { display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 260px; padding: 32px 28px; text-align: center }
 .te-scroll > .te-message:only-child { height: 100% }

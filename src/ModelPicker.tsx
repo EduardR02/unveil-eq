@@ -67,13 +67,14 @@ export function matchModels(entries: readonly ModelEntry[], query: string, limit
   return ranked.flat().slice(0, limit)
 }
 
-export function ModelPicker({ selected, choose, imported, tuning = true }: {
+export function ModelPicker({ selected, choose, imported, tuning = true, load = models }: {
   selected: string; choose: (name: string) => void; imported: boolean; tuning?: boolean // false where only the model matters
+  load?: () => Promise<string[]>
 }) {
   const [list, setList] = useState<string[]>([])
   const [query, setQuery] = useState('')
   const [failed, setFailed] = useState(false)
-  useEffect(() => { models().then(setList).catch(() => setFailed(true)) }, [])
+  useEffect(() => { load().then(setList).catch(() => setFailed(true)) }, [])
   const entries = useMemo(() => indexModels(list), [list])
   const hits = useMemo(() => matchModels(entries, query), [entries, query])
   return <div className="preset-search">

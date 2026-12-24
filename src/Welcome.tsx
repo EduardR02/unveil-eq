@@ -28,9 +28,8 @@ const artwork = {
   hd800: illustration(hd800),
 }
 
-export function Welcome({ session, title, go, choose, startOver, privacy, tryEQs }: {
+export function Welcome({ session, title, go, choose, startOver, privacy }: {
   session: Session; title: string; go: (stage: Stage) => void; choose: () => void; startOver: () => void; privacy?: () => void
-  tryEQs?: () => void
 }) {
   const { name, base, resume, marks, choices } = session
   const rounds = guidedCount(choices)
@@ -85,9 +84,6 @@ export function Welcome({ session, title, go, choose, startOver, privacy, tryEQs
           ~15 min
           {cloud && privacy && <><span aria-hidden="true">·</span><button type="button" className="start-privacy" aria-haspopup="dialog" onClick={privacy}>Privacy</button></>}
         </small>}
-        {tryEQs && <div className="start-others">
-          <button className="start-try" onClick={tryEQs}>Try other people’s EQs<Icon name="next" size={16} /></button>
-        </div>}
       </div>
     </div>
     <Ribbon className="start-ribbon" />

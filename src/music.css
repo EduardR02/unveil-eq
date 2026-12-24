@@ -95,6 +95,9 @@
 .mu button[data-side]:hover:not(:disabled, [aria-pressed='true']) { background: color-mix(in srgb, var(--side-fill) calc(var(--tint) * 1.5), var(--bg)) }
 .mu button[data-side][aria-pressed='true'] { color: var(--on); background: var(--side-fill) }
 .mu button[data-side]:disabled { opacity: 1; color: color-mix(in srgb, var(--side) 55%, var(--muted)) }
+/* Waiting for music isn't a reason to dim A and B. */
+.mu-pair button[data-side][data-silent]:disabled { color: var(--side) }
+.mu-pair button[data-side][data-silent][aria-pressed='true']:disabled { color: var(--on) }
 .mu button[data-side]:focus-visible, .mu-pair select:focus-visible { outline-color: var(--side-line) }
 
 .mu-slide {

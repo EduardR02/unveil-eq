@@ -961,7 +961,8 @@ export function Music({ session, update, correction, rawPreference, compensation
           aria-label={uploaded ? `A: ${left.name}. B: ${right.name}.` : 'Sounds A and B'}>{sides.map(side => {
           const profile = profiles[pair[side]]
           return <div key={side} data-side={letters[side]}>
-            <button data-side={letters[side]} aria-pressed={channel === side} aria-label={`Play ${letters[side]}: ${profile.name}`} disabled={!deck.ready || !diff} onClick={() => listen(side)}>{letters[side]}</button>
+            <button data-side={letters[side]} aria-pressed={channel === side} aria-label={`Play ${letters[side]}: ${profile.name}`} disabled={!deck.ready || !diff}
+              data-silent={!deck.ready && !!diff || undefined} onClick={() => listen(side)}>{letters[side]}</button>
             <select aria-label={`Sound ${letters[side]}`} aria-describedby={`mu-source-${side}`} title={profile.name} value={pair[side]} onChange={e => {
               const index = Number(e.target.value)
               setPair(side ? [pair[0], index] : [index, pair[1]]); setChannel(side)

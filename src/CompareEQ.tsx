@@ -96,7 +96,8 @@ export function useComparison(correction: Curve, preference: Curve, manual: Curv
   // The Try EQs view has its own pair, so opening it doesn't change the one in Compare.
   const trying = shared !== undefined, key = shared?.key ?? null
   // Your own published EQ can be the same as your tuning. Then compare it with the original.
-  const own = !!tuning && !(shared && !stereo && sameShape(tuning, shared.swept))
+  // Publishing rounds curves to thousandths of a dB.
+  const own = !!tuning && !(shared && !stereo && sameShape(tuning, shared.swept, undefined, undefined, 0.01))
   const [chosen, choose] = useState<{ key: object | null; selection: Selection } | null>(null)
   const [mine, setMine] = useState<number | null>(null) // what you chose to compare published EQs with
   const against = mine !== null && profiles[mine].curve ? mine : own ? 1 : 0

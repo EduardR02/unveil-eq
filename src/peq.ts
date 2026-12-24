@@ -168,13 +168,13 @@ export function combinedGain(a: Curve | null, b: Curve | null, c: Curve | null) 
 }
 
 // Loudness matching removes a constant offset shared by both ears.
-export function sameShape(a: Curve, b: Curve | null, rightA?: Curve, rightB?: Curve) {
+export function sameShape(a: Curve, b: Curve | null, rightA?: Curve, rightB?: Curve, tolerance = 1e-6) {
   if (a === b && rightA === rightB) return true
   const offset = a[0] - (b?.[0] ?? 0)
   for (let i = 0; i < a.length; i++) {
     const db = b?.[i] ?? 0
-    if (Math.abs(a[i] - db - offset) >= 1e-6) return false
-    if ((rightA || rightB) && Math.abs((rightA?.[i] ?? a[i]) - (rightB?.[i] ?? db) - offset) >= 1e-6) return false
+    if (Math.abs(a[i] - db - offset) >= tolerance) return false
+    if ((rightA || rightB) && Math.abs((rightA?.[i] ?? a[i]) - (rightB?.[i] ?? db) - offset) >= tolerance) return false
   }
   return true
 }

@@ -1,8 +1,9 @@
 import { expect, spyOn, test } from 'bun:test'
-import { diamond, diamondTarget, hasDiamond } from '../src/diamond'
+import { correctionFor, diamond, diamondTarget, hasDiamond } from '../src/diamond'
 import { diamondReference } from '../src/diamond-reference'
 import fixtures from '../src/fixtures.json'
-import { at, hz, index, N } from '../src/grid'
+import { at, flat, hz, index, N, type Curve } from '../src/grid'
+import { alignedResponse, parseMeasurement } from '../src/measurement'
 import { diamondPreset } from '../src/startingEQ'
 
 const nano = 'HIFIMAN Ananda Nano'
@@ -93,7 +94,7 @@ test('availability is local; unsupported rigs and missing measurements never fet
   })
 })
 
-test('graph target extends beyond the starting EQ cutoff in the correct rig coordinates', () => {
+test('the graph target is in the correct rig coordinates', () => {
   const native = diamondTarget('oratory1990/over-ear')!
   const hms = diamondTarget('Rtings/HMS II.3 over-ear')!
   const i = 56 * 16, offset = fixtures.calibration['Rtings/HMS II.3 over-ear'] // six points per octave
@@ -110,10 +111,12 @@ test('Ananda Nano measurement plus the new starting EQ follows original Diamond'
     expect(preset.startingTarget).toBe('Diamond')
     const gain = new Float64Array(preset.base)
     // Neither a preset file nor a target/error column is available.
-    for (const [f, raw] of [[20, -0.77], [100.25, 0.09], [199.19, -2.68], [502.52, -1.16],
-      [1000, 0], [2003.67, 2.05], [3013.02, 8.57]]) {
-      expect(Math.abs(raw + at(gain, f) - diamondReference(f))).toBeLessThan(0.2)
+    const equalized = alignedResponse(parseMeasurement(nanoCSV), gain)
+    const target = alignedResponse(flat().map((_, i) => diamondReference(hz(i))))
+    for (const f of [20, 100, 200, 500, 1000, 2000, 3000]) {
+      expect(Math.abs(at(equalized, f) - at(target, f))).toBeLessThan(0.5)
     }
+    for (const f of [6000, 9000, 14000]) expect(Math.abs(at(equalized, f) - at(target, f))).toBeLessThan(2)
     expect(await diamond(nano)).toEqual(gain)
   })
 })
@@ -124,12 +127,12 @@ test('a calibrated rig measuring Diamond needs no EQ, regardless of recording le
     const csv = measurement((_, i) => 78 + target(i))
     await withMeasurements({ [`${name}.csv`]: csv }, async () => {
       const gain = (await diamond(name))!
-      expect(Math.max(...gain.map(Math.abs))).toBeLessThan(0.2)
+      expect(Math.max(...gain.map(Math.abs))).toBeLessThan(0.01)
     })
   }
 })
 
-test('failed opt-in can retry; broad boosts survive, narrow nulls and high treble do not', async () => {
+test('failed opt-in can retry; broad boosts survive, narrow nulls do not', async () => {
   const name = '1MORE Quad Driver'
   await withMeasurements({}, async () => {
     await expect(diamondPreset(name)).rejects.toThrow()
@@ -143,11 +146,30 @@ test('failed opt-in can retry; broad boosts survive, narrow nulls and high trebl
     expect(at(gain, 40)).toBeCloseTo(10)
     expect(at(gain, 200)).toBeCloseTo(-12)
     expect(Math.abs(at(gain, 2000))).toBeLessThan(1.5)
-    expect(at(gain, 4000)).toBeCloseTo(6)
-    expect(at(gain, 8000)).toBeGreaterThan(0)
-    expect(at(gain, 8000)).toBeLessThan(2)
-    for (let i = 0; i < N; i++) {
-      if (hz(i) >= 10000) expect(gain[i]).toBe(0)
-    }
   })
+})
+
+const difference = (db: (f: number) => number): Curve => flat().map((_, i) => db(hz(i)))
+const narrow = (f: number, center: number) => Math.abs(Math.log2(f / center)) < 1 / 16 ? 1 : 0
+
+test('treble keeps its broad balance to the top, but not its peaks and dips', () => {
+  const shelf = (f: number) => f > 5000 ? 5 : 0
+  const smooth = correctionFor(difference(shelf))
+  for (const f of [8000, 10000, 14000, 20000]) expect(Math.abs(at(smooth, f) - 5)).toBeLessThan(0.5)
+  const jagged = correctionFor(difference(f => shelf(f) - 10 * narrow(f, 9000) + 10 * narrow(f, 12000)))
+  for (let i = Math.round(index(4000)); i < N; i++) expect(Math.abs(jagged[i] - smooth[i])).toBeLessThan(2.5)
+  for (let i = Math.round(index(16000)); i < N; i++) expect(jagged[i]).toBe(jagged[N - 1])
+  // A 3 dB step over an octave at 200 Hz is the headphone's and stays.
+  expect(at(correctionFor(difference(f => f < 200 ? 3 : 0)), 100)).toBeCloseTo(3)
+})
+
+test('the starting EQ ignores overall level and stays within its limits', () => {
+  const rough = (f: number) => 14 * Math.sin(3 * Math.log2(f)) + (f > 8000 ? 25 : 0)
+  const gain = correctionFor(difference(rough)), shifted = correctionFor(difference(f => rough(f) + 40))
+  for (let i = 0; i < N; i++) {
+    expect(Math.abs(gain[i] - shifted[i])).toBeLessThan(1e-9)
+    expect(gain[i]).toBeGreaterThan(-12.001)
+    expect(gain[i]).toBeLessThan(10.001)
+    if (hz(i) > 14000) expect(gain[i]).toBeLessThan(8.5)
+  }
 })

@@ -323,7 +323,7 @@ export function TryEQs({ model, own, linked, tried, heard, pick, use, chooseHead
           <button className="te-use" title="Open it as a new session with your sweep marks" onClick={() => use(tried)}>Use this EQ</button>
           <CopyLink id={id} compact />
           {reported.has(id) ? <small className="te-reported" role="status"><Icon name="check" size={15} />Reported</small>
-            : <button className="icon ghost" aria-label={mine ? 'Delete' : 'Report'} title={mine ? 'Delete' : 'Report'} autoFocus={cancelled.current}
+            : <button key="ask" className="icon ghost" aria-label={mine ? 'Delete' : 'Report'} title={mine ? 'Delete' : 'Report'} autoFocus={cancelled.current}
               onClick={() => setAsking(mine ? 'delete' : 'report')}><Icon name={mine ? 'trash' : 'flag'} size={16} /></button>}
         </>}
       </div>}

@@ -82,7 +82,10 @@
 .te-actions button { min-height: 40px; font-size: 14px }
 .te-actions .icon { width: 40px; margin-left: auto }
 .te-actions .ghost { color: var(--soft) }
-.te-reported { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding-right: 11px; color: var(--soft) }
+/* When the browser blocks copying, the link gets its own row. */
+.te-actions:has(.te-link) { flex-wrap: wrap }
+.te-actions .te-link { flex: 1 0 100%; order: 1; margin-right: 5px }
+.te-reported { flex: none; display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding-right: 11px; color: var(--soft) }
 .te-use { background: var(--side-fill); color: var(--on); font-weight: 700 }
 .te-danger { background: var(--danger-bg); color: var(--danger) }
 .te-link { flex: 1 1 200px }

@@ -15,7 +15,7 @@ export type Database = {
 }
 type Row = {
   id: string; owner: string; name: string; author: string; model: string; day: string
-  likes: number; liked: number
+  heard: number; likes: number; liked: number
 }
 
 // The model is shown to others too, so it can't be free text.
@@ -37,7 +37,7 @@ const rows = (columns = '', where = '') => `SELECT e.id, e.owner, e.name, e.auth
 
 const summary = (row: Row & { graph: string }, browser: string): SharedSummary => ({
   id: row.id, name: row.name, by: row.author, model: row.model, day: row.day,
-  likes: row.likes, liked: !!row.liked, mine: row.owner === browser,
+  tries: row.heard, likes: row.likes, liked: !!row.liked, mine: row.owner === browser,
   graph: JSON.parse(row.graph),
 })
 
@@ -163,7 +163,7 @@ const visitor = 'SELECT id, ?1 FROM shared_eqs WHERE id = ?2 AND owner <> ?1 AND
 
 async function heard(db: Database, browser: string, id: string) {
   await db.prepare(`INSERT INTO shared_listeners (eq_id, browser) ${visitor} ON CONFLICT DO NOTHING`).bind(browser, id).run()
-  return status(204)
+  return Response.json(await db.prepare('SELECT count(*) AS tries FROM shared_listeners WHERE eq_id = ?').bind(id).first<{ tries: number }>())
 }
 
 async function like(db: Database, browser: string, id: string, body: unknown) {

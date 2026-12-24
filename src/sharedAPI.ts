@@ -33,7 +33,7 @@ export const listOtherEQs = (model: string, text: string, signal?: AbortSignal):
 export const getEQ = (id: string, signal?: AbortSignal): Promise<SharedDetail> => request(`/${id}`, 'GET', undefined, signal)
 export const publishEQ = (body: PublishRequest): Promise<SharedDetail> => write('', 'POST', body)
 export const deleteEQ = (id: string): Promise<void> => write(`/${id}`, 'DELETE')
-export const heardEQ = (id: string): Promise<void> => write(`/${id}/heard`, 'POST')
+export const heardEQ = (id: string): Promise<{ tries: number }> => write(`/${id}/heard`, 'POST')
 export const reportEQ = (id: string): Promise<void> => write(`/${id}/report`, 'POST')
 export async function likeEQ(id: string, liked: boolean): Promise<{ likes: number }> {
   const send = () => write(`/${id}/like`, 'POST', { liked })

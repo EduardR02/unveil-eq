@@ -164,7 +164,7 @@ test('a like needs a listen first, counts once and is never your own', async () 
   expect((await fan.call('POST', `/${id}/like`, { liked: 1 })).status).toBe(400)
   expect(await fan.like(id, false)).toEqual({ likes: 0 })
 
-  expect((await author.call('POST', `/${id}/heard`)).status).toBe(204)
+  expect(await author.call('POST', `/${id}/heard`)).toMatchObject({ status: 200, json: { tries: 1 } })
   expect((await author.call('POST', `/${id}/like`, { liked: true })).status).toBe(403)
   expect(db.query('SELECT count(*) AS n FROM shared_listeners').get()).toEqual({ n: 1 })
 })
@@ -230,9 +230,9 @@ test('the list has the model’s EQs and always your own', async () => {
   expect(eqs.map(e => e.id).toSorted()).toEqual([plain.id, liked.id, skipped.id, elsewhere.id].toSorted())
   expect(eqs.at(-1)).toMatchObject({ id: elsewhere.id, mine: true })
   expect((await fan.list(models[1])).eqs).toHaveLength(3)
+  expect(new Map(eqs.map(e => [e.id, e.tries]))).toEqual(new Map([[plain.id, 0], [liked.id, 1], [skipped.id, 1], [elsewhere.id, 0]]))
   for (const e of eqs) {
     expect(e).not.toHaveProperty('eq')
-    expect(e).not.toHaveProperty('heard')
   }
 
   const row = db.query('SELECT * FROM shared_eqs WHERE id = ?').get(plain.id) as Record<string, string>
@@ -258,7 +258,6 @@ test('finds EQs for other headphones by model or name', async () => {
   for (const q of ['hd 600', 'HD600', 'sennheiser', 'bass', '100%', 'bass_']) expect(await ids(q)).toEqual([first.id])
   for (const q of ['k3_1', 'b%s', 'mine', 'x'.repeat(300)]) expect(await ids(q)).toEqual([])
   expect((await a.others('AKG K371', ' soft ')).length).toBe(0)
-  expect((await a.others(models[0]))[0]).not.toHaveProperty('heard')
   db.query('UPDATE shared_eqs SET hidden = 1 WHERE id = ?').run(second.id)
   expect(await ids()).toEqual([first.id])
   expect((await a.list(models[0])).others).toBe(1)

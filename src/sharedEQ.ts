@@ -21,6 +21,7 @@ export type PublishRequest = { name: string; by: string; eq: SharedEQ }
 export type SharedSummary = {
   id: string; name: string; by: string; model: string
   day: string // UTC date it was last published
+  tries: number // browsers that played it for 3 seconds
   likes: number; liked: boolean; mine: boolean
   graph: number[] // full EQ, tenths of a dB, 6 per octave from 20 Hz
 }
@@ -70,21 +71,21 @@ export function carryOver(eq: SharedEQ, model: string, from: Curve | null, to: C
   return from && to ? add(own, broad(to.map((db, i) => db - from[i]))) : own
 }
 
+export const swing = (curve: Curve) => Math.max(...curve) - Math.min(...curve)
+export const leastSwing = 0.5 // An EQ flatter than this isn't worth publishing.
+
 // Strangers will play these. Limits are relative to the mids because the
 // player matches loudness, so an overall gain change is harmless. Hearing is most
 // sensitive from 1 to 6 kHz. Real tunings reach about 18 dB above that.
 export function safeCurve(curve: Curve) {
   const mids = mean(curve, 200, 2000)
   const from = index(1000), to = index(6000)
-  let low = Infinity, high = -Infinity
   for (let i = 0; i < N; i++) {
     const db = curve[i] - mids
     if (!Number.isFinite(db)) return false
     if (db < -36 || db > (i >= from && i <= to ? 12 : 18)) return false
-    low = Math.min(low, db)
-    high = Math.max(high, db)
   }
-  return high - low >= 0.5 // An empty EQ isn't worth publishing.
+  return swing(curve) >= leastSwing
 }
 
 export const toGraph = (curve: Curve): number[] =>

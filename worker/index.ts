@@ -1,13 +1,10 @@
 import { tuningStateHash, validFeedback, validTuning } from '../src/tuningResearch'
 import { validTelemetry, type TelemetryPayload } from '../src/telemetry'
+import { eqRoute, handleEQs, type Database, type Statement } from './eqs'
 
-type PreparedStatement = { run(): Promise<unknown> }
 type Limiter = { limit(options: { key: string }): Promise<{ success: boolean }> }
 type Env = {
-  DB: {
-    prepare(sql: string): { bind(...values: (string | number | null)[]): PreparedStatement }
-    batch(statements: PreparedStatement[]): Promise<unknown>
-  }
+  DB: Database
   VISITS: Limiter
   SUBMISSIONS: Limiter
 }
@@ -26,7 +23,7 @@ function visitStatement(env: Env, country: string | undefined, counters: [number
 }
 
 async function ingestTelemetry(env: Env, country: string | undefined, payload: TelemetryPayload) {
-  const statements: PreparedStatement[] = []
+  const statements: Statement[] = []
   if (payload.visit) {
     statements.push(visitStatement(env, country, payload.visit))
     if (payload.context && payload.visit[1] > 0) {
@@ -61,24 +58,50 @@ async function ingestTelemetry(env: Env, country: string | undefined, payload: T
   return result(204)
 }
 
+function refuseBody(request: Request, origin: string, limit: number) {
+  if (request.headers.get('Origin') !== origin) return result(403)
+  if (request.headers.get('Content-Type') !== 'application/json' || request.headers.has('Content-Encoding')) return result(415)
+  // Cloudflare supplies Content-Length for fixed-size bodies. Do not buffer unbounded streams.
+  const size = Number(request.headers.get('Content-Length'))
+  if (!Number.isSafeInteger(size) || size <= 0) return result(411)
+  return size > limit ? result(413) : null
+}
+
+async function overLimit(request: Request, limiter: Limiter) {
+  // This key is only used for Cloudflare's short-lived abuse limit, never written to D1.
+  try {
+    return (await limiter.limit({ key: request.headers.get('CF-Connecting-IP') || 'local' })).success ? null : result(429)
+  } catch { return result(503) }
+}
+
+async function sharedEQs(request: Request, env: Env, pathname: string, origin: string) {
+  const route = eqRoute(request.method, pathname)
+  if (typeof route === 'number') return result(route)
+  const { action } = route, hasBody = action === 'publish' || action === 'like'
+  // The other writes take no body, and anything sent is never read.
+  const refused = (hasBody ? refuseBody(request, origin, action === 'publish' ? 32768 : 1024)
+    : request.method !== 'GET' && request.headers.get('Origin') !== origin ? result(403) : null)
+    ?? await overLimit(request, action === 'publish' ? env.SUBMISSIONS : env.VISITS)
+  if (refused) return refused
+  let body: unknown
+  if (hasBody) try { body = await request.json() } catch { return result(400) }
+  try { return await handleEQs(request, env.DB, route, body) } catch { return result(500) }
+}
+
 export default {
   async fetch(request: Request & { cf?: { country?: string } }, env: Env) {
     const { pathname, origin } = new URL(request.url)
+    if (pathname === '/api/eqs' || pathname.startsWith('/api/eqs/')) {
+      const response = await sharedEQs(request, env, pathname, origin)
+      response.headers.set('Cache-Control', 'no-store')
+      return response
+    }
     const telemetry = pathname === '/api/telemetry', feedback = pathname === '/api/feedback'
     if (!telemetry && !feedback && pathname !== '/api/tuning') return result(404)
     if (request.method !== 'POST') return result(405)
-    if (request.headers.get('Origin') !== origin) return result(403)
-    if (request.headers.get('Content-Type') !== 'application/json' || request.headers.has('Content-Encoding')) return result(415)
-    // Cloudflare supplies Content-Length for fixed-size bodies. Do not buffer unbounded streams.
-    const size = Number(request.headers.get('Content-Length'))
-    if (!Number.isSafeInteger(size) || size <= 0) return result(411)
-    const limit = telemetry ? 4096 : feedback ? 8192 : 131072
-    if (size > limit) return result(413)
-    // This key is only used for Cloudflare's short-lived abuse limit, never written to D1.
-    const limiter = telemetry ? env.VISITS : env.SUBMISSIONS
-    try {
-      if (!(await limiter.limit({ key: request.headers.get('CF-Connecting-IP') || 'local' })).success) return result(429)
-    } catch { return result(503) }
+    const refused = refuseBody(request, origin, telemetry ? 4096 : feedback ? 8192 : 131072)
+      ?? await overLimit(request, telemetry ? env.VISITS : env.SUBMISSIONS)
+    if (refused) return refused
     let body: unknown
     try { body = await request.json() } catch { return result(400) }
     try {

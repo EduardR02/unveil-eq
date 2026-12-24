@@ -11,12 +11,13 @@ type Profile = { name: string; description: string; curve: Curve | null; right?:
 type Pair = [number, number]
 type Selection = { pair: Pair; uploaded: boolean }
 // A published EQ picked in the Try EQs view. Each pick has its own key.
-export type SharedProfile = Profile & { key: object }
+// `swept` is its curve with your sweep. `sweep` says whether that's the one playing, if you have a sweep.
+export type SharedProfile = Profile & { key: object; swept: Curve; sweep?: boolean }
 export type LoadEQ = (profile: Imported) => void
 export type Comparison = Selection & {
   profiles: Profile[]; setPair: (pair: Pair) => void
   total: Curve; withoutManual: Curve; onImport: LoadEQ | null
-  trying: boolean; shared: { key: object; index: number } | null
+  trying: boolean; shared: { key: object; index: number; sweep?: boolean } | null
 }
 
 const original: Selection = { pair: [0, 1], uploaded: false }
@@ -95,7 +96,7 @@ export function useComparison(correction: Curve, preference: Curve, manual: Curv
   // The Try EQs view has its own pair, so opening it doesn't change the one in Compare.
   const trying = shared !== undefined, key = shared?.key ?? null
   // Your own published EQ can be the same as your tuning. Then compare it with the original.
-  const own = !!tuning && !(shared?.curve && !stereo && sameShape(tuning, shared.curve))
+  const own = !!tuning && !(shared && !stereo && sameShape(tuning, shared.swept))
   const [chosen, choose] = useState<{ key: object | null; selection: Selection } | null>(null)
   const [mine, setMine] = useState<number | null>(null) // what you chose to compare published EQs with
   const against = mine !== null && profiles[mine].curve ? mine : own ? 1 : 0
@@ -112,7 +113,7 @@ export function useComparison(correction: Curve, preference: Curve, manual: Curv
       if (key && pair[0] !== sharedIndex) setMine(pair[0])
     } else select(next)
   }
-  return { profiles, ...current, setPair, total, withoutManual, onImport, trying, shared: key && { key, index: sharedIndex } }
+  return { profiles, ...current, setPair, total, withoutManual, onImport, trying, shared: shared ? { key: shared.key, index: sharedIndex, sweep: shared.sweep } : null }
 }
 
 export function CompareEQ({ onImport }: { onImport: LoadEQ }) {

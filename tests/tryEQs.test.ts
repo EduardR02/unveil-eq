@@ -69,6 +69,25 @@ for (const [name, session] of Object.entries(listeners)) {
   })
 }
 
+test('with the sweep off, an EQ plays as published and is kept without sweep marks', () => {
+  const reviewed = listeners['with sweep checks from before and after Balance']
+  for (const session of [listener(), listener({ sweepMode: 'partial' }), reviewed]) {
+    for (const [eqs, carried] of [
+      [tried(eq(), 'B', diamondA, diamondB), carryOver(eq({ manual: [] }), 'B', diamondA, diamondB)],
+      [tried(eq()), sharedCurve(eq({ manual: [] }))],
+    ] as const) {
+      const played = triedCurve(session, eqs, false), saved = decodeSession(JSON.parse(JSON.stringify(sharedSession(session, eqs, false))))
+      const filtered = createManualLayer(48000)(filters.map(filter => ({ ...filter, enabled: true }))).gain!
+      close(played, add(carried, filtered))
+      close(heard(saved), played)
+      expect(saved).toMatchObject({ name: 'B', marks: [], choices: [], pass: 1, startingTarget: 'Shared' })
+      expect(saved.reviews).toBeUndefined()
+      expect(triedCurve(session, eqs)).not.toEqual(played)
+    }
+  }
+  expect(reviewed.marks).toBe(marks)
+})
+
 test('a tried EQ is the carried-over EQ plus only the sweep', () => {
   const unprotected = marks.filter(m => !m.excluded)
   const session = listener({ marks: unprotected, base: Array.from(diamondB), startingTarget: 'Diamond' })

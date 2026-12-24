@@ -40,11 +40,13 @@ function safeLayers(carried: Curve, manual: Filter[], upperHz?: number): { base:
   return { base: Array.from(limitCurve(add(curve, filters))), manual: [] }
 }
 
-// The published EQ under the listener's own sweep. The player and "Use this EQ"
-// both start here, so what you keep is what you heard. Nothing else of the
-// listener's tuning is used, including an imported base and its L/R difference.
-export function sharedSession(session: Session, { detail: { eq }, model, from, to }: TriedEQ): Session {
-  const { name, marks, reviews, pass, settings, fit, upperHz } = session
+// The published EQ, under the listener's own sweep unless they turned it off. The
+// player and "Use this EQ" both start here, so what you keep is what you heard.
+// Nothing else of the listener's tuning is used, including an imported base and
+// its L/R difference.
+export function sharedSession(session: Session, { detail: { eq }, model, from, to }: TriedEQ, sweep = true): Session {
+  const { name, settings, fit, upperHz } = session
+  const { marks, reviews, pass } = sweep ? session : fresh()
   const { base, manual: filters } = safeLayers(carryOver({ ...eq, manual: [] }, model, from, to), eq.manual, upperHz)
   const manual = filters.map(filter => ({ ...filter, enabled: true }))
   return {
@@ -58,8 +60,8 @@ export function sharedSession(session: Session, { detail: { eq }, model, from, t
 }
 
 // That session has no listening choices, so this is all of it.
-export function triedCurve(session: Session, tried: TriedEQ): Curve {
-  const next = sharedSession(session, tried)
+export function triedCurve(session: Session, tried: TriedEQ, sweep = true): Curve {
+  const next = sharedSession(session, tried, sweep)
   const { correction } = reviewedLayers(next, undefined, next.upperHz)
   const manual = createManualLayer(next.fit.rate)(next.manual ?? []).gain
   return manual ? add(correction, manual) : correction

@@ -31,6 +31,7 @@ type MusicProps = {
   session: Session; update: Update; correction: Curve; rawPreference: Curve; compensation: Curve; preferred: Curve; comparison: Comparison
   filters: ManualFilter[]; onFilters: (next: ManualFilter[], preview?: boolean) => void; manual: Curve | null
   active: boolean; shown: boolean; muted: boolean; compare: boolean; go: (stage: Stage) => void
+  setSweep?: (on: boolean) => void // for the published EQ
   onHeard?: () => void // The published EQ has played for a few seconds.
   published?: ReactNode // The list of published EQs, while trying them.
   tryEQs?: () => void
@@ -194,7 +195,7 @@ function ManualLevel({ value, change }: { value: number; change: (db: number) =>
   </div>
 }
 
-export function Music({ session, update, correction, rawPreference, compensation, preferred, comparison, filters, onFilters, manual, active, shown, muted, compare, go, onHeard, published, tryEQs }: MusicProps) {
+export function Music({ session, update, correction, rawPreference, compensation, preferred, comparison, filters, onFilters, manual, active, shown, muted, compare, go, setSweep, onHeard, published, tryEQs }: MusicProps) {
   const { choices, seed, balanceEnd, resume, upperHz, marks, reviews } = session
   const { profiles, pair, setPair, total, withoutManual, onImport, uploaded, trying, shared } = comparison
   const pairRow = useRef<HTMLDivElement>(null)
@@ -971,6 +972,10 @@ export function Music({ session, update, correction, rawPreference, compensation
               setPair(side ? [pair[0], index] : [index, pair[1]]); setChannel(side)
             }}>{profiles.map(({ name, curve }, i) => !curve ? null : <option key={i} value={i} disabled={pair[1 - side] === i}>{name}</option>)}</select>
             <small id={`mu-source-${side}`}>{profile.description}</small>
+            {pair[side] === shared?.index && shared.sweep !== undefined && <button className="mu-sweep" role="switch" aria-checked={shared.sweep}
+              title="Add your sweep corrections to this EQ" onClick={() => { setSweep?.(!shared.sweep); setChannel(side) }}>
+              <Icon name="wave" size={17} />Your sweep<span><Icon name="check" size={12} /></span>
+            </button>}
           </div>
         })}</div>
         <div className="row wrap mu-imports">{addEQ}{keys}</div>
@@ -999,8 +1004,7 @@ export function Music({ session, update, correction, rawPreference, compensation
       </>}
     </section>}
     {compare && !empty && !trial && diff && <CompareResponse session={session} a={diff.a.curve} b={diff.b.curve}
-      rightA={diff.a.right} rightB={diff.b.right}
-      trying={trying} swept={marks.length > 0 && pair[1] === shared?.index} />}
+      rightA={diff.a.right} rightB={diff.b.right} />}
     </div>
     {!empty && <div className="mu-extras">
       <details className="mu-more" key={resume}>

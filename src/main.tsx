@@ -90,8 +90,8 @@ function useLayer(request: FitRequest | null, enabled: boolean) {
   return { layer, failed, retry: () => setFailure(null) }
 }
 
-const Studio = memo(function Studio({ session, title, update, shown, go, open, active, saved, muted, trying, tried, onHeard, openEQ, published }: {
-  saved: boolean; muted: boolean; trying: boolean; tried: TriedEQ | null; onHeard: () => void; openEQ?: (id?: string) => void; published?: ReactNode
+const Studio = memo(function Studio({ session, title, update, shown, go, open, active, saved, muted, trying, tried, sweep, setSweep, onHeard, openEQ, published }: {
+  saved: boolean; muted: boolean; trying: boolean; tried: TriedEQ | null; sweep: boolean; setSweep: (on: boolean) => void; onHeard: () => void; openEQ?: (id?: string) => void; published?: ReactNode
   session: Session; title: string; update: Update; shown: boolean; go: (next: Stage) => void; open: (dialog: Dialog) => void; active: boolean
 }) {
   // Trying a published EQ borrows Compare without moving the saved step.
@@ -146,12 +146,14 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   const shared = useMemo<SharedProfile | null>(() => {
     if (!tried) return null
     const { name, model, by } = tried.detail, made = tried.model !== model ? `Made on the ${model}` : by ? '' : model
+    const swept = triedCurve(session, tried), plain = triedCurve(session, tried, false)
+    const hasSweep = session.marks.some(mark => !mark.excluded) && swept.some((db, i) => db !== plain[i])
     return {
-      key: tried, name, curve: triedCurve(session, tried),
+      key: tried, name, swept, curve: sweep ? swept : plain, sweep: hasSweep ? sweep : undefined,
       // Your own model is already named above the list.
       description: [made, by && `by ${by}`.replaceAll(' ', '\u00a0')].filter(Boolean).join(' '),
     }
-  }, [tried, session.marks, session.reviews, session.sweepMode, fit, upperHz])
+  }, [tried, sweep, session.marks, session.reviews, session.sweepMode, fit, upperHz])
   const comparison = useComparison(corrected, preferred, manual.gain, compiled, baseline, shown ? go : null, scope, !!session.reviews?.length, compare, imported?.stereo,
     trying ? shared : undefined)
   useEffect(() => {
@@ -166,7 +168,7 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
       <Sweep active={active && sweeping} {...{ session, update, base, go, open }} />
     </div>
     <div hidden={!listening}>
-      <Music active={active && listening} {...{ shown, update, compare, comparison, go, rawPreference, compensation, preferred, muted, onHeard, published }} tryEQs={openEQ && (() => openEQ())}
+      <Music active={active && listening} {...{ shown, update, compare, comparison, go, rawPreference, compensation, preferred, muted, setSweep, onHeard, published }} tryEQs={openEQ && (() => openEQ())}
         session={listeningSession} correction={corrected} filters={filters} onFilters={onFilters} manual={manual.gain} />
     </div>
     {exporting && <Export {...curves} {...{ session, title, upperHz, scope, setScope, go, failed, blocked, saved, openEQ }} onImport={comparison.onImport}
@@ -191,6 +193,7 @@ function App({ store }: { store: SessionStore }) {
   const [trying, setTrying] = useState(() => cloud && !!linkedEQ(location.pathname))
   const [linked, setLinked] = useState(() => linkedEQ(location.pathname))
   const [tried, setTried] = useState<TriedEQ | null>(null)
+  const [sweep, setSweep] = useState(true) // whether published EQs play with your sweep
   const [heard, setHeard] = useState<ReadonlyMap<string, number>>(() => new Map()) // tries of the EQs played for long enough
   const model = useKnownModel(trying ? session.name : '')
   const own = useMemo(() => trying ? ownGraph(session) : null, [trying, session])
@@ -369,7 +372,7 @@ function App({ store }: { store: SessionStore }) {
     return true
   }
   function keepEQ(eq: TriedEQ) {
-    const next = addSession(current.current, sharedSession(current.current.active.session, eq), eq.detail.name)
+    const next = addSession(current.current, sharedSession(current.current.active.session, eq, sweep), eq.detail.name)
     activate(next)
     void persist(next, 'transaction')
   }
@@ -442,8 +445,8 @@ function App({ store }: { store: SessionStore }) {
       {view === 'Start' && <Welcome {...{ session, go, title, startOver }} choose={() => openDialog('headphones')} privacy={openPrivacy} openEQs={cloud ? () => openEQs() : undefined} />}
       {studio !== 'closed' && <div hidden={studio === 'hidden' && !trying}>
         <Studio key={device} {...{ session, title, update, go }} shown={studio === 'open' || trying} open={openDialog} muted={level === 0}
-          {...{ trying, onHeard }} tried={trying && tried?.model === model ? tried : null} openEQ={cloud ? openEQs : undefined}
-          published={trying && <TryEQs {...{ model, own, linked, heard }} tried={tried?.model === model ? tried : null}
+          {...{ trying, sweep, setSweep, onHeard }} tried={trying && tried?.model === model ? tried : null} openEQ={cloud ? openEQs : undefined}
+          published={trying && <TryEQs {...{ model, own, linked, heard }} sweep={sweep && session.marks.length > 0} tried={tried?.model === model ? tried : null}
             pick={setTried} use={keepEQ} chooseHeadphones={() => openDialog('headphones')} />}
           saved={stage === 'Export' && !!store.save && !unsaved && !warning}
           active={(studio === 'open' || trying) && !dialog && (visible || player.playingLive)} />

@@ -193,7 +193,7 @@
   position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; gap: 0 22px;
   padding: 26px 28px; border-radius: 36px; background: color-mix(in srgb, var(--side-fill) 6%, var(--panel)); transition: background-color .18s;
 }
-.mu-pair > div:has(button:not(:disabled, [aria-pressed='true'])):hover { background: color-mix(in srgb, var(--side-fill) 10%, var(--panel)) }
+.mu-pair > div:has(button[data-side]:not(:disabled, [aria-pressed='true'])):hover { background: color-mix(in srgb, var(--side-fill) 10%, var(--panel)) }
 .mu-pair > div:has([aria-pressed='true']) { background: color-mix(in srgb, var(--side-fill) var(--tint), var(--panel)) }
 .mu-pair button[data-side] { grid-row: span 2 }
 .mu-pair button[data-side]:active { scale: none }

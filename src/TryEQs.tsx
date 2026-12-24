@@ -137,11 +137,11 @@ type Results = { text: string; eqs: SharedSummary[] }
 type Props = {
   model: string | null // null while checking the listener's model
   own: number[] | null // the listener's EQ as a graph, without the sweep
-  linked?: string; tried: TriedEQ | null; heard: ReadonlyMap<string, number>
+  linked?: string; tried: TriedEQ | null; sweep: boolean; heard: ReadonlyMap<string, number>
   pick: (eq: TriedEQ | null) => void; use: (eq: TriedEQ) => void; chooseHeadphones: () => void
 }
 
-export function TryEQs({ model, own, linked, tried, heard, pick, use, chooseHeadphones }: Props) {
+export function TryEQs({ model, own, linked, tried, sweep, heard, pick, use, chooseHeadphones }: Props) {
   const [list, setList] = useState<SharedList | null>(null)
   const [measured, setMeasured] = useState(false) // whether other EQs can be adjusted to the listener's model
   const [link, setLink] = useState<SharedDetail | null>(null)
@@ -314,7 +314,7 @@ export function TryEQs({ model, own, linked, tried, heard, pick, use, chooseHead
           <button className="ghost" autoFocus onClick={e => { cancelled.current = !e.detail; setAsking(null) }}>Cancel</button>
           <button className="te-danger" disabled={busy} onClick={e => confirm(id, !e.detail)}>{asking === 'delete' ? 'Delete' : 'Report'}</button>
         </> : <>
-          <button className="te-use" title="Open it as a new session with your sweep marks" onClick={() => use(tried)}>Use this EQ</button>
+          <button className="te-use" title={`Open it as a new session${sweep ? ' with your sweep marks' : ''}`} onClick={() => use(tried)}>Use this EQ</button>
           <CopyLink {...{ id, name }} compact />
           {reported.has(id) ? <small className="te-reported" role="status"><Icon name="check" size={15} />Reported</small>
             : <button key="ask" className="icon ghost" aria-label={mine ? 'Delete' : 'Report'} title={mine ? 'Delete' : 'Report'} autoFocus={cancelled.current}

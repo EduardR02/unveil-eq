@@ -1,5 +1,6 @@
 import { tuningStateHash, validFeedback, validTuning } from '../src/tuningResearch'
 import { validTelemetry, type TelemetryPayload } from '../src/telemetry'
+import { network } from './browser'
 import { eqRoute, handleEQs, type Database, type Statement } from './eqs'
 
 type Limiter = { limit(options: { key: string }): Promise<{ success: boolean }> }
@@ -67,10 +68,10 @@ function refuseBody(request: Request, origin: string, limit: number) {
   return size > limit ? result(413) : null
 }
 
-async function overLimit(request: Request, limiter: Limiter) {
+async function overLimit(request: Request, limiter: Limiter, purpose = '') {
   // This key is only used for Cloudflare's short-lived abuse limit, never written to D1.
   try {
-    return (await limiter.limit({ key: request.headers.get('CF-Connecting-IP') || 'local' })).success ? null : result(429)
+    return (await limiter.limit({ key: purpose + network(request.headers.get('CF-Connecting-IP') || 'local') })).success ? null : result(429)
   } catch { return result(503) }
 }
 
@@ -85,7 +86,9 @@ async function sharedEQs(request: Request, env: Env, pathname: string, origin: s
   if (refused) return refused
   let body: unknown
   if (hasBody) try { body = await request.json() } catch { return result(400) }
-  try { return await handleEQs(request, env.DB, route, body) } catch { return result(500) }
+  try {
+    return await handleEQs(request, env.DB, route, () => overLimit(request, env.SUBMISSIONS, 'new '), body)
+  } catch { return result(500) }
 }
 
 export default {

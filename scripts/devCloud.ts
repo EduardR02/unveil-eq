@@ -3,6 +3,7 @@
 import { Database } from 'bun:sqlite'
 import { mkdir, readdir } from 'node:fs/promises'
 import { flat, hz } from '../src/grid'
+import { idLetters } from '../src/eqLink'
 import { graphOf, nameKey, pack, type SharedEQ } from '../src/sharedEQ'
 import worker from '../worker'
 
@@ -13,7 +14,7 @@ if (!db.query("SELECT 1 FROM sqlite_master WHERE name = 'shared_eqs'").get()) {
   for (const file of (await readdir('migrations')).sort()) db.exec(await Bun.file(`migrations/${file}`).text())
 }
 
-type Statement = { run(): Promise<unknown> }
+type Statement = { all(): Promise<{ results: never[] }> }
 const allow = { limit: async () => ({ success: true }) }
 const env = {
   DB: {
@@ -23,10 +24,12 @@ const env = {
       all: async <T>() => ({ results: db.query(sql).all(...args) as T[] }),
     }) }),
     async batch(statements: Statement[]) {
+      const results = []
       db.exec('BEGIN')
       try {
-        for (const statement of statements) await statement.run()
+        for (const statement of statements) results.push(await statement.all())
         db.exec('COMMIT')
+        return results
       } catch (error) { db.exec('ROLLBACK'); throw error }
     },
   },
@@ -74,7 +77,7 @@ if (Bun.argv.includes('--seed')) {
         })
         const eq: SharedEQ = { model, start: 'none', base: null, preference: pack(curve),
           manual: random() < 0.3 ? [{ type: 'PK', freq: Math.round(1500 + 6000 * random()), gain: -1.5 - Math.round(4 * random()) / 2, q: 2 }] : [] }
-        const place = String(m * 100 + n++).padStart(12, '0'), id = `00000000-0000-4000-8000-${place}`
+        const place = String(m * 100 + n++).padStart(12, '0'), id = Array.from({ length: 8 }, () => pick([...idLetters])).join('')
         insert.run(id, `sample-${place}`, model, name, key, pick(people), Date.now() - Math.floor(random() ** 2 * 200 * 86400000), JSON.stringify(eq), JSON.stringify(graphOf(eq)))
         // A few are well known, many have barely been heard.
         const listeners = Math.floor(random() ** 3 * 160), liking = 0.1 + 0.5 * random()

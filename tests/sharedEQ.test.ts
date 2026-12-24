@@ -4,6 +4,7 @@ import { flat, hz, type Curve } from '../src/grid'
 import { cleanName, decodeSharedEQ, graphPoints, nameKey, pack, safeCurve, sharedCurve, graphOf, unpack,
   type OtherEQs, type SharedDetail, type SharedEQ, type SharedList } from '../src/sharedEQ'
 import worker from '../worker'
+import { network } from '../worker/browser'
 import { rank } from '../worker/eqs'
 import { allowedName } from '../worker/names'
 
@@ -19,31 +20,37 @@ const eq = (bass = 4, model = models[0]): SharedEQ => ({
   manual: [{ type: 'PK', freq: 3000, gain: -2, q: 1 }],
 })
 
-function setup() {
+function setup({ limit = Infinity } = {}) {
   const db = new Database(':memory:')
   db.exec(schema)
-  type Statement = { run(): Promise<unknown> }
+  type Statement = { all(): Promise<{ results: never[] }> }
   const allow = { async limit() { return { success: true } } }
+  const queries: { sql: string; args: (number | string | null)[] }[] = [], used = new Map<string, number>()
   const env = {
     DB: {
-      prepare: (sql: string) => ({ bind: (...args: (number | string | null)[]) => ({
+      prepare: (sql: string) => ({ bind: (...args: (number | string | null)[]) => (queries.push({ sql, args }), {
         async run() { return db.query(sql).run(...args) },
         async first<T>() { return db.query(sql).get(...args) as T | null },
         async all<T>() { return { results: db.query(sql).all(...args) as T[] } },
       }) }),
       // D1 runs a batch as one transaction.
       async batch(statements: Statement[]) {
+        const results = []
         db.exec('BEGIN')
         try {
-          for (const statement of statements) await statement.run()
+          for (const statement of statements) results.push(await statement.all())
           db.exec('COMMIT')
+          return results
         } catch (error) { db.exec('ROLLBACK'); throw error }
       },
     },
-    VISITS: allow, SUBMISSIONS: allow,
+    VISITS: allow,
+    SUBMISSIONS: { async limit({ key }: { key: string }) {
+      used.set(key, (used.get(key) ?? 0) + 1)
+      return { success: used.get(key)! <= limit }
+    } },
   }
-  function browser() {
-    let cookie = ''
+  function browser(cookie = '') {
     async function call(method: string, path: string, value?: unknown, origin = site) {
       const headers: Record<string, string> = method === 'GET' ? {} : { origin }
       if (cookie) headers.cookie = cookie
@@ -70,7 +77,7 @@ function setup() {
       },
     }
   }
-  return { db, browser }
+  return { db, browser, queries }
 }
 
 test('the format round-trips, summarizes the full EQ and rejects anything malformed', () => {
@@ -134,10 +141,10 @@ test('publishing replaces the EQ for that model, and only a new curve clears its
 test('a name can be used once per model, and a refused publish changes nothing', async () => {
   const { browser } = setup(), a = browser(), b = browser(), fan = browser()
   await a.publish('Warm')
-  const own = await b.publish('Bright')
+  const own = await b.publish('Bright', eq(3))
   await fan.like(own.id)
   expect(await b.call('POST', '', { name: 'W A R M!', by: '', eq: eq(6) })).toMatchObject({ status: 409, json: { error: 'taken' } })
-  expect((await b.call('GET', `/${own.id}`)).json).toMatchObject({ name: 'Bright', likes: 1, eq: eq() })
+  expect((await b.call('GET', `/${own.id}`)).json).toMatchObject({ name: 'Bright', likes: 1, eq: eq(3) })
   await b.publish('Warm', eq(4, models[1]))
 })
 
@@ -169,9 +176,11 @@ test('a like needs a listen first, counts once and is never your own', async () 
   expect(db.query('SELECT count(*) AS n FROM shared_listeners').get()).toEqual({ n: 1 })
 })
 
-test('three different browsers hide an EQ from everyone but its owner, for good', async () => {
+test('three different listeners hide an EQ from everyone but its owner, for good', async () => {
   const { browser } = setup(), author = browser(), reporters = [browser(), browser(), browser()]
   const { id } = await author.publish('Warm')
+  expect((await reporters[0].call('POST', `/${id}/report`)).status).toBe(403)
+  for (const reporter of reporters) await reporter.call('POST', `/${id}/heard`)
   for (let i = 0; i < 3; i++) await reporters[0].call('POST', `/${id}/report`)
   await author.call('POST', `/${id}/report`)
   await reporters[1].call('POST', `/${id}/report`)
@@ -219,8 +228,8 @@ test('ranks by likes per listener, then age, with few-listener EQs in every 4th 
 test('the list has the model’s EQs and always your own', async () => {
   const { browser, db } = setup(), author = browser(), fan = browser(), other = browser()
   const plain = await author.publish('Plain', eq(4, models[1]))
-  const liked = await fan.publish('Liked', eq(4, models[1]))
-  const skipped = await other.publish('Skipped', eq(4, models[1]))
+  const liked = await fan.publish('Liked', eq(5, models[1]))
+  const skipped = await other.publish('Skipped', eq(6, models[1]))
   const elsewhere = await author.publish('Elsewhere', eq(4, models[2]))
   await author.like(liked.id)
   await author.call('POST', `/${skipped.id}/heard`)
@@ -263,14 +272,132 @@ test('finds EQs for other headphones by model or name', async () => {
   expect((await a.list(models[0])).others).toBe(1)
 })
 
-test('only a write sets the cookie, once, and only its hash is stored', async () => {
+test('every write renews the cookie, and only its hash is stored', async () => {
   const { browser, db } = setup(), author = browser(), fan = browser()
   const { id } = await author.publish('Warm')
   expect((await fan.call('GET', '')).set).toBeNull()
   expect((await fan.call('GET', `/${id}`)).set).toBeNull()
   const { set } = await fan.call('POST', `/${id}/heard`)
-  expect(set).toMatch(/^eq_browser=[0-9a-f]{32}; Path=\/api; Max-Age=34560000; HttpOnly; Secure; SameSite=Strict$/)
-  expect((await fan.call('POST', `/${id}/heard`)).set).toBeNull()
+  expect(set).toMatch(/^eq_browser=[0-9a-f]{32}\.[0-9a-f]{64}; Path=\/api; Max-Age=34560000; HttpOnly; Secure; SameSite=Strict$/)
+  expect((await fan.call('POST', `/${id}/heard`)).set).toBe(set)
   const { browser: stored } = db.query('SELECT browser FROM shared_listeners').get() as { browser: string }
   expect(stored).toBe(new Bun.CryptoHasher('sha256').update(set!.slice(11, 43)).digest('hex'))
+})
+
+type Stats = { heard: number; likes: number; hidden: number }
+const stats = (db: Database, id: string) => db.query('SELECT heard, likes, hidden FROM shared_eqs WHERE id = ?').get(id) as Stats
+// What the counters should say, counted from scratch.
+function expectCounts(db: Database) {
+  expect(db.query(`SELECT id FROM shared_eqs e WHERE heard <> (SELECT count(*) FROM shared_listeners WHERE eq_id = e.id)
+    OR likes <> (SELECT coalesce(sum(liked), 0) FROM shared_listeners WHERE eq_id = e.id)`).all()).toEqual([])
+  const visible = db.query('SELECT model, count(*) AS eqs FROM shared_eqs WHERE hidden <> 1 GROUP BY model ORDER BY model').all() as { eqs: number }[]
+  expect(db.query("SELECT model, eqs FROM shared_counts WHERE model <> '' AND eqs <> 0 ORDER BY model").all()).toEqual(visible)
+  expect(db.query("SELECT eqs FROM shared_counts WHERE model = ''").get()).toEqual({ eqs: visible.reduce((sum, { eqs }) => sum + eqs, 0) })
+}
+
+test('the stored counts stay right through every change', async () => {
+  const { browser, db } = setup(), author = browser(), fans = [browser(), browser(), browser()]
+  const { id } = await author.publish('Warm'), other = await author.publish('Warm', eq(4, models[1]))
+  for (const fan of fans) await fan.like(id)
+  await fans[0].like(id)
+  await fans[1].like(id, false)
+  await fans[1].like(id, false)
+  await fans[2].like(other.id)
+  expect(stats(db, id)).toMatchObject({ heard: 3, likes: 2 })
+  expectCounts(db)
+
+  const { published } = db.query('SELECT published FROM shared_eqs WHERE id = ?').get(id) as { published: number }
+  db.query('UPDATE shared_eqs SET published = published - 1000').run()
+  await author.publish('Renamed')
+  expect(stats(db, id)).toMatchObject({ heard: 3, likes: 2 })
+  expect(db.query('SELECT published FROM shared_eqs WHERE id = ?').get(id)).toEqual({ published: published - 1000 })
+  await author.publish('Renamed', eq(6))
+  expect(stats(db, id)).toMatchObject({ heard: 0, likes: 0 })
+  expect(db.query('SELECT published > ? AS newer FROM shared_eqs WHERE id = ?').get(published - 1000, id)).toEqual({ newer: 1 })
+  expectCounts(db)
+
+  for (const fan of fans) { await fan.like(id); await fan.call('POST', `/${id}/report`) }
+  expect(stats(db, id).hidden).toBe(1)
+  expectCounts(db)
+  await author.call('DELETE', `/${id}`)
+  await author.call('DELETE', `/${other.id}`)
+  expectCounts(db)
+})
+
+test('lists use an index and never sort or scan all EQs, except to search', async () => {
+  const { browser, db, queries } = setup(), author = browser()
+  await author.publish('Warm')
+  queries.length = 0
+  await author.list(models[0])
+  await author.others(models[1])
+  expect(queries.length).toBeGreaterThan(8)
+  for (const { sql, args } of queries) {
+    const plan = db.query(`EXPLAIN QUERY PLAN ${sql}`).all(...args) as { detail: string }[]
+    for (const { detail } of plan) expect(detail).not.toMatch(/SCAN (?!e USING (COVERING )?INDEX|sent)|TEMP B-TREE/)
+  }
+})
+
+test('a popular EQ needs more reports, an approved one can’t be hidden, and a hidden one gives up its name', async () => {
+  const { browser, db } = setup(), author = browser(), other = browser(), reporters = Array.from({ length: 6 }, () => browser())
+  const { id } = await author.publish('Warm')
+  const listen = db.query('INSERT INTO shared_listeners (eq_id, browser) VALUES (?, ?)')
+  for (let i = 0; i < 90; i++) listen.run(id, `listener${i}`)
+  const report = async (count: number) => {
+    for (const reporter of reporters.slice(0, count)) {
+      await reporter.call('POST', `/${id}/heard`)
+      expect((await reporter.call('POST', `/${id}/report`)).status).toBe(204)
+    }
+  }
+  await report(4) // 5% of 94 listeners is 4.7.
+  expect(stats(db, id).hidden).toBe(0)
+  await report(5)
+  expect(stats(db, id).hidden).toBe(1)
+  await other.publish('Warm', eq(5))
+  expect(await author.publish('Warm')).toMatchObject({ id, name: 'Warm' })
+
+  db.query('UPDATE shared_eqs SET hidden = 2 WHERE id = ?').run(id)
+  expectCounts(db)
+  await report(6)
+  expect(stats(db, id).hidden).toBe(2)
+  expect((await other.call('GET', `/${id}`)).status).toBe(200)
+  await author.publish('Warm again')
+  expect(stats(db, id).hidden).toBe(0)
+  await report(1)
+  expect(stats(db, id).hidden).toBe(0)
+})
+
+test('made-up cookies count as none, and new browsers are limited', async () => {
+  const { browser, db } = setup({ limit: 2 }), author = browser()
+  const { id } = await author.publish('Warm') // Publishing and being new are counted apart.
+  const [, real] = /eq_browser=([^;]+)/.exec((await browser().call('POST', `/${id}/heard`)).set!)!
+  const forged = [`${'1'.repeat(32)}`, `${'1'.repeat(32)}.${'2'.repeat(64)}`, `${'1'.repeat(32)}${real.slice(32)}`]
+  for (const value of forged) {
+    const fake = browser(`eq_browser=${value}`)
+    expect(await fake.call('POST', `/${id}/heard`)).toMatchObject({ status: 429, set: null })
+    expect((await fake.call('POST', `/${id}/report`)).status).toBe(403)
+    expect((await fake.call('DELETE', `/${id}`)).status).toBe(403)
+  }
+  expect(await browser(`eq_browser=${real}`).call('POST', `/${id}/heard`)).toMatchObject({ status: 200, json: { tries: 1 } })
+  expect(stats(db, id).heard).toBe(1)
+})
+
+test('counts an IPv6 household as one address', () => {
+  expect(network('203.0.113.7')).toBe('203.0.113.7')
+  expect(network('2001:db8:1:2:3:4:5:6')).toBe('2001:db8:1:2')
+  expect(network('2001:db8::6')).toBe('2001:db8:0:0')
+  expect(network('::1')).toBe('0:0:0:0')
+})
+
+test('refuses a boost hidden by the starting EQ, and copies of someone else’s EQ', async () => {
+  const { browser } = setup(), a = browser(), b = browser()
+  const bump = (db: number) => pack(curve(f => f > 2500 && f < 4500 ? db : 0))
+  const hiding = { ...eq(), start: 'Diamond' as const, base: bump(-40), preference: bump(44), manual: [] }
+  expect(safeCurve(sharedCurve(hiding))).toBe(true)
+  expect(await a.call('POST', '', { name: 'Warm', by: '', eq: hiding })).toMatchObject({ status: 422, json: { error: 'curve' } })
+  await a.publish('Barely', { ...hiding, base: bump(-4), preference: bump(0.3) })
+
+  await a.publish('Mine')
+  expect(await b.call('POST', '', { name: 'Copy', by: '', eq: eq() })).toMatchObject({ status: 409, json: { error: 'copy' } })
+  await a.publish('Still mine')
+  await b.publish('Other headphones', eq(4, models[1]))
 })

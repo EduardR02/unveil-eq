@@ -1,9 +1,11 @@
-import { isUuidV4 } from './session'
+import { eqPath } from './eqLink'
 import type { OtherEQs, PublishError, PublishRequest, SharedDetail, SharedList } from './sharedEQ'
 
 export class SharedError extends Error {
   constructor(readonly status: number, readonly field?: PublishError) { super(`HTTP ${status}`) }
 }
+
+export { linkedEQ } from './eqLink'
 
 async function request(path: string, method = 'GET', body?: unknown, signal?: AbortSignal) {
   const response = await fetch(`/api/eqs${path}`, {
@@ -47,8 +49,4 @@ export async function likeEQ(id: string, liked: boolean): Promise<{ likes: numbe
   }
 }
 
-export function linkedEQ(hash: string) {
-  const id = hash.startsWith('#eq=') ? hash.slice(4) : ''
-  return isUuidV4(id) ? id : undefined
-}
-export const eqLink = (id: string) => `${location.origin}${location.pathname}#eq=${id}`
+export const eqLink = (id: string, name?: string) => location.origin + eqPath(id, name)

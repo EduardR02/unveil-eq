@@ -1,5 +1,7 @@
-import { byLimit, cleanName, decodeSharedEQ, nameKey, nameLimit, safeCurve, sharedCurve, graphOf,
-  type OtherEQs, type PublishError, type SharedDetail, type SharedList, type SharedSummary } from '../src/sharedEQ'
+import { byLimit, cleanName, decodeSharedEQ, leastSwing, nameKey, nameLimit, safeCurve, sharedCurve, swing, graphOf,
+  type OtherEQs, type PublishError, type SharedDetail, type SharedEQ, type SharedList, type SharedSummary } from '../src/sharedEQ'
+import { idLetters, newID } from '../src/eqLink'
+import { knownBrowser, newBrowser } from './browser'
 import { allowedName } from './names'
 // @ts-expect-error Bun and Wrangler both import .txt files as strings.
 import catalog from '../public/autoeq.txt'
@@ -11,32 +13,27 @@ export type Statement = {
 }
 export type Database = {
   prepare(sql: string): { bind(...values: (string | number | null)[]): Statement }
-  batch(statements: Statement[]): Promise<unknown>
+  batch<T>(statements: Statement[]): Promise<{ results: T[] }[]>
 }
 type Row = {
-  id: string; owner: string; name: string; author: string; model: string; day: string
-  heard: number; likes: number; liked: number
+  id: string; owner: string; name: string; author: string; model: string
+  published: number; heard: number; likes: number
 }
+type Shown = { graph: string; liked: number | null }
 
 // The model is shown to others too, so it can't be free text.
 const models = new Set((catalog as string).trim().split(/\r?\n/))
-const listLimit = 200, reportLimit = 3
-const cookie = /(?:^|;\s*)eq_browser=([0-9a-f]{32})(?:;|$)/
-const route = /^\/api\/eqs(?:\/([0-9a-f-]{36})(?:\/(heard|like|report))?)?$/
+const listLimit = 200, newLimit = 50
+const leastReports = 3, reportShare = 0.05
+const route = /^\/api\/eqs(?:\/([a-z0-9]{8})(?:\/(heard|like|report))?)?$/
 
 const status = (code: number) => new Response(null, { status: code })
-const failed = (code: number, error: PublishError) => Response.json({ error }, { status: code })
-const hex = (bytes: Uint8Array) => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+type Refusal = PublishError | 'copy' // The same curve as someone else's.
+const failed = (code: number, error: Refusal) => Response.json({ error }, { status: code })
 
-// ?1 is always the caller. Owners still see their own hidden EQs.
-const rows = (columns = '', where = '') => `SELECT e.id, e.owner, e.name, e.author, e.model, e.published,
-    date(e.published / 1000, 'unixepoch') AS day, ${columns}
-    count(l.eq_id) AS heard, coalesce(sum(l.liked), 0) AS likes, coalesce(max(l.liked AND l.browser = ?1), 0) AS liked
-  FROM shared_eqs e LEFT JOIN shared_listeners l ON l.eq_id = e.id
-  WHERE (e.hidden = 0 OR e.owner = ?1) ${where} GROUP BY e.id`
-
-const summary = (row: Row & { graph: string }, browser: string): SharedSummary => ({
-  id: row.id, name: row.name, by: row.author, model: row.model, day: row.day,
+const columns = 'e.id, e.owner, e.name, e.author, e.model, e.published, e.heard, e.likes'
+const summary = (row: Row & Shown, browser: string): SharedSummary => ({
+  id: row.id, name: row.name, by: row.author, model: row.model, day: new Date(row.published).toISOString().slice(0, 10),
   tries: row.heard, likes: row.likes, liked: !!row.liked, mine: row.owner === browser,
   graph: JSON.parse(row.graph),
 })
@@ -72,50 +69,81 @@ export function rank<T extends Counts>(eqs: readonly T[], day: string): T[] {
 }
 const today = () => new Date().toISOString().slice(0, 10)
 
-type Found = Row & Counts
-// Rank every match by its counts, then load the graphs of the ones that are sent.
-const find = async (db: Database, where: string, ...values: string[]) =>
-  (await db.prepare(rows('', where)).bind(...values).all<Found>()).results
-async function summaries(db: Database, browser: string, eqs: Found[]) {
-  const { results } = await db.prepare('SELECT id, graph FROM shared_eqs WHERE id IN (SELECT value FROM json_each(?))')
-    .bind(JSON.stringify(eqs.map(eq => eq.id))).all<{ id: string; graph: string }>()
-  const graphs = new Map(results.map(({ id, graph }) => [id, graph]))
+// The best, and some that few have heard. Ids are random, so a daily place to start
+// among them gives every one its turn. Each query reads little more than it returns.
+async function candidates(db: Database, where: string, model: string, day: string) {
+  const seed = hash(day), from = [1, 28, 784].map(place => idLetters[Math.floor(seed / place) % 28]).join('')
+  const pick = (rest: string, ...values: (string | number)[]) =>
+    db.prepare(`SELECT ${columns} FROM shared_eqs e WHERE ${where} AND e.hidden <> 1 ${rest}`).bind(model, ...values)
+  const [best, after, before] = await db.batch<Row>([
+    pick('ORDER BY e.score DESC, e.published DESC, e.id LIMIT ?', listLimit),
+    pick('AND e.heard < 10 AND e.id >= ? ORDER BY e.id LIMIT ?', from, newLimit),
+    pick('AND e.heard < 10 AND e.id < ? ORDER BY e.id LIMIT ?', from, newLimit),
+  ])
+  return [...best.results, ...after.results.concat(before.results).slice(0, newLimit)]
+}
+const unique = (eqs: Row[]) => [...new Map(eqs.map(eq => [eq.id, eq])).values()]
+
+// Everything that isn't needed for ranking, only for the EQs that are sent.
+async function summaries(db: Database, browser: string, eqs: Row[]) {
+  const { results } = await db.prepare(`SELECT e.id, e.graph, l.liked FROM json_each(?) sent JOIN shared_eqs e ON e.id = sent.value
+    LEFT JOIN shared_listeners l ON l.eq_id = e.id AND l.browser = ?`)
+    .bind(JSON.stringify(eqs.map(eq => eq.id)), browser).all<Shown & { id: string }>()
+  const shown = new Map(results.map(row => [row.id, row]))
   // One may have been deleted in between.
   return eqs.flatMap(eq => {
-    const graph = graphs.get(eq.id)
-    return graph === undefined ? [] : [summary({ ...eq, graph }, browser)]
+    const more = shown.get(eq.id)
+    return more ? [summary({ ...eq, ...more }, browser)] : []
   })
 }
 
 async function list(db: Database, browser: string, model: string) {
-  const [count, found] = await Promise.all([
-    db.prepare('SELECT count(*) AS total, coalesce(sum(model <> ?), 0) AS others FROM shared_eqs WHERE hidden = 0')
-      .bind(model).first<Omit<SharedList, 'eqs'>>(),
-    find(db, 'AND (e.model = ?2 OR e.owner = ?1)', browser, model),
+  const day = today()
+  const [counts, found, own] = await Promise.all([
+    db.prepare("SELECT model, eqs FROM shared_counts WHERE model IN ('', ?)").bind(model).all<{ model: string; eqs: number }>(),
+    candidates(db, 'e.model = ?', model, day),
+    // Owners still see their own hidden EQs.
+    browser ? db.prepare(`SELECT ${columns} FROM shared_eqs e WHERE e.owner = ? LIMIT ?`).bind(browser, listLimit).all<Row>() : { results: [] },
   ])
-  const ranked = rank(found.filter(eq => eq.model === model), today()).filter((eq, i) => i < listLimit || eq.owner === browser)
-  const body: SharedList = { ...count!, eqs: await summaries(db, browser, ranked.concat(found.filter(eq => eq.model !== model))) }
+  const count = (name: string) => counts.results.find(row => row.model === name)?.eqs ?? 0
+  const total = count(''), others = total - (model ? count(model) : 0)
+  const ranked = rank(unique(found.concat(own.results.filter(eq => eq.model === model))), day)
+    .filter((eq, i) => i < listLimit || eq.owner === browser)
+  const body: SharedList = { total, others, eqs: await summaries(db, browser, ranked.concat(own.results.filter(eq => eq.model !== model))) }
   return Response.json(body)
 }
 
 // D1 limits LIKE patterns to 50 bytes, so compare the text itself. Without spaces, HD600 finds HD 600 too.
 const plain = (text: string) => `replace(lower(${text}), ' ', '')`
-const matches = `AND e.model <> ?2 AND (instr(${plain('e.model')}, ${plain('?3')}) OR instr(${plain('e.name')}, ${plain('?3')}))`
+const matches = `e.model <> ?1 AND (e.hidden <> 1 OR e.owner = ?3)
+  AND (instr(${plain('e.model')}, ${plain('?2')}) OR instr(${plain('e.name')}, ${plain('?2')}))`
 
 async function listOthers(db: Database, browser: string, model: string, text: string) {
-  const found = await find(db, matches, browser, model, text)
-  const body: OtherEQs = { eqs: await summaries(db, browser, rank(found, today()).slice(0, listLimit)) }
+  const day = today()
+  // A search reads every EQ once. Sorting the matches in SQL would be far slower.
+  const found = text.trim()
+    ? (await db.prepare(`SELECT ${columns} FROM shared_eqs e WHERE ${matches}`).bind(model, text, browser).all<Row>()).results
+    : unique(await candidates(db, 'e.model <> ?', model, day))
+  const body: OtherEQs = { eqs: await summaries(db, browser, rank(found, day).slice(0, listLimit)) }
   return Response.json(body)
 }
 
 async function detail(db: Database, browser: string, id: string) {
-  const row = await db.prepare(rows('e.graph, e.data,', 'AND e.id = ?2')).bind(browser, id).first<Row & { graph: string; data: string }>()
+  const row = await db.prepare(`SELECT ${columns}, e.graph, e.data, l.liked FROM shared_eqs e
+    LEFT JOIN shared_listeners l ON l.eq_id = e.id AND l.browser = ?1
+    WHERE e.id = ?2 AND (e.hidden <> 1 OR e.owner = ?1)`).bind(browser, id).first<Row & Shown & { data: string }>()
   if (!row) return status(404)
   const body: SharedDetail = { ...summary(row, browser), eq: JSON.parse(row.data) }
   return Response.json(body)
 }
 
-async function publish(db: Database, browser: string, body: unknown) {
+// On other headphones the starting EQ is replaced, so what's left has to be safe without it.
+function safe(eq: SharedEQ) {
+  const own = sharedCurve({ ...eq, base: null })
+  return safeCurve(sharedCurve(eq)) && (swing(own) < leastSwing || safeCurve(own))
+}
+
+async function publish(db: Database, browser: string, body: unknown): Promise<Response> {
   if (typeof body !== 'object' || body === null) return status(400)
   const request = body as Record<string, unknown>
   const name = cleanName(request.name, nameLimit), key = nameKey(name ?? '')
@@ -123,28 +151,34 @@ async function publish(db: Database, browser: string, body: unknown) {
   const by = cleanName(request.by ?? '', byLimit)
   if (by === null || !allowedName(by)) return failed(422, 'by')
   const eq = decodeSharedEQ(request.eq)
-  if (!eq || !models.has(eq.model) || !safeCurve(sharedCurve(eq))) return failed(422, 'curve')
+  if (!eq || !models.has(eq.model) || !safe(eq)) return failed(422, 'curve')
 
-  const data = JSON.stringify(eq)
-  const values = [name, key, by, Date.now(), data, JSON.stringify(graphOf(eq)), browser, eq.model]
-  const changed = 'eq_id IN (SELECT id FROM shared_eqs WHERE owner = ? AND model = ? AND data <> ?)'
+  const { model } = eq, data = JSON.stringify(eq), graph = JSON.stringify(graphOf(eq))
+  if (await db.prepare('SELECT 1 AS found FROM shared_eqs WHERE model = ? AND graph = ? AND owner <> ?').bind(model, graph, browser).first()) return failed(409, 'copy')
+  // A new curve starts over. Any change to an approved EQ needs a new approval.
+  const mine = 'eq_id IN (SELECT id FROM shared_eqs WHERE owner = ?1 AND model = ?2 AND'
+  const edited = 'hidden = 2 AND (data <> ?3 OR name <> ?4 OR author <> ?5)'
   try {
     // One transaction. A name that is already taken also undoes the deletes.
     await db.batch([
-      db.prepare(`DELETE FROM shared_listeners WHERE ${changed}`).bind(browser, eq.model, data),
-      db.prepare(`DELETE FROM shared_reports WHERE ${changed}`).bind(browser, eq.model, data),
-      db.prepare(`UPDATE shared_eqs SET name = ?, name_key = ?, author = ?, published = ?, data = ?, graph = ?
-        WHERE owner = ? AND model = ?`).bind(...values),
-      db.prepare(`INSERT INTO shared_eqs (name, name_key, author, published, data, graph, owner, model, id)
+      db.prepare(`DELETE FROM shared_listeners WHERE ${mine} data <> ?3)`).bind(browser, model, data),
+      db.prepare(`DELETE FROM shared_reports WHERE ${mine} (data <> ?3 OR ${edited}))`).bind(browser, model, data, name, by),
+      db.prepare(`UPDATE shared_eqs SET name = ?4, author = ?5, data = ?3, graph = ?6,
+        name_key = iif(hidden = 1, NULL, ?7), hidden = iif(${edited}, 0, hidden),
+        published = iif(data = ?3, published, ?8), heard = iif(data = ?3, heard, 0), likes = iif(data = ?3, likes, 0)
+        WHERE owner = ?1 AND model = ?2`).bind(browser, model, data, name, by, graph, key, Date.now()),
+      db.prepare(`INSERT INTO shared_eqs (owner, model, data, name, author, graph, name_key, published, id)
         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
-        WHERE NOT EXISTS (SELECT 1 FROM shared_eqs WHERE owner = ?7 AND model = ?8)`).bind(...values, crypto.randomUUID()),
+        WHERE NOT EXISTS (SELECT 1 FROM shared_eqs WHERE owner = ?1 AND model = ?2)`)
+        .bind(browser, model, data, name, by, graph, key, Date.now(), newID()),
     ])
   } catch (error) {
     if (/UNIQUE constraint failed.*name_key/.test(String(error))) return failed(409, 'taken')
+    if (/UNIQUE constraint failed: shared_eqs\.id/.test(String(error))) return publish(db, browser, body)
     throw error
   }
   const { id } = (await db.prepare('SELECT id FROM shared_eqs WHERE owner = ? AND model = ?')
-    .bind(browser, eq.model).first<{ id: string }>())!
+    .bind(browser, model).first<{ id: string }>())!
   return detail(db, browser, id)
 }
 
@@ -158,12 +192,11 @@ async function remove(db: Database, browser: string, id: string) {
   return status(204)
 }
 
-// Owners are never listeners, so they can't like their own EQ either.
-const visitor = 'SELECT id, ?1 FROM shared_eqs WHERE id = ?2 AND owner <> ?1 AND hidden = 0'
-
 async function heard(db: Database, browser: string, id: string) {
-  await db.prepare(`INSERT INTO shared_listeners (eq_id, browser) ${visitor} ON CONFLICT DO NOTHING`).bind(browser, id).run()
-  return Response.json(await db.prepare('SELECT count(*) AS tries FROM shared_listeners WHERE eq_id = ?').bind(id).first<{ tries: number }>())
+  // Owners are never listeners, so they can't like or report their own EQ either.
+  await db.prepare(`INSERT INTO shared_listeners (eq_id, browser)
+    SELECT id, ?1 FROM shared_eqs WHERE id = ?2 AND owner <> ?1 AND hidden <> 1 ON CONFLICT DO NOTHING`).bind(browser, id).run()
+  return Response.json(await db.prepare('SELECT heard AS tries FROM shared_eqs WHERE id = ?').bind(id).first<{ tries: number }>())
 }
 
 async function like(db: Database, browser: string, id: string, body: unknown) {
@@ -172,15 +205,16 @@ async function like(db: Database, browser: string, id: string, body: unknown) {
   const listener = await db.prepare('UPDATE shared_listeners SET liked = ? WHERE eq_id = ? AND browser = ? RETURNING eq_id')
     .bind(liked ? 1 : 0, id, browser).first()
   if (!listener) return status(403)
-  return Response.json(await db.prepare('SELECT coalesce(sum(liked), 0) AS likes FROM shared_listeners WHERE eq_id = ?')
-    .bind(id).first<{ likes: number }>())
+  return Response.json(await db.prepare('SELECT likes FROM shared_eqs WHERE id = ?').bind(id).first<{ likes: number }>())
 }
 
 async function report(db: Database, browser: string, id: string) {
+  const listener = await db.prepare('SELECT 1 AS found FROM shared_listeners WHERE eq_id = ? AND browser = ?').bind(id, browser).first()
+  if (!listener) return status(403)
   await db.batch([
-    db.prepare(`INSERT INTO shared_reports (eq_id, browser) ${visitor} ON CONFLICT DO NOTHING`).bind(browser, id),
-    db.prepare(`UPDATE shared_eqs SET hidden = 1
-      WHERE id = ?1 AND (SELECT count(*) FROM shared_reports WHERE eq_id = ?1) >= ?2`).bind(id, reportLimit),
+    db.prepare('INSERT INTO shared_reports (eq_id, browser) SELECT id, ?2 FROM shared_eqs WHERE id = ?1 AND hidden = 0 ON CONFLICT DO NOTHING').bind(id, browser),
+    db.prepare(`UPDATE shared_eqs SET hidden = 1, name_key = NULL WHERE id = ?1 AND hidden = 0
+      AND (SELECT count(*) FROM shared_reports WHERE eq_id = ?1) >= max(?2, heard * ?3)`).bind(id, leastReports, reportShare),
   ])
   return status(204)
 }
@@ -198,29 +232,32 @@ export function eqRoute(method: string, pathname: string): EQRoute | number {
 }
 
 // `body` is the parsed JSON for publish and like. The other actions take none.
-export async function handleEQs(request: Request, db: Database, { action, id }: EQRoute, body?: unknown) {
-  const known = cookie.exec(request.headers.get('Cookie') ?? '')?.[1]
-  const reads = action === 'list' || action === 'detail'
-  const token = known ?? (reads ? '' : hex(crypto.getRandomValues(new Uint8Array(16))))
-  // Only the hash is stored, so the database can't be used to act as someone.
-  const browser = token && hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))))
+// `admit` limits how many new browsers can come from one place.
+export async function handleEQs(request: Request, db: Database, { action, id }: EQRoute, admit: () => Promise<Response | null>, body?: unknown) {
+  let browser = await knownBrowser(db, request)
+  const reader = browser?.hash ?? ''
+  if (action === 'list') {
+    const query = new URL(request.url).searchParams, not = query.get('not')
+    return not === null ? list(db, reader, query.get('model') ?? '') : listOthers(db, reader, not, query.get('q') ?? '')
+  }
+  if (action === 'detail') return detail(db, reader, id)
 
-  async function respond() {
-    if (action === 'list') {
-      const query = new URL(request.url).searchParams, not = query.get('not')
-      return not === null ? list(db, browser, query.get('model') ?? '') : listOthers(db, browser, not, query.get('q') ?? '')
-    }
-    if (action === 'detail') return detail(db, browser, id)
-    if (action === 'publish') return publish(db, browser, body)
+  if (action !== 'publish') {
     const target = await db.prepare('SELECT owner, hidden FROM shared_eqs WHERE id = ?').bind(id)
       .first<{ owner: string; hidden: number }>()
-    if (!target || (target.hidden && target.owner !== browser)) return status(404)
-    if (action === 'delete') return target.owner === browser ? remove(db, browser, id) : status(403)
-    return action === 'heard' ? heard(db, browser, id) : action === 'like' ? like(db, browser, id, body) : report(db, browser, id)
+    if (!target || (target.hidden === 1 && target.owner !== reader)) return status(404)
+    if (action === 'delete' && target.owner !== reader) return status(403)
   }
-  const response = await respond()
-  if (!known && !reads && response.ok) {
-    response.headers.set('Set-Cookie', `eq_browser=${token}; Path=/api; Max-Age=${400 * 86400}; HttpOnly; Secure; SameSite=Strict`)
+  if (!browser) {
+    // Only publishing and listening make someone known.
+    if (action !== 'publish' && action !== 'heard') return status(403)
+    const refused = await admit()
+    if (refused) return refused
+    browser = await newBrowser(db)
   }
+  const { hash: owner, cookie } = browser
+  const response = action === 'publish' ? await publish(db, owner, body) : action === 'delete' ? await remove(db, owner, id)
+    : action === 'heard' ? await heard(db, owner, id) : action === 'like' ? await like(db, owner, id, body) : await report(db, owner, id)
+  if (response.ok) response.headers.set('Set-Cookie', cookie)
   return response
 }

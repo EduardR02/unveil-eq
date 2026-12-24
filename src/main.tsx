@@ -185,11 +185,11 @@ function App({ store }: { store: SessionStore }) {
   const generation = useRef(0)
   // Leave the studio unmounted on first visit. Returning to Start hides it
   // instead, so a paused sweep, a loaded song and a comparison survive.
-  const [studio, setStudio] = useState<'closed' | 'open' | 'hidden'>(() => cloud && linkedEQ(location.hash) ? 'hidden' : 'closed')
+  const [studio, setStudio] = useState<'closed' | 'open' | 'hidden'>(() => cloud && linkedEQ(location.pathname) ? 'hidden' : 'closed')
   const stage: Stage = studio === 'open' ? session.resume ?? 'Sweep' : 'Start'
   // Trying published EQs isn't a step. It covers the current one until you leave.
-  const [trying, setTrying] = useState(() => cloud && !!linkedEQ(location.hash))
-  const [linked, setLinked] = useState(() => linkedEQ(location.hash))
+  const [trying, setTrying] = useState(() => cloud && !!linkedEQ(location.pathname))
+  const [linked, setLinked] = useState(() => linkedEQ(location.pathname))
   const [tried, setTried] = useState<TriedEQ | null>(null)
   const [heard, setHeard] = useState<ReadonlyMap<string, number>>(() => new Map()) // tries of the EQs played for long enough
   const model = useKnownModel(trying ? session.name : '')
@@ -272,22 +272,13 @@ function App({ store }: { store: SessionStore }) {
     setTrying(false)
     setLinked(undefined)
     setTried(null)
-    if (linkedEQ(location.hash)) history.replaceState(null, '', location.pathname + location.search)
+    if (linkedEQ(location.pathname)) history.replaceState(null, '', '/')
   }, [])
   const openEQs = useCallback((id?: string) => {
     setLinked(id)
     setTrying(true)
     setStudio(current => current === 'closed' ? 'hidden' : current)
   }, [])
-  useEffect(() => {
-    if (!cloud) return
-    function follow() {
-      const id = linkedEQ(location.hash)
-      if (id) openEQs(id)
-    }
-    window.addEventListener('hashchange', follow)
-    return () => window.removeEventListener('hashchange', follow)
-  }, [openEQs])
   const counted = useRef(new Set<string>())
   const onHeard = useCallback(() => {
     if (!tried || tried.detail.mine || counted.current.has(tried.detail.id)) return

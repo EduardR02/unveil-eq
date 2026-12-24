@@ -45,10 +45,10 @@ function Shape({ graph }: { graph: number[] }) {
   </svg>
 }
 
-const playFirst = 'Play it for 3 seconds to like it.'
+const playFirst = 'Listen for 3 seconds first.'
 function problem(error: unknown) {
   const status = error instanceof SharedError ? error.status : 0
-  return status === 404 ? 'This EQ isn’t available anymore.' : status === 403 ? playFirst
+  return status === 404 ? 'This EQ was removed.' : status === 403 ? playFirst
     : status === 429 ? 'Too many requests. Wait a minute and try again.' : 'Something went wrong. Try again.'
 }
 
@@ -68,9 +68,23 @@ const edge = 20 // The list fades out this close to its top and bottom.
 function List({ eqs, row }: { eqs: SharedSummary[]; row: (eq: SharedSummary) => ReactNode }) {
   const [shown, setShown] = useState(pageSize)
   const left = eqs.length - shown
+  // Rows disappear above the buttons, so keep the buttons where they were clicked.
+  const buttons = useRef<HTMLDivElement>(null), place = useRef<number>(undefined)
+  useLayoutEffect(() => {
+    if (place.current === undefined) return
+    const { top } = buttons.current!.getBoundingClientRect()
+    buttons.current!.closest('.te-scroll')!.scrollTop += top - place.current
+    place.current = undefined
+  }, [shown])
   return <>
     <ul>{eqs.slice(0, shown).map(row)}</ul>
-    {left > 0 && <button className="ghost te-more" onClick={() => setShown(shown + pageSize)}>Show {Math.min(left, pageSize)} more</button>}
+    {eqs.length > pageSize && <div className="te-more" ref={buttons}>
+      {left > 0 && <button className="ghost" onClick={() => setShown(shown + pageSize)}>Show {Math.min(left, pageSize)} more</button>}
+      {shown > pageSize && <button className="ghost" onClick={() => {
+        place.current = buttons.current!.getBoundingClientRect().top
+        setShown(pageSize)
+      }}>Show fewer</button>}
+    </div>}
   </>
 }
 
@@ -98,7 +112,7 @@ function Others({ model, own, linked, results, setResults, row }: {
   // Without a search, your own come first, and the linked one is already at the top.
   const eqs = results && (results.text ? results.eqs : [...own, ...results.eqs.filter(eq => !eq.mine && eq.id !== linked)])
   return <>
-    <input type="search" className="te-search" placeholder="Search by headphone or name" aria-label="Search other headphones" maxLength={100}
+    <input type="search" className="te-search" placeholder="Headphone or name" aria-label="Search other headphones" maxLength={100}
       value={text} onChange={e => { setText(e.target.value); setFailed(false) }} />
     {failed ? <div className="te-message" role="alert">
       <p>Couldn’t load the EQs.</p>
@@ -113,7 +127,7 @@ type Results = { text: string; eqs: SharedSummary[] }
 type Props = {
   model: string | null // null while checking the listener's model
   own: number[] | null // the listener's EQ as a graph, without the sweep
-  linked?: string; tried: TriedEQ | null; heard: ReadonlySet<string>
+  linked?: string; tried: TriedEQ | null; heard: ReadonlyMap<string, number>
   pick: (eq: TriedEQ) => void; use: (eq: TriedEQ) => void; chooseHeadphones: () => void
 }
 
@@ -232,9 +246,9 @@ export function TryEQs({ model, own, linked, tried, heard, pick, use, chooseHead
     else if (row.bottom > bottom - edge) box.scrollTop += row.bottom - bottom + edge
   }, [current, folded, asking, early])
   function row(eq: SharedSummary) {
-    const { id, name, by, likes, liked, mine } = eq
+    const { id, name, by, likes, liked, mine } = eq, tries = heard.get(id) ?? eq.tries
     const picked = current === id, open = picked && !folded, canLike = liked || heard.has(id) || rated.has(id)
-    const about = [eq.model !== model && eq.model, mine ? 'Yours' : by && `by ${by}`].filter(Boolean).join(' · ')
+    const about = eq.model !== model ? mine ? `${eq.model} · Yours` : eq.model : mine ? 'Yours' : by && `by ${by}`
     return <li key={id} data-mine={mine || undefined} data-picked={picked || loading === id || undefined}>
       <div className="te-row">
         <Shape graph={eq.graph} />
@@ -249,7 +263,9 @@ export function TryEQs({ model, own, linked, tried, heard, pick, use, chooseHead
           }
           setFolded(open && !loading)
           setAsking(null)
-        }}><strong>{name}</strong>{about && <small>{about}</small>}</button>
+        }}><strong>{name}</strong><small>
+          {about && <span>{about}</span>}{about && ' · '}{!tries ? 'No tries yet' : tries === 1 ? '1 try' : `${tries} tries`}
+        </small></button>
         <button className="te-like" aria-pressed={liked} data-ready={canLike || undefined} disabled={mine} title={mine || canLike ? undefined : playFirst}
           aria-label={`${liked ? 'Unlike' : 'Like'} ${name}, ${likes} ${likes === 1 ? 'like' : 'likes'}`} onClick={() => like(eq)}>
           <span>{likes || ''}</span><Icon name="heart" size={18} />
@@ -284,14 +300,13 @@ export function TryEQs({ model, own, linked, tried, heard, pick, use, chooseHead
     </button>}
     <div className="te-scroll" ref={scroll}>
       {link && <ul>{row(link)}</ul>}
-      {missing && <p className="te-note" role="alert">The EQ in this link isn’t available anymore.</p>}
+      {missing && <p className="te-note" role="alert">This EQ was removed.</p>}
       {failed ? <div className="te-message" role="alert">
         <p>Couldn’t load the EQs.</p>
         <button onClick={() => { setFailed(false); setAttempt(attempt + 1) }}>Try again</button>
       </div> : model === '' ? <div className="te-message">
         <Icon name="headphones" size={40} />
         <h2>Which headphones do you have?</h2>
-        <p>You’ll see EQs made on the same model.</p>
         <button className="primary" aria-haspopup="dialog" onClick={chooseHeadphones}>Choose headphones</button>
       </div> : !list ? <p className="te-note" role="status">Loading EQs…</p> : <>
         {same.length > 5 && <select className="te-sort" aria-label="Sort EQs" value={choices.includes(order) ? order : 'popular'} onChange={e => setOrder(e.target.value as Order)}>
@@ -299,19 +314,19 @@ export function TryEQs({ model, own, linked, tried, heard, pick, use, chooseHead
         </select>}
         {same.length > 0 && <List eqs={sorted(same, order, own)} row={row} />}
         {!enough ? <div className="te-message">
-          <h2>Not enough EQs yet</h2>
-          <p>We’re waiting for more people to publish theirs. Once there are enough, you can try them here.</p>
-          <p>To add yours, click <strong>Publish</strong> in Export.</p>
+          <h2>Waiting for more EQs</h2>
+          <p><span>This list opens at {listMinimum} EQs. </span><span>{list.total === 1 ? 'There is 1' : `There are ${list.total}`} so far.</span></p>
+          <p>You can publish yours in Export.</p>
         </div> : !same.length && !link && <div className="te-message">
           <h2>No EQs for your headphones yet</h2>
-          <p>To add yours, click <strong>Publish</strong> in Export.</p>
+          <p>You can publish yours in Export.</p>
         </div>}
         {enough && !!model && list.others > 0 && <>
           <button className="te-others" aria-expanded={open} onClick={() => setShowOthers(!open)}>
             Other headphones <small>{list.others}</small><Icon name="chevron" size={16} />
           </button>
           {open && <>
-            <p className="te-note">Adjusted for your headphones when you pick one. Less accurate than an EQ made on yours.</p>
+            <p className="te-note">Adjusted to your headphones, so less exact.</p>
             <Others {...{ model, row }} own={elsewhere} linked={link?.id} results={others} setResults={setOthers} />
           </>}
         </>}

@@ -421,7 +421,7 @@ export function Music({ session, update, correction, rawPreference, compensation
     pairRow.current.scrollIntoView({ block: 'center' })
   }, [pair, uploaded])
 
-  const sharedKey = shared?.key, sharedSide = shared ? pair.indexOf(shared.index) : -1
+  const sharedKey = shared?.key
   useLayoutEffect(() => {
     if (!sharedKey) return
     setTrial(null); setHeard(0); setChannel(1)
@@ -966,7 +966,7 @@ export function Music({ session, update, correction, rawPreference, compensation
               const index = Number(e.target.value)
               setPair(side ? [pair[0], index] : [index, pair[1]]); setChannel(side)
             }}>{profiles.map(({ name, curve }, i) => !curve ? null : <option key={i} value={i} disabled={pair[1 - side] === i}>{name}</option>)}</select>
-            <small id={`mu-source-${side}`}>{profile.description}</small>
+            <small id={`mu-source-${side}`} title={profile.hint}>{profile.description}</small>
           </div>
         })}</div>
         <div className="row wrap mu-imports">{addEQ}{keys}</div>
@@ -996,8 +996,7 @@ export function Music({ session, update, correction, rawPreference, compensation
     </section>}
     {compare && !empty && !trial && diff && <CompareResponse session={session} a={diff.a.curve} b={diff.b.curve}
       rightA={diff.a.right} rightB={diff.b.right}
-      gains={trying ? `Shows what each EQ changes${marks.length && sharedSide >= 0 ? ', including your sweep corrections' : ''}.` : undefined}
-      origin={shared?.origin && sharedSide >= 0 ? `${letters[sharedSide]} ${shared.origin}` : undefined} />}
+      trying={trying} swept={marks.length > 0 && pair[1] === shared?.index} />}
     </div>
     {!empty && <div className="mu-extras">
       <details className="mu-more" key={resume}>

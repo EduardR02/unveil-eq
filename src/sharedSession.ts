@@ -3,7 +3,7 @@ import { diamond } from './diamond'
 import { preference } from './inference'
 import { createManualLayer } from './manual'
 import { defaultSweepMode, fresh, startingFit, type Session } from './session'
-import { carryOver, pack, safeCurve, sharedCurve, toGraph, type SharedDetail, type SharedEQ } from './sharedEQ'
+import { carryOver, leastSwing, pack, safeCurve, sharedCurve, swing, toGraph, type SharedDetail, type SharedEQ } from './sharedEQ'
 import { reviewedLayers } from './sweepReview'
 import { limitEQ } from './upperEQ'
 
@@ -83,15 +83,16 @@ export function graphDistance(a: number[], b: number[]) {
   return Math.sqrt(Math.max(0, squares / a.length - (sum / a.length) ** 2)) / 10
 }
 
-export const curveProblem = 'This EQ is too extreme or too close to flat to publish.'
+export const curveProblem = 'This EQ is too extreme to publish.'
 
 export function publishProblem(session: Session, eq: SharedEQ): string | undefined {
   if (session.startingTarget === 'Shared') {
-    if (!session.choices.length) return 'Change this EQ in Balance or Fine tune before you publish it.'
+    if (!session.choices.length) return 'Change something in Balance or Fine tune first.'
   } else if (session.base.length && eq.start === 'none') return 'EQs that start from an imported or saved EQ can’t be published.'
   if (!eq.model) return 'Choose your headphone model on the Start page first.'
-  if (!eq.manual.length && !eq.preference.some(Boolean)) return 'Your sweep isn’t published, and you haven’t changed anything else yet.'
-  if (!safeCurve(sharedCurve(eq))) return curveProblem
+  const curve = sharedCurve(eq)
+  if (!eq.manual.length && !eq.preference.some(Boolean) || swing(curve) < leastSwing) return 'There’s nothing to publish yet. Your sweep isn’t included.'
+  if (!safeCurve(curve)) return curveProblem
 }
 
 export function graphCurve(graph: number[]): Curve {

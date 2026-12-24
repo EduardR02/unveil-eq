@@ -18,7 +18,7 @@ const filters = [{ type: 'PK' as const, freq: 9000, gain: -2.5, q: 1.4 }]
 const eq = (changes: Partial<SharedEQ> = {}): SharedEQ =>
   ({ model: 'A', start: 'none', base: null, preference: pack(add(warm, soft)), manual: filters, ...changes })
 const tried = (shared: SharedEQ, model = shared.model, from: Curve | null = null, to: Curve | null = null): TriedEQ => ({
-  detail: { id: '', name: 'Warm', by: '', model: shared.model, day: '', likes: 0, liked: false, mine: false, graph: [], eq: shared } satisfies SharedDetail,
+  detail: { id: '', name: 'Warm', by: '', model: shared.model, day: '', tries: 0, likes: 0, liked: false, mine: false, graph: [], eq: shared } satisfies SharedDetail,
   model, from, to,
 })
 
@@ -125,14 +125,15 @@ test('says why a session can’t be published', () => {
   expect(problem(listener({ base }))).toContain('imported or saved')
   expect(problem(listener({ name: '' }))).toContain('headphone model')
   for (const start of [{}, { base, startingTarget: 'Diamond' as const }]) {
-    expect(problem(listener({ choices: [], manual: undefined, ...start }))).toContain('sweep')
+    expect(problem(listener({ choices: [], manual: undefined, ...start }))).toContain('nothing to publish')
   }
+  expect(problem(listener({ choices: [], manual: [{ type: 'PK', freq: 3000, gain: 0.2, q: 1, enabled: true }] }))).toContain('nothing to publish')
   expect(problem(listener({ manual: [{ type: 'PK', freq: 3000, gain: 18, q: 1, enabled: true }] }))).toContain('extreme')
 })
 
 test('publishes your version of a used EQ once you change it', () => {
   const used = sharedSession(listener(), tried(eq({ model: 'B' })))
-  expect(publishProblem(used, toSharedEQ(used))).toContain('Change this EQ')
+  expect(publishProblem(used, toSharedEQ(used))).toContain('Change something')
   const changed = { ...used, choices }
   const shared = toSharedEQ(changed)
   expect(publishProblem(changed, shared)).toBeUndefined()

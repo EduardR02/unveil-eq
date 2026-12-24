@@ -85,7 +85,7 @@ export function Publish({ session, close, openEQ }: { session: Session; close: (
           aria-invalid={error === 'by'} aria-describedby={hint} onChange={e => { setBy(e.target.value); setError(null) }} />
       </label>
       <small id={hint}>{error ? <span role="alert">{problems[error]}</span> : <>
-        Everyone can see the EQ, its name, your nickname and your headphone model. Your sweep corrections aren’t included.
+        Everyone can see this. Your sweep isn’t included.
         {previous && ` This replaces “${previous.name}”.`}
       </>}</small>
       <button type="submit" className="primary" disabled={sending || !model || !name.trim()}>{sending ? 'Publishing…' : 'Publish'}</button>

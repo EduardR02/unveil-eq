@@ -54,19 +54,21 @@
 .te-pick:focus-visible::after { outline: 2px solid var(--side-line); outline-offset: -2px }
 .te-pick > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .te-pick strong { line-height: 1.4; font-size: 15.5px; font-weight: 660; letter-spacing: -.015em }
-.te-pick small { line-height: 1.5; font-weight: 500 }
+.te-pick small { display: flex; line-height: 1.5; font-weight: 500; white-space: pre; font-variant-numeric: tabular-nums }
+.te-pick small span { min-width: 0; overflow: hidden; text-overflow: ellipsis }
 .te li[data-mine] small { color: var(--mint) }
 .te li[data-picked] small { color: var(--soft) }
 
-.te-like { position: relative; z-index: 1; gap: 7px; min-width: 64px; padding: 0 18px 0 8px; justify-content: flex-end; background: none; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums }
+.te-like { position: relative; z-index: 1; gap: 7px; width: 72px; margin-left: -10px; padding: 0 18px 0 0; justify-content: flex-end; background: none; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums }
 .te-like:disabled { opacity: 1 }
 .te-like svg { opacity: .55; transition: opacity .3s }
 .te-like[data-ready] { color: var(--pink) }
 .te-like[data-ready] svg { opacity: 1 }
 .te-like[aria-pressed='true'] svg { fill: currentColor }
 
-.te-actions { display: flex; align-items: center; gap: 4px; padding: 0 12px 12px }
-.te-actions > span { flex: 1; font-size: 14px; line-height: 1.4 }
+.te-actions { display: flex; align-items: center; gap: 4px; padding: 0 7px 12px 12px }
+.te-actions:has(.te-danger) { flex-wrap: wrap; gap: 8px }
+.te-actions > span { flex: 1 1 150px; padding-left: 6px; text-wrap: balance; font-size: 14px; line-height: 1.4 }
 .te-actions button { min-height: 40px; font-size: 14px }
 .te-actions .icon { width: 40px; margin-left: auto }
 .te-actions .ghost { color: var(--soft) }
@@ -74,7 +76,8 @@
 .te-danger { background: var(--danger-bg); color: var(--danger) }
 .te-link { flex: 1 1 200px }
 
-.te-more { margin-block: 4px; color: var(--soft) }
+.te-more { display: flex; justify-content: center; margin-block: 4px }
+.te-more button { min-height: 40px; color: var(--soft); font-size: 14px }
 .te-sort { width: fit-content; min-height: 36px; margin-left: 2px; padding-block: 4px; background-color: transparent; color: var(--soft); font-size: 14px; font-weight: 600 }
 .te .te-search { width: calc(100cqw - 16px); margin: 0 8px 8px }
 .te-others { justify-content: flex-start; margin-top: 8px; padding-inline: 18px; background: none; color: var(--soft) }
@@ -85,10 +88,18 @@
 .te-scroll > .te-message:only-child { height: 100% }
 .te-message:not(:only-child) { min-height: 0; padding-block: 24px }
 .te-message h2 { font-size: 20px }
+.te-message p span { display: inline-block; white-space: pre-wrap }
 .te-message > svg { margin-bottom: 8px; color: var(--step) }
 .te-message button { margin-top: 12px }
 @media (hover: hover) {
-  .te li:not([data-picked]):hover { background: color-mix(in srgb, var(--side-fill) 9%, var(--panel)) }
+  .te li:not([data-picked]):hover { background: color-mix(in srgb, var(--side-fill) calc(var(--tint) * .4), var(--panel)) }
+  .te .te-pick:hover { background: none }
+  .te .te-use:hover { background: color-mix(in srgb, var(--side-fill) 82%, #fff) }
+  :is(.te, .te-publish, .te-published) .primary:not(:disabled):hover { background: color-mix(in srgb, var(--step-fill) 82%, #fff) }
+  .te .te-danger:not(:disabled):hover { background: color-mix(in srgb, var(--danger-bg) 88%, var(--danger)) }
+  .te .te-model:hover { background: color-mix(in srgb, var(--step-fill) var(--tint), transparent) }
+  .te .te-others:hover { background: none; color: var(--fg) }
+  .te-sort:hover { color: var(--fg) }
   .te-like:not(:disabled):hover { background: none; scale: 1.08 }
   .te-like:not(:disabled, [data-ready]):hover { color: var(--soft) }
 }
@@ -99,12 +110,17 @@
 .mu-views svg { color: var(--step) }
 .mu .stage-head:has(.mu-views) { display: grid; grid-template-columns: 1fr auto 1fr; margin-bottom: 12px }
 .stage-head:has(.mu-views) .mu-exits { justify-self: end }
+.mu-screen[data-trying] .mu-pair button[data-side] { align-self: center }
 .mu-screen[data-trying] [data-side='X'] { --side: var(--step); --side-line: var(--step-line); --side-fill: var(--step-fill) }
+/* Published names can be long, and there's room for a second line beside the letter. */
+@supports (appearance: base-select) {
+  .mu-screen[data-trying] .mu-pair select { white-space: normal; line-height: 1.2; text-wrap: balance }
+}
 .mu-hint { display: grid; place-content: center; min-height: 160px; text-align: center }
 .mu-screen[data-trying]:has(.te-message:only-child) > .mu-hint { display: none }
 
 @media (min-width: 1000px) {
-  .mu-screen[data-trying] { grid-template-columns: minmax(320px, 5fr) minmax(0, 9fr); column-gap: 28px }
+  .mu-screen[data-trying] { grid-template-columns: minmax(344px, 5fr) minmax(0, 9fr); column-gap: 28px }
   .mu-screen[data-trying] > * { grid-column: 1 / -1 }
   .mu-screen[data-trying] > .te ~ * { grid-column: 2 }
   /* As tall as the player beside it, however long the list is. */
@@ -131,8 +147,8 @@
   .mu-views { grid-area: 2 / 1 / auto / -1 }
 }
 @container (width < 360px) {
-  .te-row { grid-template-columns: 60px minmax(0, 1fr) auto; gap: 14px }
-  .te-shape { width: 60px }
+  .te-row { grid-template-columns: 46px minmax(0, 1fr) auto; gap: 12px }
+  .te-shape { width: 46px }
 }
 
 /* In the Publish dialog. */

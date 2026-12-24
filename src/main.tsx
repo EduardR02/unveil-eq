@@ -145,12 +145,12 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   const curves = { correction: corrected, preference: preferred, manual, compiled }
   const shared = useMemo<SharedProfile | null>(() => {
     if (!tried) return null
-    const { name, model } = tried.detail, fits = adjusted(tried)
+    const { name, model, by } = tried.detail, fits = adjusted(tried)
     return {
       key: tried, name, curve: triedCurve(session, tried),
-      description: fits === undefined ? model : `${model} · ${fits ? 'Adjusted for yours' : 'Not adjusted'}`,
-      origin: fits === undefined ? undefined : fits ? `was made on the ${model} and adjusted for your ${tried.model}.`
-        : `was made on the ${model} and couldn’t be adjusted for your ${tried.model} because a measurement is missing.`,
+      // Your own model is already named above the list.
+      description: [(fits !== undefined || !by) && model, fits !== undefined && (fits ? 'Adjusted' : 'Not adjusted'), by && `by ${by}`.replaceAll(' ', '\u00a0')].filter(Boolean).join(' · '),
+      hint: fits === false ? 'No measurement for one of the headphones' : undefined,
     }
   }, [tried, session.marks, session.reviews, session.sweepMode, fit, upperHz])
   const comparison = useComparison(corrected, preferred, manual.gain, compiled, baseline, shown ? go : null, scope, !!session.reviews?.length, compare, imported?.stereo,
@@ -192,7 +192,7 @@ function App({ store }: { store: SessionStore }) {
   const [trying, setTrying] = useState(() => cloud && !!linkedEQ(location.hash))
   const [linked, setLinked] = useState(() => linkedEQ(location.hash))
   const [tried, setTried] = useState<TriedEQ | null>(null)
-  const [heard, setHeard] = useState<ReadonlySet<string>>(() => new Set())
+  const [heard, setHeard] = useState<ReadonlyMap<string, number>>(() => new Map()) // tries of the EQs played for long enough
   const model = useKnownModel(trying ? session.name : '')
   const own = useMemo(() => trying ? ownGraph(session) : null, [trying, session])
   const view = trying ? tryEQs : stage
@@ -292,7 +292,7 @@ function App({ store }: { store: SessionStore }) {
   const onHeard = useCallback(() => {
     if (!tried || tried.detail.mine || heard.has(tried.detail.id)) return
     const { id } = tried.detail
-    heardEQ(id).then(() => setHeard(previous => new Set(previous).add(id)), () => { /* Tries again the next time it plays. */ })
+    heardEQ(id).then(({ tries }) => setHeard(previous => new Map(previous).set(id, tries)), () => { /* Tries again the next time it plays. */ })
   }, [tried, heard])
   const go = useCallback((next: Stage) => {
     if (device !== generation.current) return

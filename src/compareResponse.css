@@ -40,6 +40,8 @@
 }
 .cr-target[aria-pressed=true]::before { background: currentColor }
 .cr-note { margin-top: 10px; font-size: 13px }
+/* Break between the sentences first. */
+.cr-note span { display: inline-block; white-space: pre-wrap }
 @media (max-width: 850px) {
   .cr-view { flex-basis: 100% }
 }

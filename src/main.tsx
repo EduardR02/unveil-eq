@@ -7,7 +7,7 @@ import { Sweep } from './Sweep'
 import { Music } from './Music'
 import { Export } from './Export'
 import { ResearchSetting, useResearchEnabled } from './Research'
-import { cloud, countAction, useTraffic } from './traffic'
+import { assets, cloud, countAction, useTraffic } from './traffic'
 import { useComparison, type SharedProfile } from './CompareEQ'
 import { ModelPicker, useKnownModel } from './ModelPicker'
 import { TryEQs } from './TryEQs'
@@ -432,7 +432,7 @@ function App({ store }: { store: SessionStore }) {
           <ThemeButton />
           <a className="button icon ghost" href="https://github.com/EduardR02/unveil-eq" target="_blank" rel="noopener noreferrer"
             title="View source on GitHub" aria-label="View source on GitHub">
-            <i className="github" style={{ maskImage: `url(${cloud ? '/' : './'}github.svg)` }} />
+            <i className="github" style={{ maskImage: `url(${assets}github.svg)` }} />
           </a>
         </div>
       </div>
@@ -465,7 +465,7 @@ function App({ store }: { store: SessionStore }) {
           <p>To avoid counting you twice, this browser remembers the last day you used each feature. Turning statistics off clears those dates and discards any unsent counts. We don’t store user IDs or IP addresses in the statistics.</p>
           <p>Music counts cover files, tab playback, captured loops and clicks on featured tracks and the playlist. We don’t collect file names, tab titles or browsing history.</p>
           <p>Loading a headphone measurement requests it from GitHub.</p>
-          <p>If you publish an EQ, we store it with its name, your nickname and your headphone model, and everyone can see them. Publishing an EQ, or playing, liking or reporting one in {tryEQs}, sets a cookie with a random ID so each browser counts once.</p>
+          <p>If you publish an EQ, everyone can see it with its name, your nickname and your headphone model. A cookie with a random ID lets you edit or delete it from this browser. With the same cookie, we store which published EQs this browser played, liked or reported, so each counts once.</p>
         </div>
       </details>}
       {dialog === 'sessions' && <Sessions {...{ library, apply, pending, warning }} damaged={store.damaged}

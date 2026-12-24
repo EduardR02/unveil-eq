@@ -5,7 +5,7 @@ import { readEQFile } from './musicProfile'
 import type { Session, Update } from './session'
 import { hasWork } from './sessions'
 import { diamondPreset, importedPreset, modelPreset, replaceStartingEQ, restorablePreset, startingLabel, type StartingPreset } from './startingEQ'
-import { countAction } from './traffic'
+import { assets, countAction } from './traffic'
 import { Icon } from './ui'
 import './startingSound.css'
 
@@ -21,7 +21,7 @@ type Props = {
 
 const diamondHint = {
   checking: 'Checking for measurements…',
-  ready: 'Uses a measurement of your model to adjust bass, mids and lower treble before you sweep. The adjustment fades out from 4 to 10 kHz.',
+  ready: 'Uses a measurement of your model to adjust the bass, mids and broad treble balance before you sweep.',
   unavailable: 'No compatible measurement for this model.',
   loading: 'Loading the measurement from GitHub…',
   failed: 'Couldn’t load the measurement. Select PEQdB Diamond to try again.',
@@ -229,7 +229,7 @@ export function StartingSound({ session, update, dialog }: Props) {
           <summary>What is PEQdB Diamond? <Icon name="chevron" size={15} /></summary>
           <p><a href={diamondSource} target="_blank" rel="noreferrer">PEQdB Diamond</a> is a target curve based on listening tests. If you select this target, we download a <a href="https://github.com/jaakkopasanen/AutoEq/tree/7ae0f56d53074872b028649617a22bbb4232feb7/measurements" target="_blank" rel="noreferrer">measurement of your model</a> from AutoEq and use it to calculate a starting EQ. The sweep then plays through it, so you only correct what’s left.</p>
           <p>In the upper treble, even a small change in fit can move a peak or dip, so we only correct the broad balance there.</p>
-          <p>We use AutoEq’s measurements, not its presets. <a href="./autoeq-license.txt" target="_blank" rel="noreferrer">AutoEq license</a></p>
+          <p>We use AutoEq’s measurements, not its presets. <a href={`${assets}autoeq-license.txt`} target="_blank" rel="noreferrer">AutoEq license</a></p>
         </details>}
       </>}
     </>}

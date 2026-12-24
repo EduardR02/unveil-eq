@@ -7,6 +7,8 @@ import { normalizeReferrer, type TelemetryContext, type TelemetryPayload } from 
 
 declare const CLOUD_BUILD: boolean
 export const cloud = typeof CLOUD_BUILD !== 'undefined' && CLOUD_BUILD
+// The hosted app also opens at /eq/…. A local copy can be in any folder.
+export const assets = cloud ? '/' : './'
 const disabled = 'eq.noStats', lastSeen = 'eq.lastVisitDay', historyKey = 'eq.activityDays'
 export const privacySignal = cloud && (navigator.doNotTrack === '1' || ('globalPrivacyControl' in navigator && !!navigator.globalPrivacyControl))
 

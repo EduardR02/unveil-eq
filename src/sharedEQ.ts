@@ -9,7 +9,7 @@ export const listMinimum = 20 // Published EQs needed before the list is shown.
 const graphStep = OCT / 6
 export const graphPoints = 10 * 6 + 1
 
-export type SharedStart = 'none' | 'Diamond'
+type SharedStart = 'none' | 'Diamond'
 export type SharedEQ = {
   model: string // AutoEq catalog name
   start: SharedStart
@@ -29,7 +29,7 @@ export type SharedSummary = {
 export type SharedList = { total: number; others: number; eqs: SharedSummary[] }
 export type OtherEQs = { eqs: SharedSummary[] }
 export type SharedDetail = SharedSummary & { eq: SharedEQ }
-export type PublishError = 'name' | 'by' | 'taken' | 'curve'
+export type PublishError = 'name' | 'by' | 'taken' | 'curve' | 'copy'
 
 // The curves you tuned, not the filters fitted to them for export.
 export const pack = (curve: Curve): number[] => Array.from(curve, db => Math.round(db * 1000))

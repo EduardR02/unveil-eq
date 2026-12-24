@@ -39,6 +39,7 @@ export type Session = StartingEQ & {
   fit: ExportFit
   upperHz?: number
   manual?: ManualFilter[]
+  sharedManual?: ManualFilter[] // What came with a used EQ, to tell whether you changed it.
   sweepUndo?: SweepUndo[]
   resume?: Exclude<Stage, 'Start'>
 }
@@ -274,6 +275,7 @@ export function decodeSession(value: unknown): Session {
   else if (session.sweepMode === 'partial' || session.sweepMode === 'full') clean.sweepMode = session.sweepMode
   if (balanceEnd !== undefined && session.finishedEarly === true) clean.finishedEarly = true
   if (session.manual !== undefined) clean.manual = decodeManual(session.manual)
+  if (session.sharedManual !== undefined) clean.sharedManual = decodeManual(session.sharedManual)
   if (session.reviews !== undefined) clean.reviews = decodeReviews(session.reviews, marks, choices.length)
   const original = session.originalEQ
   if (original !== undefined && typeof original?.name === 'string' && original.name.length <= 200 && validBase(original.base)) {

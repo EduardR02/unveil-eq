@@ -7,7 +7,7 @@ import { alignedResponse } from '../src/measurement'
 import { decodeSession, fresh, idCurve, type Session } from '../src/session'
 import { add as addSession, initialLibrary } from '../src/sessions'
 import { eqPath, newID } from '../src/eqLink'
-import { heardEQ, likeEQ, linkedEQ, SharedError } from '../src/sharedAPI'
+import { CookieError, heardEQ, likeEQ, linkedEQ, publishEQ, reportEQ, SharedError } from '../src/sharedAPI'
 import { carryOver, graphOf, graphPoints, pack, safeCurve, sharedCurve, withinLimits, type SharedDetail, type SharedEQ } from '../src/sharedEQ'
 import { adjusted, graphCurve, graphDistance, MeasurementError, ownGraph, publishProblem, sharedSession, toSharedEQ, triedCurve, tryOn, type TriedEQ } from '../src/sharedSession'
 import { reviewedLayers } from '../src/sweepReview'
@@ -217,6 +217,18 @@ test('says why a session can’t be published', () => {
 test('publishes your version of a used EQ once you change it', () => {
   const used = sharedSession(listener(), tried(eq({ model: 'B' })))
   expect(publishProblem(used, toSharedEQ(used))).toContain('Change something')
+  const filter = { ...used.manual![0], gain: -4 }
+  for (const manual of [[filter], [...used.manual!, filter], undefined, [{ ...filter, enabled: false }]]) {
+    const edited = { ...used, manual }
+    expect(publishProblem(edited, toSharedEQ(edited))).toBeUndefined()
+  }
+  const reopened = decodeSession(JSON.parse(JSON.stringify({ ...used, manual: [...used.manual!, { ...filter, enabled: false }] })))
+  expect(publishProblem(reopened, toSharedEQ(reopened))).toContain('Change something')
+  const onlyFilters = sharedSession(listener(), tried(eq({ model: 'B', preference: pack(flat()) })))
+  expect(onlyFilters.base).toEqual([])
+  expect(publishProblem(onlyFilters, toSharedEQ(onlyFilters))).toContain('Change something')
+  const imported = { ...used, choices, startingTarget: 'Imported' as const }
+  expect(publishProblem(imported, toSharedEQ(imported))).toContain('imported or saved')
   const changed = { ...used, choices }
   const shared = toSharedEQ(changed)
   expect(publishProblem(changed, shared)).toBeUndefined()
@@ -262,6 +274,19 @@ test('a like refused after the author’s changes is retried once', async () => 
   const sent = serve(status(403), status(204), Response.json({ likes: 3 }))
   expect(await likeEQ(id, true)).toEqual({ likes: 3 })
   expect(sent).toEqual(['like', 'heard', 'like'])
-  serve(status(403), status(204), status(403))
+  serve(status(403), status(204), status(500))
   await expect(likeEQ(id, true)).rejects.toBeInstanceOf(SharedError)
+})
+
+test('notices when the browser blocks the cookie', async () => {
+  const eqs = { name: 'Warm', by: '', eq: eq() }
+  serve(Response.json({ id, mine: true }), Response.json({ id, mine: false }))
+  expect(await publishEQ(eqs)).toMatchObject({ mine: false })
+  serve(Response.json({ id, mine: true }), status(500))
+  expect(await publishEQ(eqs)).toMatchObject({ mine: true })
+
+  serve(status(403), Response.json({ tries: 1 }), status(403), status(403), Response.json({ tries: 1 }), status(403), status(403))
+  await expect(likeEQ(id, true)).rejects.toThrow('Your browser blocks cookies, so likes don’t work.')
+  await expect(reportEQ(id, true)).rejects.toBeInstanceOf(CookieError)
+  await expect(reportEQ(id, false)).rejects.toBeInstanceOf(SharedError) // Not heard yet.
 })

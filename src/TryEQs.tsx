@@ -1,8 +1,8 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { EQPlot } from './EQPlot'
 import { listMinimum, type SharedDetail, type SharedList, type SharedSummary } from './sharedEQ'
-import { deleteEQ, eqLink, getEQ, likeEQ, listEQs, listOtherEQs, reportEQ, SharedError } from './sharedAPI'
-import { adjusted, graphCurve, graphDistance, tryOn, type TriedEQ } from './sharedSession'
+import { CookieError, deleteEQ, eqLink, getEQ, likeEQ, listEQs, listOtherEQs, reportEQ, SharedError } from './sharedAPI'
+import { adjusted, graphCurve, graphDistance, MeasurementError, tryOn, type TriedEQ } from './sharedSession'
 import { hasDiamond } from './diamond'
 import { Icon } from './ui'
 import './tryEQs.css'
@@ -12,14 +12,14 @@ export function SharedGraph({ graph }: { graph: number[] }) {
   return <div className="te-graph"><EQPlot traces={traces} minTop={6} /></div>
 }
 
-export function CopyLink({ id, compact = false }: { id: string; compact?: boolean }) {
+export function CopyLink({ id, name, compact = false }: { id: string; name: string; compact?: boolean }) {
   const [result, setResult] = useState<'copied' | 'failed' | null>(null)
   useEffect(() => {
     if (result !== 'copied') return
     const timer = setTimeout(() => setResult(null), 2000)
     return () => clearTimeout(timer)
   }, [result])
-  const url = eqLink(id)
+  const url = eqLink(id, name)
   if (result === 'failed') return <input className="te-link" type="text" readOnly autoFocus aria-label="Link" value={url} onFocus={e => e.currentTarget.select()} />
   async function copy() {
     try {
@@ -54,19 +54,9 @@ async function adjustable(eqs: SharedSummary[]) {
   const models = [...new Set(eqs.map(eq => eq.model))], measured = await Promise.all(models.map(hasDiamond))
   return eqs.filter(eq => measured[models.indexOf(eq.model)])
 }
-class MeasurementError extends Error {}
-// Adjusts an EQ to `model`. Without a measurement of both headphones it stays as it is.
-async function adjust(detail: SharedDetail, model: string) {
-  const eq = await tryOn(detail, model).catch(() => { throw new MeasurementError() })
-  if (adjusted(eq) === false) {
-    const measured = await Promise.all([hasDiamond(model), hasDiamond(detail.model)]).catch(() => [true])
-    if (measured.every(Boolean)) throw new MeasurementError()
-  }
-  return eq
-}
 
 function problem(error: unknown) {
-  if (error instanceof MeasurementError) return 'Couldn’t load the headphone measurement.'
+  if (error instanceof MeasurementError || error instanceof CookieError) return error.message
   const status = error instanceof SharedError ? error.status : 0
   return status === 404 ? 'This EQ was removed.' : status === 403 ? playFirst
     : status === 429 ? 'Too many requests. Wait a minute and try again.' : 'Something went wrong. Try again.'
@@ -219,7 +209,7 @@ export function TryEQs({ model, own, linked, tried, heard, pick, use, chooseHead
     try {
       let detail = details.current.get(id)
       if (!detail) details.current.set(id, detail = await getEQ(id))
-      const eq = await adjust(detail, model ?? '')
+      const eq = await tryOn(detail, model ?? '')
       if (request === latest.current) pick(eq)
     } catch (e) {
       if (request === latest.current) setError({ id, text: problem(e), retry: !(e instanceof SharedError && e.status === 404) })
@@ -267,7 +257,7 @@ export function TryEQs({ model, own, linked, tried, heard, pick, use, chooseHead
     const request = latest.current
     void send(id, async () => {
       if (asking === 'report') {
-        await reportEQ(id)
+        await reportEQ(id, heard.has(id))
         setReported(previous => new Set(previous).add(id))
         if (keyboard) scroll.current?.querySelector<HTMLElement>('[data-picked] .te-pick')?.focus()
       } else {
@@ -325,7 +315,7 @@ export function TryEQs({ model, own, linked, tried, heard, pick, use, chooseHead
           <button className="te-danger" disabled={busy} onClick={e => confirm(id, !e.detail)}>{asking === 'delete' ? 'Delete' : 'Report'}</button>
         </> : <>
           <button className="te-use" title="Open it as a new session with your sweep marks" onClick={() => use(tried)}>Use this EQ</button>
-          <CopyLink id={id} compact />
+          <CopyLink {...{ id, name }} compact />
           {reported.has(id) ? <small className="te-reported" role="status"><Icon name="check" size={15} />Reported</small>
             : <button key="ask" className="icon ghost" aria-label={mine ? 'Delete' : 'Report'} title={mine ? 'Delete' : 'Report'} autoFocus={cancelled.current}
               onClick={() => setAsking(mine ? 'delete' : 'report')}><Icon name={mine ? 'trash' : 'flag'} size={16} /></button>}

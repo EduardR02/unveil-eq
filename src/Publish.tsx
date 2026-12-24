@@ -17,6 +17,7 @@ const problems: Record<PublishError | 'limit' | 'failed', string> = {
   by: 'Choose another nickname. Links and offensive words aren’t allowed.',
   taken: 'There’s already an EQ with this name for your headphones. Choose another name.',
   curve: curveProblem,
+  copy: 'Someone already published this exact EQ.',
   limit: 'Too many requests. Wait a minute and try again.',
   failed: 'Couldn’t publish your EQ. Try again.',
 }
@@ -66,8 +67,9 @@ export function Publish({ session, close, openEQ }: { session: Session; close: (
   return <Modal title={published ? 'EQ published' : 'Publish your EQ'} close={close}>
     {published ? <>
       <p>{published.name} · {published.model}</p>
+      {!published.mine && <p>Your browser blocks cookies, so you can’t edit or delete this EQ later.</p>}
       <div className="te-published">
-        <CopyLink id={published.id} />
+        <CopyLink id={published.id} name={published.name} />
         <button className="primary" data-step={tryEQs} autoFocus onClick={() => openEQ(published.id)}>Open {tryEQs}</button>
       </div>
     </> : reason ? <p>{reason}</p> : <form className="te-publish stack" onSubmit={event => {

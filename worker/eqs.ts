@@ -28,8 +28,7 @@ const leastReports = 3, reportShare = 0.05
 const route = /^\/api\/eqs(?:\/([a-z0-9]{8})(?:\/(heard|like|report))?)?$/
 
 const status = (code: number) => new Response(null, { status: code })
-type Refusal = PublishError | 'copy' // The same curve as someone else's.
-const failed = (code: number, error: Refusal) => Response.json({ error }, { status: code })
+const failed = (code: number, error: PublishError) => Response.json({ error }, { status: code })
 
 const columns = 'e.id, e.owner, e.name, e.author, e.model, e.published, e.heard, e.likes'
 const summary = (row: Row & Shown, browser: string): SharedSummary => ({

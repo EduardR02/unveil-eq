@@ -47,20 +47,36 @@ export const listEQs = (model: string, signal?: AbortSignal): Promise<SharedList
 export const listOtherEQs = (model: string, text: string, signal?: AbortSignal): Promise<OtherEQs> =>
   request(`?${new URLSearchParams({ not: model, q: text })}`, 'GET', undefined, signal)
 export const getEQ = (id: string, signal?: AbortSignal): Promise<SharedDetail> => request(`/${id}`, 'GET', undefined, signal)
-export const publishEQ = (body: PublishRequest): Promise<SharedDetail> => write('', 'POST', body)
 export const deleteEQ = (id: string): Promise<void> => write(`/${id}`, 'DELETE')
 export const heardEQ = (id: string): Promise<{ tries: number }> => write(`/${id}/heard`, 'POST')
-export const reportEQ = (id: string): Promise<void> => write(`/${id}/report`, 'POST')
-export async function likeEQ(id: string, liked: boolean): Promise<{ likes: number }> {
-  const send = () => write(`/${id}/like`, 'POST', { liked })
+// Only the next request shows whether the browser kept the cookie that makes the EQ yours.
+export async function publishEQ(body: PublishRequest): Promise<SharedDetail> {
+  const published: SharedDetail = await write('', 'POST', body)
+  return getEQ(published.id).catch(() => published)
+}
+
+export class CookieError extends Error {}
+// For an EQ that this browser has heard.
+async function asListener<T>(id: string, what: string, send: () => Promise<T>): Promise<T> {
+  const refused = (error: unknown) => error instanceof SharedError && error.status === 403
   try {
     return await send()
   } catch (error) {
-    // The author changed the EQ since it was heard, which cleared its listeners.
-    if (!(error instanceof SharedError) || error.status !== 403) throw error
-    await heardEQ(id)
-    return send()
+    if (!refused(error)) throw error
+  }
+  // The author changed the EQ since then, which cleared its listeners, or the browser blocks cookies.
+  await heardEQ(id)
+  try {
+    return await send()
+  } catch (error) {
+    throw refused(error) ? new CookieError(`Your browser blocks cookies, so ${what} don’t work.`) : error
   }
 }
+export const likeEQ = (id: string, liked: boolean): Promise<{ likes: number }> =>
+  asListener(id, 'likes', () => write(`/${id}/like`, 'POST', { liked }))
+export function reportEQ(id: string, heard: boolean): Promise<void> {
+  const send = () => write(`/${id}/report`, 'POST')
+  return heard ? asListener(id, 'reports', send) : send()
+}
 
-export const eqLink = (id: string, name?: string) => location.origin + eqPath(id, name)
+export const eqLink = (id: string, name: string) => location.origin + eqPath(id, name)

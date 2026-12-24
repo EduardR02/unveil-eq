@@ -1,7 +1,7 @@
 import { add, clamp, flat, OCT, type Curve, type Filter } from './grid'
 import { diamond } from './diamond'
 import { preference } from './inference'
-import { createManualLayer } from './manual'
+import { createManualLayer, type ManualFilter } from './manual'
 import { defaultSweepMode, fresh, startingFit, type Session } from './session'
 import { carryOver, leastSwing, limitCurve, pack, safeCurve, sharedCurve, swing, toGraph, withinLimits, type SharedDetail, type SharedEQ } from './sharedEQ'
 import { reviewedLayers } from './sweepReview'
@@ -45,13 +45,14 @@ function safeLayers(carried: Curve, manual: Filter[], upperHz?: number): { base:
 // listener's tuning is used, including an imported base and its L/R difference.
 export function sharedSession(session: Session, { detail: { eq }, model, from, to }: TriedEQ): Session {
   const { name, marks, reviews, pass, settings, fit, upperHz } = session
-  const { base, manual } = safeLayers(carryOver({ ...eq, manual: [] }, model, from, to), eq.manual, upperHz)
+  const { base, manual: filters } = safeLayers(carryOver({ ...eq, manual: [] }, model, from, to), eq.manual, upperHz)
+  const manual = filters.map(filter => ({ ...filter, enabled: true }))
   return {
     ...fresh(), name, base, startingTarget: base.length ? 'Shared' : undefined, marks, pass, settings, upperHz, fit: startingFit(fit, undefined),
     sweepMode: marks.length ? session.sweepMode : defaultSweepMode(base),
     // Reviews are placed by the listening choices before them, and there are none here.
     reviews: reviews?.map(review => ({ ...review, after: 0 })),
-    manual: manual.length ? manual.map(filter => ({ ...filter, enabled: true })) : undefined,
+    manual: manual.length ? manual : undefined, sharedManual: manual,
     resume: 'Fine tune',
   }
 }
@@ -64,8 +65,11 @@ export function triedCurve(session: Session, tried: TriedEQ): Curve {
   return manual ? add(correction, manual) : correction
 }
 
+const activeFilters = (manual: ManualFilter[] = []): Filter[] =>
+  manual.filter(f => f.enabled && f.gain !== 0).map(({ type, freq, gain, q }) => ({ type, freq, gain, q }))
+
 export function toSharedEQ(session: Session): SharedEQ {
-  const { name, base, startingTarget, choices, upperHz, manual = [] } = session
+  const { name, base, startingTarget, choices, upperHz, manual } = session
   const start = startingTarget === 'Diamond' && base.length ? 'Diamond' : 'none'
   // Someone else's EQ already fits these headphones, so your changes simply add to it.
   const own = limitEQ(preference(choices), upperHz)
@@ -74,7 +78,7 @@ export function toSharedEQ(session: Session): SharedEQ {
     model: name, start,
     base: start === 'Diamond' ? pack(limitEQ(new Float64Array(base), upperHz)) : null,
     preference: pack(tuned),
-    manual: manual.filter(f => f.enabled && f.gain !== 0).map(({ type, freq, gain, q }) => ({ type, freq, gain, q })),
+    manual: activeFilters(manual),
   }
 }
 
@@ -100,9 +104,9 @@ export function graphDistance(a: number[], b: number[]) {
 export const curveProblem = 'This EQ is too extreme to publish.'
 
 export function publishProblem(session: Session, eq: SharedEQ): string | undefined {
-  if (session.startingTarget === 'Shared') {
-    if (!session.choices.length) return 'Change something in Balance or Fine tune first.'
-  } else if (session.base.length && eq.start === 'none') return 'EQs that start from an imported or saved EQ can’t be published.'
+  const { base, startingTarget, choices, sharedManual } = session
+  if (base.length && eq.start === 'none' && startingTarget !== 'Shared') return 'EQs that start from an imported or saved EQ can’t be published.'
+  if (sharedManual && !choices.length && JSON.stringify(activeFilters(sharedManual)) === JSON.stringify(eq.manual)) return 'Change something in Balance or Fine tune first.'
   if (!eq.model) return 'Choose your headphone model on the Start page first.'
   const curve = sharedCurve(eq)
   if (!eq.manual.length && !eq.preference.some(Boolean) || swing(curve) < leastSwing) return 'There’s nothing to publish yet. Your sweep isn’t included.'

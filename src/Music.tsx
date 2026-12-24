@@ -955,7 +955,7 @@ export function Music({ session, update, correction, rawPreference, compensation
     </div> : <section className="mu-listen">
       <div className="row wrap mu-mode">
         {modes}
-        <span role="status">{trial && <span className="mu-playing">Trial {trial.rounds + Number(!answered)} · </span>}{playback}</span>
+        {!trial && <span role="status">{playback}</span>}
       </div>
       {!trial ? <>
         {(!diff || same || uploaded) && <p role="status">{!diff ? 'Your export isn’t ready yet. Choose another EQ to keep listening.'
@@ -980,26 +980,41 @@ export function Music({ session, update, correction, rawPreference, compensation
         })}</div>
         <div className="row wrap mu-imports">{addEQ}{keys}</div>
       </> : <>
-        <div className="row mu-question">
-          <h2 aria-live="polite">{answered ? abx ? `X was ${letters[trial.x]}` : trial.vote === 'tie' ? 'No preference' : `You chose ${letters[trial.vote!]}`
-            : abx ? 'Which sound matches X?' : 'Which sound do you prefer?'}</h2>
+        <div className="mu-question">
+          <h2 aria-live="polite">{!answered ? abx ? 'Which sound matches X?' : 'Which sound do you prefer?'
+            : abx ? `${trial.vote === trial.x ? 'Correct' : 'Not quite'}, X was ${letters[trial.x]}`
+            : trial.vote === 'tie' ? 'No preference' : `You chose ${letters[trial.vote!]}`}</h2>
+          <p role="status">{answered && abx ? <><strong>{trial.hits}/{trial.rounds} correct</strong><span className="sr-only">{playback}</span></>
+            : <>Trial {trial.rounds + Number(!answered)} · {playback}</>}</p>
         </div>
-        <div className="mu-switch">{letters.map((letter, i) => i === 2 && !abx ? null : <button key={letter} data-side={letter}
-          aria-label={`Play ${letter}`} aria-pressed={channel === i} disabled={!deck.ready} onClick={() => listen(i as Channel)}>{letter}</button>)}</div>
-        {answered ? <div className="row mu-decide" role="status">
-          <div>
-            {abx && <strong>{trial.vote === trial.x ? 'Correct' : 'Not quite'} · {trial.hits}/{trial.rounds} correct</strong>}
-            <p><span data-side="A">A: {ordered[0].name}</span> · <span data-side="B">B: {ordered[1].name}</span></p>
-            <small>{abx ? 'Random guessing averages 50%.' : `${left.name}: ${trial.wins[0]} · ${right.name}: ${trial.wins[1]} · Ties: ${trial.ties}`}</small>
-          </div>
-          <button className="primary" onClick={() => changeTest(shuffle(trial.mode, pairKey, trial))}>Next trial <Icon name="next" /></button>
-        </div> : <div className="row wrap mu-vote">
-          <small>Doesn’t affect your saved EQ.</small>
+        {/* The columns and the space below the circles stay the same after an answer, so nothing moves or gives it away. */}
+        <div className="mu-blind" data-abx={abx || undefined} aria-live="polite">
+          {letters.map((letter, i) => {
+            if (i === 2 && !abx) return null
+            // Scores follow the EQ, because the letters are shuffled in every trial.
+            const eq = i < 2 ? ordered[i] : null, wins = trial.wins[trial.flip ? 1 - i : i]
+            return <div key={letter} data-side={answered && !eq ? letters[trial.x] : letter}>
+              <button data-side={answered && !eq ? letters[trial.x] : letter} aria-label={`Play ${letter}${answered && eq ? `: ${eq.name}` : ''}`}
+                aria-pressed={channel === i} disabled={!deck.ready} onClick={() => listen(i as Channel)}>{letter}
+                {!abx && trial.vote === i && <span><Icon name="check" size={18} /></span>}
+              </button>
+              {answered && eq && <>
+                <strong title={eq.name}>{eq.name}</strong>
+                {!abx && <span>{wins} {wins === 1 ? 'win' : 'wins'}</span>}
+              </>}
+            </div>
+          })}
+          {!answered && <small>Doesn’t affect your saved EQ.</small>}
+        </div>
+        <div className="mu-vote">
           <div className="row mu-actions">
-            {sides.map(side => <button key={side} disabled={!heardAll} onClick={() => vote(side)}>{abx ? 'X is' : 'Prefer'} {letters[side]}</button>)}
-            {!abx && <button className="ghost" disabled={!heardAll} onClick={() => vote('tie')}>Tie</button>}
+            {answered ? <button className="primary" onClick={() => changeTest(shuffle(trial.mode, pairKey, trial))}>Next trial <Icon name="next" /></button> : <>
+              {sides.map(side => <button key={side} disabled={!heardAll} onClick={() => vote(side)}>{abx ? 'X is' : 'Prefer'} {letters[side]}</button>)}
+              {!abx && <button className="ghost" disabled={!heardAll} onClick={() => vote('tie')}>Tie</button>}
+            </>}
           </div>
-        </div>}
+          <small>{answered && (abx ? 'Random guessing averages 50%.' : !!trial.ties && `${trial.ties} ${trial.ties === 1 ? 'tie' : 'ties'}`)}</small>
+        </div>
         {keys}
       </>}
     </section>}

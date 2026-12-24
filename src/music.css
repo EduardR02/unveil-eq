@@ -207,10 +207,33 @@
   .mu-pair select { overflow: clip; overflow-clip-margin: content-box }
 }
 .mu-pair small { font-size: 14px; color: var(--soft) }
-.mu-listen > .mu-question { flex-direction: column; justify-content: center; text-align: center; margin-top: 8px }
+.mu-listen > .mu-question { flex-direction: column; justify-content: center; gap: 2px; text-align: center; margin-top: 8px }
+.mu-listen > .mu-question > p { margin: 0; line-height: 28px }
+.mu-listen > .mu-question > p > strong { color: var(--fg); font-size: 20px; font-weight: 660; letter-spacing: -.02em; font-variant-numeric: tabular-nums }
 .mu-listen > .mu-keys { justify-self: center }
 .mu-switch { display: flex; justify-content: center; gap: clamp(20px, 4vw, 56px); margin-block: 12px; --node: clamp(92px, 15svh, 172px) }
-.mu-vote { flex-direction: column; justify-content: center }
+/* A blind test. The space below the circles fits two lines of a name and the score, or the note before an answer. */
+.mu-blind {
+  --node: clamp(92px, 15svh, 172px); display: grid; grid-template: auto auto 1fr / repeat(2, minmax(0, 260px)); justify-content: center;
+  gap: 0 20px; min-height: calc(var(--node) + 90px); text-align: center;
+}
+.mu-blind[data-abx] { grid-template-columns: repeat(3, minmax(0, 220px)); min-height: calc(var(--node) + 62px) }
+.mu-blind > div { grid-area: 1 / 1 / 4; display: grid; grid-template-rows: subgrid; justify-items: center }
+.mu-blind > div:nth-child(2) { grid-column: 2 }
+.mu-blind > div:nth-child(3) { grid-column: 3 }
+.mu-blind button { position: relative; margin-bottom: 14px }
+.mu-blind button span {
+  position: absolute; right: 2%; bottom: 2%; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 99px;
+  background: var(--fg); color: var(--bg); box-shadow: 0 0 0 4px var(--bg);
+}
+.mu-blind strong {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  color: var(--side); font-size: 18px; font-weight: 660; line-height: 1.25; letter-spacing: -.02em; text-wrap: balance;
+}
+.mu-blind > div > span { margin-top: 4px; color: var(--soft); font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums }
+.mu-blind > small { grid-area: 2 / 1 / 4 / -1; align-self: center; font-size: 14px }
+.mu-vote { display: grid; justify-items: center; gap: 10px }
+.mu-vote > small { min-height: 22px; font-size: 14px; line-height: 22px }
 .mu-imports, .mu-empty { align-items: flex-start }
 .mu-imports .mu-keys { min-height: 44px; margin-left: auto }
 .mu-imports .eq-invite, .mu-empty .eq-invite { flex: 1 1 240px }
@@ -265,6 +288,10 @@
   .mu-balance .mu-actions button, .mu-complete .mu-actions button, .mu-vote .mu-actions button, .rp .mu-actions button { padding-inline: 14px }
   .mu-balance .mu-actions .primary { min-width: 0 }
   .mu-vote .mu-actions { width: 100% }
+  .mu-blind { column-gap: 12px }
+  .mu-blind strong { font-size: 16px }
+  .mu-blind[data-abx] { --node: 92px }
+  .mu-blind[data-abx] strong { font-size: 15px }
 }
 @media (max-width: 540px) {
   .mu-preset-bar small { font-size: 12px; line-height: 1.4 }

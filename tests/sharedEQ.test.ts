@@ -2,8 +2,9 @@ import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
 import { flat, hz, type Curve } from '../src/grid'
 import { cleanName, decodeSharedEQ, graphPoints, nameKey, pack, safeCurve, sharedCurve, graphOf, unpack,
-  type SharedDetail, type SharedEQ, type SharedList } from '../src/sharedEQ'
+  type OtherEQs, type SharedDetail, type SharedEQ, type SharedList } from '../src/sharedEQ'
 import worker from '../worker'
+import { rank } from '../worker/eqs'
 import { allowedName } from '../worker/names'
 
 const read = (path: string) => Bun.file(new URL(`../${path}`, import.meta.url)).text()
@@ -62,6 +63,7 @@ function setup() {
         return json as SharedDetail
       },
       list: async (model = '') => (await call('GET', `?model=${encodeURIComponent(model)}`)).json as SharedList,
+      others: async (model: string, q = '') => ((await call('GET', `?${new URLSearchParams({ not: model, q })}`)).json as OtherEQs).eqs,
       like: async (id: string, liked = true) => {
         await call('POST', `/${id}/heard`)
         return (await call('POST', `/${id}/like`, { liked })).json
@@ -176,7 +178,7 @@ test('three different browsers hide an EQ from everyone but its owner, for good'
   expect((await reporters[0].list()).total).toBe(1)
   expect((await reporters[2].call('POST', `/${id}/report`)).status).toBe(204)
   for (let round = 0; round < 2; round++) {
-    expect(await reporters[0].list()).toEqual({ total: 0, eqs: [] })
+    expect(await reporters[0].list()).toEqual({ total: 0, others: 0, eqs: [] })
     expect((await reporters[0].call('GET', `/${id}`)).status).toBe(404)
     expect((await reporters[0].call('POST', `/${id}/heard`)).status).toBe(404)
     expect((await author.call('GET', `/${id}`)).status).toBe(200)
@@ -195,29 +197,71 @@ test('only the owner can delete, from the same site', async () => {
   expect(db.query('SELECT count(*) AS n FROM shared_listeners').get()).toEqual({ n: 0 })
 })
 
-test('the list puts the model first, then ranks, and always includes your own', async () => {
+const counts = (id: string, likes: number, heard: number, published = 0) => ({ id, likes, heard, published })
+
+test('ranks by likes per listener, then age, with few-listener EQs in every 4th place', () => {
+  const known = Array.from({ length: 30 }, (_, i) => counts(`known${i}`, 40 - i, 60))
+  const unheard = Array.from({ length: 12 }, (_, i) => counts(`new${i}`, 0, i % 10, i))
+  const eqs = [...unheard, ...known], day = '2026-01-01', ranked = rank(eqs, day)
+  expect(new Set(ranked)).toEqual(new Set(eqs))
+  expect(ranked).toHaveLength(eqs.length)
+  ranked.slice(0, 40).forEach((eq, i) => expect(eq.heard < 10).toBe(i % 4 === 3))
+  expect(ranked.filter(eq => eq.heard >= 10)).toEqual(known)
+
+  expect(rank(eqs.toReversed(), day)).toEqual(ranked)
+  expect(rank(eqs, '2026-01-02')).not.toEqual(ranked)
+  // One like from one listener doesn't beat many, and newer wins a tie.
+  expect(rank([counts('lucky', 1, 1), counts('old', 0, 20, 1), counts('newer', 0, 20, 2), counts('loved', 30, 50)], day).map(eq => eq.id))
+    .toEqual(['loved', 'lucky', 'newer', 'old'])
+  expect(rank([], day)).toEqual([])
+})
+
+test('the list has the model’s EQs and always your own', async () => {
   const { browser, db } = setup(), author = browser(), fan = browser(), other = browser()
   const plain = await author.publish('Plain', eq(4, models[1]))
   const liked = await fan.publish('Liked', eq(4, models[1]))
   const skipped = await other.publish('Skipped', eq(4, models[1]))
-  const mine = await other.publish('Match', eq(4, models[2]))
+  const elsewhere = await author.publish('Elsewhere', eq(4, models[2]))
   await author.like(liked.id)
   await author.call('POST', `/${skipped.id}/heard`)
-  const { total, eqs } = await author.list(models[2])
-  expect(total).toBe(4)
-  expect(eqs.map(e => e.id)).toEqual([mine.id, liked.id, plain.id, skipped.id])
-  expect(eqs.map(e => e.mine)).toEqual([false, false, true, false])
-  expect(eqs[1]).toMatchObject({ likes: 1, liked: true })
-  expect(eqs[0]).not.toHaveProperty('eq')
+  const { total, others, eqs } = await author.list(models[1])
+  expect({ total, others }).toEqual({ total: 4, others: 1 })
+  expect(eqs[0]).toMatchObject({ id: liked.id, likes: 1, liked: true, mine: false })
+  expect(eqs.map(e => e.id).toSorted()).toEqual([plain.id, liked.id, skipped.id, elsewhere.id].toSorted())
+  expect(eqs.at(-1)).toMatchObject({ id: elsewhere.id, mine: true })
+  expect((await fan.list(models[1])).eqs).toHaveLength(3)
+  for (const e of eqs) {
+    expect(e).not.toHaveProperty('eq')
+    expect(e).not.toHaveProperty('heard')
+  }
 
   const row = db.query('SELECT * FROM shared_eqs WHERE id = ?').get(plain.id) as Record<string, string>
   const insert = db.query(`INSERT INTO shared_eqs (id, owner, model, name, name_key, author, published, data, graph)
     VALUES (?, ?, ?, 'x', ?, '', ?, '{}', ?)`)
-  for (let i = 0; i < 120; i++) insert.run(`id${i}`, `owner${i}`, models[2], `x${i}`, Date.now() + 1000, row.graph)
+  for (let i = 0; i < 220; i++) insert.run(`id${i}`, `owner${i}`, models[2], `x${i}`, Date.now() + 1000, row.graph)
+  const listen = db.query('INSERT INTO shared_listeners (eq_id, browser) VALUES (?, ?)')
+  for (let i = 0; i < 10; i++) listen.run(elsewhere.id, `listener${i}`)
   const full = await author.list(models[2])
-  expect(full.total).toBe(124)
-  expect(full.eqs).toHaveLength(101)
-  expect(full.eqs.at(-1)).toMatchObject({ id: plain.id, mine: true })
+  expect(full.total).toBe(224)
+  expect(full.eqs).toHaveLength(202)
+  expect(full.eqs.filter(e => e.mine).map(e => e.id)).toEqual([elsewhere.id, plain.id])
+  expect((await fan.others(models[1]))).toHaveLength(200)
+})
+
+test('finds EQs for other headphones by model or name', async () => {
+  const { browser, db } = setup(), a = browser(), b = browser()
+  const first = await a.publish('100% Bass_line', eq(4, 'Sennheiser HD 600'))
+  const second = await b.publish('Soft', eq(4, 'AKG K371'))
+  await b.publish('Mine', eq(4, models[0]))
+  const ids = async (q?: string) => (await a.others(models[0], q)).map(e => e.id).toSorted()
+  expect(await ids()).toEqual([first.id, second.id].toSorted())
+  for (const q of ['hd 600', 'HD600', 'sennheiser', 'bass', '100%', 'bass_']) expect(await ids(q)).toEqual([first.id])
+  for (const q of ['k3_1', 'b%s', 'mine', 'x'.repeat(300)]) expect(await ids(q)).toEqual([])
+  expect((await a.others('AKG K371', ' soft ')).length).toBe(0)
+  expect((await a.others(models[0]))[0]).not.toHaveProperty('heard')
+  db.query('UPDATE shared_eqs SET hidden = 1 WHERE id = ?').run(second.id)
+  expect(await ids()).toEqual([first.id])
+  expect((await a.list(models[0])).others).toBe(1)
 })
 
 test('only a write sets the cookie, once, and only its hash is stored', async () => {

@@ -1,5 +1,5 @@
 import { isUuidV4 } from './session'
-import type { PublishError, PublishRequest, SharedDetail, SharedList } from './sharedEQ'
+import type { OtherEQs, PublishError, PublishRequest, SharedDetail, SharedList } from './sharedEQ'
 
 export class SharedError extends Error {
   constructor(readonly status: number, readonly field?: PublishError) { super(`HTTP ${status}`) }
@@ -28,6 +28,8 @@ function write(path: string, method: 'POST' | 'DELETE', body?: unknown) {
 
 export const listEQs = (model: string, signal?: AbortSignal): Promise<SharedList> =>
   request(`?model=${encodeURIComponent(model)}`, 'GET', undefined, signal)
+export const listOtherEQs = (model: string, text: string, signal?: AbortSignal): Promise<OtherEQs> =>
+  request(`?${new URLSearchParams({ not: model, q: text })}`, 'GET', undefined, signal)
 export const getEQ = (id: string, signal?: AbortSignal): Promise<SharedDetail> => request(`/${id}`, 'GET', undefined, signal)
 export const publishEQ = (body: PublishRequest): Promise<SharedDetail> => write('', 'POST', body)
 export const deleteEQ = (id: string): Promise<void> => write(`/${id}`, 'DELETE')

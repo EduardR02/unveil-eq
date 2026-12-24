@@ -24,7 +24,9 @@ export type SharedSummary = {
   likes: number; liked: boolean; mine: boolean
   graph: number[] // full EQ, tenths of a dB, 6 per octave from 20 Hz
 }
-export type SharedList = { total: number; eqs: SharedSummary[] }
+// `eqs` are for one model, plus your own for any model. `others` counts the EQs for other models.
+export type SharedList = { total: number; others: number; eqs: SharedSummary[] }
+export type OtherEQs = { eqs: SharedSummary[] }
 export type SharedDetail = SharedSummary & { eq: SharedEQ }
 export type PublishError = 'name' | 'by' | 'taken' | 'curve'
 
@@ -85,10 +87,9 @@ export function safeCurve(curve: Curve) {
   return high - low >= 0.5 // An empty EQ isn't worth publishing.
 }
 
-export function graphOf(eq: SharedEQ): number[] {
-  const total = sharedCurve(eq)
-  return Array.from({ length: graphPoints }, (_, i) => Math.round(clamp(total[i * graphStep], -40, 40) * 10))
-}
+export const toGraph = (curve: Curve): number[] =>
+  Array.from({ length: graphPoints }, (_, i) => Math.round(clamp(curve[i * graphStep], -40, 40) * 10))
+export const graphOf = (eq: SharedEQ) => toGraph(sharedCurve(eq))
 
 function validSamples(values: unknown): values is number[] {
   return Array.isArray(values) && values.length === N

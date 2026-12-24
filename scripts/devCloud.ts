@@ -33,7 +33,7 @@ const env = {
       } catch (error) { db.exec('ROLLBACK'); throw error }
     },
   },
-  VISITS: allow, SUBMISSIONS: allow,
+  VISITS: allow, SUBMISSIONS: allow, ASSETS: { fetch: file },
 }
 
 if (Bun.argv.includes('--seed')) {
@@ -88,15 +88,15 @@ if (Bun.argv.includes('--seed')) {
 }
 
 const csp = /Content-Security-Policy: (.+)/.exec(await Bun.file('public/_headers').text())![1]
+async function file(request: Request) {
+  const { pathname } = new URL(request.url)
+  if (pathname !== '/' && !/^\/[\w-]+(?:\.[\w-]+)+$/.test(pathname)) return new Response(null, { status: 404 })
+  const file = Bun.file(pathname === '/' ? '.wrangler/dev-cloud/index.html' : `.wrangler/dev-cloud${pathname}`)
+  return await file.exists() ? new Response(file, { headers: { 'Cache-Control': 'no-cache', 'Content-Security-Policy': csp } })
+    : new Response(null, { status: 404 })
+}
 const server = Bun.serve({
   hostname: 'localhost', port: Number(Bun.env.PORT || 8791),
-  async fetch(request) {
-    const { pathname } = new URL(request.url)
-    if (pathname.startsWith('/api/')) return worker.fetch(request, env)
-    if (pathname !== '/' && !/^\/[\w-]+(?:\.[\w-]+)+$/.test(pathname)) return new Response(null, { status: 404 })
-    const file = Bun.file(pathname === '/' ? '.wrangler/dev-cloud/index.html' : `.wrangler/dev-cloud${pathname}`)
-    return await file.exists() ? new Response(file, { headers: { 'Cache-Control': 'no-cache', 'Content-Security-Policy': csp } })
-      : new Response(null, { status: 404 })
-  },
+  fetch: request => /^\/(?:api|eq)\//.test(new URL(request.url).pathname) ? worker.fetch(request, env) : file(request),
 })
 console.log(`Hosted build: ${server.url}`)

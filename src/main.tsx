@@ -432,7 +432,7 @@ function App({ store }: { store: SessionStore }) {
           <ThemeButton />
           <a className="button icon ghost" href="https://github.com/EduardR02/unveil-eq" target="_blank" rel="noopener noreferrer"
             title="View source on GitHub" aria-label="View source on GitHub">
-            <i className="github" style={{ maskImage: 'url(./github.svg)' }} />
+            <i className="github" style={{ maskImage: `url(${cloud ? '/' : './'}github.svg)` }} />
           </a>
         </div>
       </div>

@@ -3,10 +3,12 @@ import { expect, test } from 'bun:test'
 import { flat, hz, type Curve } from '../src/grid'
 import { cleanName, decodeSharedEQ, graphPoints, nameKey, pack, safeCurve, sharedCurve, graphOf, unpack,
   type OtherEQs, type SharedDetail, type SharedEQ, type SharedList } from '../src/sharedEQ'
+import { linkedEQ } from '../src/eqLink'
 import worker from '../worker'
 import { network } from '../worker/browser'
 import { rank } from '../worker/eqs'
 import { allowedName } from '../worker/names'
+import { pageHeaders } from '../worker/page'
 
 const read = (path: string) => Bun.file(new URL(`../${path}`, import.meta.url)).text()
 const schema = (await Promise.all(['0001_research', '0002_activity', '0003_starting_eq', '0004_telemetry', '0005_shared_eqs']
@@ -49,6 +51,7 @@ function setup({ limit = Infinity } = {}) {
       used.set(key, (used.get(key) ?? 0) + 1)
       return { success: used.get(key)! <= limit }
     } },
+    ASSETS: { fetch: async () => new Response(await read('index.html'), { headers: { ETag: 'x', 'Content-Type': 'text/html' } }) },
   }
   function browser(cookie = '') {
     async function call(method: string, path: string, value?: unknown, origin = site) {
@@ -77,7 +80,8 @@ function setup({ limit = Infinity } = {}) {
       },
     }
   }
-  return { db, browser, queries }
+  const page = (path: string) => worker.fetch(new Request(site + path), env)
+  return { db, browser, page, queries }
 }
 
 test('the format round-trips, summarizes the full EQ and rejects anything malformed', () => {
@@ -400,4 +404,32 @@ test('refuses a boost hidden by the starting EQ, and copies of someone else’s 
   expect(await b.call('POST', '', { name: 'Copy', by: '', eq: eq() })).toMatchObject({ status: 409, json: { error: 'copy' } })
   await a.publish('Still mine')
   await b.publish('Other headphones', eq(4, models[1]))
+})
+
+test('a link serves the app with a preview, and a removed EQ is a 404', async () => {
+  const { browser, db, page } = setup(), author = browser()
+  const { id } = await author.publish('A "B" <i>& C'), found = await page(`/eq/anything-${id}`), html = await found.text()
+  expect(found.status).toBe(200)
+  expect(html).toContain(`<title>A "B" &lt;i&gt;&amp; C · ${models[0]}</title>`)
+  expect(html).toContain(`property="og:title" content="A &quot;B&quot; <i>&amp; C · ${models[0]}"`)
+  expect(html.split(`content="An EQ for the ${models[0]}. Try it with your own music."`)).toHaveLength(3)
+  expect(html).toContain(`rel="canonical" href="${site}/eq/a-b-i-c-${id}"`)
+  expect(html).toContain('<meta name="robots" content="noindex" />')
+  expect(found.headers.has('etag')).toBe(false)
+  const file = await read('public/_headers')
+  for (const [name, value] of Object.entries(pageHeaders)) {
+    expect(file).toContain(`${name}: ${value}`)
+    expect(found.headers.get(name)).toBe(value)
+  }
+
+  db.query('UPDATE shared_eqs SET hidden = 1').run()
+  for (const path of [`/eq/${id}`, '/eq/bcdfghjk', '/eq/nope']) {
+    const missing = await page(path), text = await missing.text()
+    expect(missing.status).toBe(404)
+    expect(text).toContain('<title>Unveil EQ · Tune')
+    expect(text).not.toContain('B&quot;')
+  }
+  db.exec('DROP TABLE shared_eqs')
+  expect((await page(`/eq/${id}`)).status).toBe(200)
+  expect(linkedEQ(`/eq/anything-${id}`)).toBe(id)
 })

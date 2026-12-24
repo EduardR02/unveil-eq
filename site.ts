@@ -7,6 +7,8 @@ const production = Bun.argv.includes('--build')
 const cloud = production && Bun.argv.includes('--cloud')
 // Local test builds must not replace the last release or the files it keeps for open tabs.
 const local = Bun.argv.includes('--local')
+// The hosted app also opens at /eq/…, so its files need paths from the root. A local copy can be anywhere.
+const root = cloud ? '/' : './'
 // Leave the last release intact until the new bundle and retained assets are ready.
 const outdir = cloud ? local ? '.wrangler/dev-stage' : '.wrangler/unveil-stage' : 'dist'
 // Only explicitly listed assets belong in either build.
@@ -72,7 +74,7 @@ async function writePage() {
   if (![mainCss, mainJs, themeJs].every(file => html.includes(`./${file}`))) {
     throw new Error('Could not inject bundle URLs into index.html')
   }
-  await Bun.write(join(outdir, 'index.html'), html)
+  await Bun.write(join(outdir, 'index.html'), html.replaceAll('="./', `="${root}`))
 }
 
 function outputName(build: Awaited<ReturnType<typeof Bun.build>>, prefix: string, ext: string) {
@@ -109,11 +111,11 @@ async function bundle() {
     plugins: [externalAssets],
     define: {
       ...baseDefine,
-      FIT_WORKER_URL: JSON.stringify(`./${fitWorker}`),
-      TRACK_WORKER_URL: JSON.stringify(`./${trackWorker}`),
-      LIVE_RING_WORKLET_URL: JSON.stringify(`./${liveRingWorklet}`),
-      AUTOEQ_TXT_URL: JSON.stringify(`./${autoeqFiles['autoeq.txt']}`),
-      AUTOEQ_BIN_URL: JSON.stringify(`./${autoeqFiles['autoeq.bin']}`),
+      FIT_WORKER_URL: JSON.stringify(`${root}${fitWorker}`),
+      TRACK_WORKER_URL: JSON.stringify(`${root}${trackWorker}`),
+      LIVE_RING_WORKLET_URL: JSON.stringify(`${root}${liveRingWorklet}`),
+      AUTOEQ_TXT_URL: JSON.stringify(`${root}${autoeqFiles['autoeq.txt']}`),
+      AUTOEQ_BIN_URL: JSON.stringify(`${root}${autoeqFiles['autoeq.bin']}`),
     },
   })
   if (!app.success) throw new AggregateError(app.logs, 'Browser bundle failed')

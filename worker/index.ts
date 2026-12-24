@@ -2,12 +2,14 @@ import { tuningStateHash, validFeedback, validTuning } from '../src/tuningResear
 import { validTelemetry, type TelemetryPayload } from '../src/telemetry'
 import { network } from './browser'
 import { eqRoute, handleEQs, type Database, type Statement } from './eqs'
+import { eqPage, type Assets } from './page'
 
 type Limiter = { limit(options: { key: string }): Promise<{ success: boolean }> }
 type Env = {
   DB: Database
   VISITS: Limiter
   SUBMISSIONS: Limiter
+  ASSETS: Assets
 }
 
 const result = (status: number) => new Response(null, { status })
@@ -98,6 +100,9 @@ export default {
       const response = await sharedEQs(request, env, pathname, origin)
       response.headers.set('Cache-Control', 'no-store')
       return response
+    }
+    if (pathname.startsWith('/eq/')) {
+      return request.method === 'GET' || request.method === 'HEAD' ? eqPage(request, env.DB, env.ASSETS) : result(405)
     }
     const telemetry = pathname === '/api/telemetry', feedback = pathname === '/api/feedback'
     if (!telemetry && !feedback && pathname !== '/api/tuning') return result(404)

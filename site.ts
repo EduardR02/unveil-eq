@@ -5,8 +5,10 @@ import { publishCloud } from './scripts/cloudAssets'
 process.chdir(import.meta.dir)
 const production = Bun.argv.includes('--build')
 const cloud = production && Bun.argv.includes('--cloud')
+// Local test builds must not replace the last release or the files it keeps for open tabs.
+const local = Bun.argv.includes('--local')
 // Leave the last release intact until the new bundle and retained assets are ready.
-const outdir = cloud ? '.wrangler/unveil-stage' : 'dist'
+const outdir = cloud ? local ? '.wrangler/dev-stage' : '.wrangler/unveil-stage' : 'dist'
 // Only explicitly listed assets belong in either build.
 await rm(outdir, { recursive: true, force: true })
 await mkdir(outdir, { recursive: true })
@@ -119,7 +121,7 @@ async function bundle() {
   mainCss = outputName(app, 'main', '.css')
   await writePage()
   if (cloud) {
-    await publishCloud(outdir, '.cloud', '.wrangler/unveil-assets.json', [
+    await publishCloud(outdir, local ? '.wrangler/dev-cloud' : '.cloud', `.wrangler/${local ? 'dev' : 'unveil'}-assets.json`, [
       fitWorker, trackWorker, liveRingWorklet, ...Object.values(autoeqFiles),
     ])
   }

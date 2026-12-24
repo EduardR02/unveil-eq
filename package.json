@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "bun --watch site.ts",
+    "dev:cloud": "bun run check && bun site.ts --build --cloud --local && bun scripts/devCloud.ts",
     "build": "bun run check && bun site.ts --build",
     "build:cloud": "bun run check && bun site.ts --build --cloud",
     "check": "tsc --noEmit",

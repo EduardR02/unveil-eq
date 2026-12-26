@@ -42,7 +42,7 @@ test('Retry Balance reuses a saved Sweep without changing the original tuning', 
     { direction: focusDirection('high', 2), value: 0, balance: { version: 3 } },
   ] })
   const resumed = importSession(empty, sessionJSON(edited.active)).active.session
-  expect(resumed.version).toBe(2)
+  expect(resumed.version).toBe(3)
   expect(resumed.marks).toStrictEqual(saved.marks)
   expect(resumed.balanceEnd).toBeUndefined()
   expect(resumed.choices).toStrictEqual(edited.active.session.choices)
@@ -74,6 +74,27 @@ test('an older tuning without Balance tags loads and sounds exactly as it did', 
   const resumed = decodeSession({ ...saved, choices: [...choices, { direction, value: 0.4, balance: { version: 3 } }] })
   expect(preference(resumed.choices)).not.toEqual(curve)
   expect(preference(resumed.choices.slice(0, -1))).toEqual(curve)
+})
+
+test('early tagged v2 and current histories retain interleaved answers without repeating the v1 migration', () => {
+  const saved: Session = { ...fresh(), version: 2, resume: 'Balance', balanceEnd: 1, choices: [
+    { direction: focusDirection('low', 1), value: 0.3 },
+    { direction: focusDirection('mid', 2), value: 0.5, fineTune: true },
+    { direction: focusDirection('high', 3), value: -0.5, balance: { version: 3, support: 0.8, tracks: [5] } },
+  ] }
+  const imported = importSession(initialLibrary(fresh()), JSON.stringify(saved))
+  expect(imported.active.session.version).toBe(3)
+  const restored = load({ getItem: () => sessionJSON(imported.active) })
+  expect(restored.choices).toStrictEqual(saved.choices)
+  expect(restored.resume).toBe('Balance')
+  expect(restored.balanceEnd).toBe(1)
+  expect(preference(restored.choices)).toEqual(preference(saved.choices))
+
+  const undone = editSession(imported, { choices: saved.choices.slice(0, -1) })
+  const untagged = JSON.parse(sessionJSON(undone.active))
+  expect(untagged.version).toBe(2)
+  expect(decodeSession(untagged).choices).toStrictEqual(saved.choices.slice(0, -1))
+  expect(() => decodeSession({ ...untagged, version: 3 })).toThrow()
 })
 
 test('a tuning with answers from another version is refused without changing any saved tuning', async () => {

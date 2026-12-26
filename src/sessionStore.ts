@@ -1,5 +1,5 @@
 import { decodeSession, fresh, key, load } from './session'
-import { initialLibrary, type Entry, type Library } from './sessions'
+import { initialLibrary, versionedEntry, type Entry, type Library } from './sessions'
 
 export type SessionStore = {
   library: Library
@@ -106,7 +106,7 @@ export function writer(db: IDBDatabase, revision: number, saved: Entry[], packed
         }
         const existing = new Map(saved.map(entry => [entry.id, entry]))
         for (const entry of entries) {
-          if (existing.get(entry.id) !== entry || packed?.has(entry.id)) store.put(entry, entry.id)
+          if (existing.get(entry.id) !== entry || packed?.has(entry.id)) store.put(versionedEntry(entry), entry.id)
           existing.delete(entry.id)
         }
         for (const id of existing.keys()) store.delete(id)

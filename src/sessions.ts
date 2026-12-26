@@ -1,4 +1,4 @@
-import { decodeSession, defaultSweepMode, fresh, newResearchId, startingFit, type Session } from './session'
+import { decodeSession, defaultSweepMode, fresh, newResearchId, sessionVersion, startingFit, type Session } from './session'
 import { modelPreset, sameBase, startingLabel, type StartingPreset } from './startingEQ'
 import { retainedReviews, trimReviewUndo } from './sweep-history'
 
@@ -25,9 +25,17 @@ const names = [
   'Sonata', 'Tempo', 'Unison', 'Vibrato', 'Waltz', 'Xylophone', 'Yodel', 'Zither',
 ]
 
+// Both storage formats can receive a session assembled from a fresh baseline
+// and an existing history. Derive its version without mutating shared entries.
+export function versionedEntry(entry: Entry): Entry {
+  const { session } = entry
+  const version = sessionVersion(session.choices)
+  return version === session.version ? entry : { ...entry, session: { ...session, version } }
+}
+
 export function initialLibrary(session: Session): Library {
   const title = session.name.trim() || names[0]
-  return { active: { id: 1, title, session, legacyModel: missingModel(session) }, others: [] }
+  return { active: versionedEntry({ id: 1, title, session, legacyModel: missingModel(session) }), others: [] }
 }
 
 function nextId({ active, others }: Library) {
@@ -52,7 +60,7 @@ export function nextSessionTitle(library: Library, title = '', id = nextId(libra
 
 function entry(library: Library, session: Session, title: string, legacyModel?: string): Entry {
   const id = nextId(library)
-  return { id, title: nextSessionTitle(library, title, id), session, legacyModel }
+  return versionedEntry({ id, title: nextSessionTitle(library, title, id), session, legacyModel })
 }
 
 // Opens a new session. The current one stays in Sessions.
@@ -87,6 +95,7 @@ export function editSession(library: Library, changes: Partial<Session>): Librar
   const { active } = library
   const before = active.session
   const session = { ...before, ...changes }
+  if (session.choices !== before.choices || session.version !== before.version) session.version = sessionVersion(session.choices)
   if (session.balanceEnd === undefined) delete session.finishedEarly
   if (session.marks !== before.marks) {
     // remember/undo supply the exact positional change, including duplicates.
@@ -140,7 +149,8 @@ export function deleteActive({ others }: Library): Library {
 }
 
 // Keep downloads compatible with the original single-session JSON format.
-export function sessionJSON({ session, title, legacyModel }: Entry) {
+export function sessionJSON(entry: Entry) {
+  const { session, title, legacyModel } = versionedEntry(entry)
   return JSON.stringify({ ...session, sessionTitle: title, legacyModel: legacyModel ?? null })
 }
 

@@ -212,6 +212,27 @@ test('resumed files avoid both private and shared track numbers without opting p
   expect(body.choices).toEqual(data.choices.slice(0, 2))
 })
 
+test('resumed file numbers wrap safely past the largest track key and skip both kinds of evidence', () => {
+  const max = Number.MAX_SAFE_INTEGER
+  const file = (name: string) => new File(['abc'], name, { lastModified: 1 })
+  for (const sharedMax of [false, true]) {
+    const { choices } = decodeSession({ ...session, choices: [
+      { ...session.choices[0], music: [1, 'tab', sharedMax ? max : max - 1] },
+      { ...session.choices[1], balance: { version: 3, tracks: [3, sharedMax ? max - 1 : max] } },
+    ] })
+    const next = fileNumbers(choices)
+    const ids = ['a', 'b', 'a', 'c'].map(name => next(file(name)))
+    expect(ids).toEqual([2, 4, 2, 5])
+    const saved = [...choices, { ...session.choices[0], balance: { version: 3, tracks: ids } }]
+    const reopened = decodeSession(JSON.parse(JSON.stringify({ ...session, choices: saved })))
+    expect(reopened.choices).toStrictEqual(saved)
+    expect(fileNumbers(reopened.choices)(file('d'))).toBe(6)
+  }
+
+  const next = fileNumbers([{ music: [max - 1, 1, 3] }])
+  expect(['a', 'b', 'c', 'a'].map(name => next(file(name)))).toEqual([max, 2, 4, max])
+})
+
 test('research captures a completed upper-limited Balance and later edits without sending local evidence', async () => {
   const { db, send } = setup()
   try {

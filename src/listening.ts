@@ -21,8 +21,12 @@ export function isTrackKey(value: unknown): value is TrackKey {
 
 export function fileNumbers(history: Round[]) {
   let last = 0
+  const reserved = new Set<number>()
   function reserve(keys?: TrackKey[]) {
-    if (keys) for (const key of keys) if (typeof key === 'number') last = Math.max(last, key)
+    if (keys) for (const key of keys) if (typeof key === 'number') {
+      reserved.add(key)
+      last = Math.max(last, key)
+    }
   }
   for (const { music, balance } of history) {
     reserve(music)
@@ -34,7 +38,12 @@ export function fileNumbers(history: Round[]) {
     const key = `${file.size}:${file.lastModified}:${file.name}`
     let number = files.get(key)
     if (!number) {
-      number = ++last
+      // Imported IDs can reach the safe integer limit. Wrap to the first
+      // hole, skipping only IDs actually present in this tuning.
+      do {
+        last = last === Number.MAX_SAFE_INTEGER ? 1 : last + 1
+      } while (reserved.has(last))
+      number = last
       files.set(key, number)
     }
     return number

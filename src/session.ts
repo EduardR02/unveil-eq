@@ -28,7 +28,7 @@ export type SweepReview = {
 // Imported channels share the same edits. Store their mean and half-difference in dB.
 type StartingEQ = { name: string; base: number[]; stereo?: number[]; startingTarget?: 'AutoEq' | 'Diamond' | 'Imported' | 'Shared' }
 export type Session = StartingEQ & {
-  version: 2
+  version: 2 | 3
   researchId?: string
   marks: Mark[]; choices: (Choice & { music?: TrackKey[] })[]; pass: number; seed: number; settings: Settings
   balanceEnd?: number // History length at finish; each choice records its own stage.
@@ -42,6 +42,11 @@ export type Session = StartingEQ & {
   sharedManual?: ManualFilter[] // What came with a used EQ, to tell whether you changed it.
   sweepUndo?: SweepUndo[]
   resume?: Exclude<Stage, 'Start'>
+}
+// Older readers silently replay tagged measurements as additive edits in v2.
+// Keep untagged histories readable there, including after undoing the last tag.
+export function sessionVersion(choices: Session['choices']): Session['version'] {
+  return choices.some(choice => choice.balance !== undefined) ? 3 : 2
 }
 const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
 export function isUuidV4(value: unknown): value is string {
@@ -108,7 +113,7 @@ function validSession({ version, name, base, marks, choices, pass, seed, setting
     && validBase(base)
     && Array.isArray(marks) && marks.length <= markLimit && marks.every(m => m && Number.isInteger(m.pass) && typeof m.excluded === 'boolean'
       && Number.isFinite(m.lo) && Number.isFinite(m.hi) && m.lo >= 20 - 1e-6 && m.hi <= 20000 + 1e-6
-      && (m.hi > m.lo || version === 2 && m.hi === m.lo && (m.lo >= high || m.hi <= low)) && bounded(m.db, 36))
+      && (m.hi > m.lo || (version === 2 || version === 3) && m.hi === m.lo && (m.lo >= high || m.hi <= low)) && bounded(m.db, 36))
 }
 function validStrength(value: number | null, nullable: boolean) {
   if (value === null) return nullable
@@ -239,7 +244,8 @@ function decodeFit(fit: ExportFit & { tolerance?: number; superCompact?: boolean
 export function decodeSession(value: unknown): Session {
   const session = value as Session
   const version: unknown = session?.version
-  if (!session || typeof session !== 'object' || (version !== undefined && version !== 1 && version !== 2) || !validSession(session)) {
+  const legacy = version === undefined || version === 1
+  if (!session || typeof session !== 'object' || (!legacy && version !== 2 && version !== 3) || !validSession(session)) {
     throw new Error('Invalid or unsupported session')
   }
   const upperHz = validUpperHz(session.upperHz) ? session.upperHz : undefined
@@ -260,7 +266,7 @@ export function decodeSession(value: unknown): Session {
   const choices: (Choice & { music?: TrackKey[] })[] = session.choices.map(choice => {
     const clean: Choice & { music?: TrackKey[] } = { direction: [...choice.direction], value: choice.value }
     if (choice.balance !== undefined) {
-      if (version !== 2) throw new Error('Invalid Balance history')
+      if (legacy) throw new Error('Invalid Balance history')
       clean.balance = decodeBalance(choice)
     }
     // Bad plot metadata must not discard an otherwise playable choice.
@@ -276,8 +282,12 @@ export function decodeSession(value: unknown): Session {
     }
     return clean
   })
+  // Early tagged sessions were written as v2. Read them without re-running
+  // the v1 migration, but never silently downgrade a v3 missing its tags.
+  const currentVersion = sessionVersion(choices)
+  if (version === 3 && currentVersion !== 3) throw new Error('Invalid Balance history')
   let resume = session.resume
-  if (version !== 2) {
+  if (legacy) {
     // Manual adjustments used to share Balance. Migrate the finish point
     // once, before guided rounds and fine tunes can be interleaved.
     if (balanceEnd === undefined && legacyCompleted(choices)) balanceEnd = choices.length
@@ -289,7 +299,7 @@ export function decodeSession(value: unknown): Session {
   const { low, high, pace, delay, linearSeconds } = session.settings
   const start = decodeStartingEQ(session)
   const clean: Session = {
-    version: 2,
+    version: currentVersion,
     ...start,
     marks,
     choices,

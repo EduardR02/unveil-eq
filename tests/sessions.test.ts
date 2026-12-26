@@ -398,7 +398,7 @@ test('concurrent IndexedDB writes serialize in order without false stale conflic
 
 test('malformed, incomplete and future-version imports cannot replace a calibration', () => {
   const source = initialLibrary(tuned())
-  for (const json of ['{', '{}', 'null', JSON.stringify({ ...tuned(), version: 3 }),
+  for (const json of ['{', '{}', 'null', JSON.stringify({ ...tuned(), version: 4 }),
     JSON.stringify({ ...tuned(), base: [1] }), JSON.stringify({ ...tuned(), choices: [{ value: 1, direction: [] }] })]) {
     expect(() => importSession(source, json)).toThrow()
     expect(() => load({ getItem: () => json })).toThrow()
@@ -567,8 +567,61 @@ function packedLibrary() {
 // The previous app passes IDB rows straight to decodeSession, just like JSON.
 function rollbackSession(row: unknown) {
   if (!row || typeof row !== 'object' || !('session' in row)) throw new Error('Missing session')
+  // Version gate from e1112e0, before its decoder discarded unknown choice fields.
+  const { version } = row.session as { version?: number }
+  if (version !== undefined && version !== 1 && version !== 2) throw new Error('Invalid or unsupported session')
   return decodeSession(row.session)
 }
+
+test('a rollback refuses tagged downloads and stored rows, while a retry remains backward readable', async () => {
+  const { data, factory } = mockIndexedDB()
+  const store = await withMockBrowserStorage(factory, JSON.stringify(tuned()), openSessions)
+  const history = store.library.active.session.choices
+  const choices: Session['choices'] = [...history,
+    { direction: focusDirection('high', 3), value: -0.4, balance: { version: 3, tracks: [1, 'tab'] } }]
+  const edited = editSession(store.library, { choices })
+  expect(edited.active.session.version).toBe(3)
+  const imported = importSession(edited, JSON.stringify({ ...tuned(), choices }))
+  const copy = duplicate(imported)
+  const retry = duplicate(copy, true)
+  await store.save!(retry)
+
+  for (const entry of retry.others) {
+    const row = data.get(entry.id)
+    const download = JSON.parse(sessionJSON(entry))
+    expect(() => rollbackSession(row)).toThrow('Invalid or unsupported session')
+    expect(() => rollbackSession({ session: download })).toThrow('Invalid or unsupported session')
+    expect(decodeSession(download).choices).toStrictEqual(choices)
+  }
+  expect(rollbackSession(data.get(retry.active.id)).choices).toEqual([])
+  const reopened = await withMockBrowserStorage(factory, null, openSessions)
+  expect(reopened.library).toEqual(retry)
+})
+
+test('old tagged rows are not rewritten on open and are protected on export and the next edit', async () => {
+  const source = tuned()
+  source.choices[0].balance = { version: 3, tracks: [1] }
+  const row = { id: 1, title: 'Early Balance', session: source }
+  const { data, factory } = mockIndexedDB(new Map<number, unknown>([[0, { revision: 1, ids: [1] }], [1, row]]))
+  const store = await withMockBrowserStorage(factory, null, openSessions)
+  expect(data.get(1)).toBe(row)
+  expect(data.get(0)).toEqual({ revision: 1, ids: [1] })
+  expect(store.library.active.session.choices).toStrictEqual(source.choices)
+  expect(JSON.parse(sessionJSON(row)).version).toBe(3)
+  expect(source.version).toBe(2)
+  await store.save!(editSession(store.library, { upperHz: 12000 }))
+  expect(() => rollbackSession(data.get(1))).toThrow('Invalid or unsupported session')
+  const reopened = await withMockBrowserStorage(factory, null, openSessions)
+  expect(reopened.library.active.session).toEqual({ ...source, version: 3, upperHz: 12000 })
+
+  // A new entry assembled from old data need not have gone through editSession.
+  const added = { ...row, id: 2, title: 'Imported copy' }
+  await reopened.save!({ active: added, others: [reopened.library.active] })
+  expect(() => rollbackSession(data.get(2))).toThrow('Invalid or unsupported session')
+  expect(added.session.version).toBe(2)
+  const copied = await withMockBrowserStorage(factory, null, openSessions)
+  expect(copied.library.active.session.choices).toStrictEqual(source.choices)
+})
 
 test('mixed v1 records are repaired once so a rollback can read and edit every session without losing previous EQ', async () => {
   const { records, source, recovery, plain } = packedLibrary()
@@ -615,7 +668,7 @@ test('repair quota failure preserves the database, downloads and the next save i
 
 test('a future-version row prevents any repair or overwrite of the library', async () => {
   const { records, source } = packedLibrary()
-  records.set(3, { id: 3, title: 'Future', session: { ...source, version: 3 } })
+  records.set(3, { id: 3, title: 'Future', session: { ...source, version: 4 } })
   const { data, factory } = mockIndexedDB(records)
   const store = await withMockBrowserStorage(factory, null, openSessions)
   expect(store.warning).toBeDefined()

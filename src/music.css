@@ -1,14 +1,22 @@
 .mu { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere }
 .mu-screen { display: grid; grid-template-columns: minmax(0, 1fr) }
 .mu-screen > :not(.stage-head) + *, .mu-extras { margin-top: 24px }
-.mu h1, .mu-question h2, .mu-pair { scroll-margin-top: calc(var(--header-height) + 24px) }
+.mu h1, .mu-question h2, .mu-pair, .mu-views button { scroll-margin-top: calc(var(--header-height) + 24px) }
 .mu h1, .mu-question h2 { outline: none }
 .mu-progress, .mu-result > span {
   display: inline-flex; align-items: center; gap: 6px; color: var(--soft); font-size: 14px; font-weight: 600;
 }
 .mu-progress small, .mu-areas small { font-weight: 500 }
 /* The same on every step, so the player stays put between them. */
-.mu .stage-head { min-height: 44px; margin-bottom: 4px; column-gap: 12px }
+.mu .stage-head { min-height: 44px; margin-block: -4px 8px; gap: 0 12px }
+.mu .stage-head:has(.mu-views) { display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr) }
+.mu-views + .mu-exits { grid-column: 3; justify-self: end }
+/* Two views of one step. As tall as the heading, so it takes no extra room. */
+.mu-views button { --step: var(--mint); padding-inline: 20px; white-space: nowrap }
+.mu-views button + button { --step: var(--balance) }
+.mu[data-fine] .mu-views button { --step: var(--fine) }
+.mu[data-fine] .mu-views button + button { --step: var(--mint); --step-line: var(--mint-line) }
+.mu-views svg { color: var(--step) }
 .mu-title { justify-content: flex-start; gap: 4px 14px }
 .mu-preference { color: var(--fg); font-weight: 650 }
 .mu-round, .mu-exits { display: flex; align-items: center }
@@ -272,10 +280,13 @@
   .mu-keys { display: none }
 }
 @media (max-width: 760px) {
-  .mu-title:has(.mu-result) { display: contents }
-  .mu-result { order: 1; width: 100% }
+  .mu .stage-head:has(.mu-views) { grid-template: minmax(44px, auto) auto / minmax(0, 1fr) auto; row-gap: 8px }
+  .mu-views { grid-area: 2 / 1 / auto / -1 }
+  .mu-views + .mu-exits { grid-column: 2 }
+  .mu-round { min-height: 38px }
+  .mu-round button { padding-block: 0 }
   .mu-result > span { margin-inline: auto 0 }
-  .mu-result > button { font-size: 13px; padding-inline: 5px }
+  .mu-result > button { font-size: 13px }
   .mu-decide { flex-direction: column; align-items: stretch }
   .mu-panel { padding: 18px 16px; border-radius: 26px }
   .mu-areas { grid-template-columns: minmax(0, 1fr) }
@@ -293,10 +304,14 @@
   .mu-blind[data-abx] { --node: 92px }
   .mu-blind[data-abx] strong { font-size: 15px }
 }
+@media (max-width: 359px) {
+  .mu[data-fine] .mu-views svg { display: none }
+}
 @media (max-width: 540px) {
   .mu-preset-bar small { font-size: 12px; line-height: 1.4 }
   .mu-title { gap: 4px 10px }
   .mu-title .mu-progress { font-size: 13px }
+  .mu-views button { padding-inline: 8px }
   .mu-exits { margin-inline: -12px }
   .mu-exit { padding-inline: 12px; font-size: 13px }
   .mu-listen { gap: 16px }

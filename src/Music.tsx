@@ -505,7 +505,7 @@ export function Music({ session, update, correction, rawPreference, compensation
     // When the editor replaces the explorer (or vice versa), the old control
     // unmounts. Keep keyboard focus and the current task below the sticky bar.
     const target = fine && (!exploring ? question.current : wasAdjusting.current &&
-      (heading.current?.closest('.mu')?.querySelector<HTMLElement>('.ft-modes [aria-pressed=true], .ft-adjust') ?? heading.current))
+      (heading.current?.closest('.mu')?.querySelector<HTMLElement>('.mu-views [aria-pressed=true], .ft-adjust') ?? heading.current))
     if (target) {
       target.focus({ preventScroll: true })
       target.scrollIntoView({ block: 'nearest' })
@@ -845,7 +845,6 @@ export function Music({ session, update, correction, rawPreference, compensation
     <header className="stage-head">
       <div className="row wrap mu-title">
         <h1 ref={heading} tabIndex={-1}>{compare ? 'Compare' : fine ? 'Fine tune' : 'Balance'}</h1>
-        {result}
         {onBalance && <div className="mu-round">
           <span className="mu-progress" role="status">
             {review ? 'Sweep check' : complete ? <><Icon name="check" size={17} />{rounds ? `${rounds} ${rounds === 1 ? 'round' : 'rounds'} saved` : 'Guided rounds paused'}</>
@@ -862,6 +861,14 @@ export function Music({ session, update, correction, rawPreference, compensation
         </button>
         {direction && <button className="ghost mu-exit" title="Keep saved choices and skip this round. You can resume later."
           onClick={finishEarly}>Finish early <Icon name="next" size={16} /></button>}
+      </div>}
+      {exploring && hasCorrection && audibleMarks.some(Boolean) && <div className="seg mu-views" role="group" aria-label="Fine tune mode">
+        <button aria-pressed={layer !== 'correction'} onClick={() => { if (layer === 'correction') setGraphLayer('both') }}>
+          <Icon name="peak" size={20} />Adjust a range
+        </button>
+        <button aria-pressed={layer === 'correction'} onClick={() => { setManualOpen(false); setGraphLayer('correction') }}>
+          <Icon name="wave" size={20} />Review sweep marks
+        </button>
       </div>}
       {exploring && <div className="mu-exits">
         {playlist}
@@ -913,7 +920,7 @@ export function Music({ session, update, correction, rawPreference, compensation
       <FineTune curve={graphCurve} before={manualReference ? withoutManual : beforeFineTune} manualReference={manualReference}
         backdrop={spectrum} range={selection} upperHz={upperHz} onRangeChange={setSelection} onSoloPreview={previewSolo}
         layer={layer} setLayer={hasCorrection || filters.length ? setGraphLayer : undefined} hasBase={!!session.base.length}
-        {...{ filters, onFilters, manualOpen, setManualOpen, hasCorrection }}
+        {...{ filters, onFilters, manualOpen, setManualOpen, hasCorrection, result }}
         enabled={active} solo={deck.solo} onSoloChange={deck.setSolo} ready={deck.loaded} onTry={() => tryRange(selection)}
         review={{ marks, strengths, audibleMarks, fixed, picked, setPicked, pairSuggestion, onTry: indices => checkMarks(indices, false),
           options: <SweepStrength session={session} update={update} compact

@@ -284,10 +284,10 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, 
 }
 
 export function FineTune({ onRangeChange, onSoloPreview, onTry, upperHz, setLayer, hasBase, hasCorrection, presets, review,
-  filters, onFilters, manualOpen, setManualOpen, ...plot }: PlotProps & ManualProps & {
+  filters, onFilters, manualOpen, setManualOpen, result, ...plot }: PlotProps & ManualProps & {
   onSoloPreview?: (range: ChoiceRange) => void
   onTry: () => void; upperHz?: number; setLayer?: (layer: Scope) => void; hasBase: boolean; hasCorrection: boolean
-  presets: React.ReactNode; review: Review
+  presets: React.ReactNode; result: React.ReactNode; review: Review
 }) {
   const [selected, select] = useState(0)
   const { range, ready, solo, layer } = plot
@@ -364,17 +364,7 @@ export function FineTune({ onRangeChange, onSoloPreview, onTry, upperHz, setLaye
       {ready ? <>Drag across the graph to hear a range on its own. Choose <b>Adjust</b> to tune it in the full mix.</>
         : 'Choose music above to hear a range on its own and adjust it in the full mix.'}
     </p>}
-    {canCheck && setLayer && <div className="seg ft-modes" role="group" aria-label="Fine tune mode">
-      <button aria-pressed={!sweep} onClick={() => { if (sweep) setLayer('both') }}>
-        <Icon name="peak" size={20} />Adjust a range
-      </button>
-      <button aria-pressed={!!sweep} onClick={() => {
-        if (manualOpen) setManualOpen(false)
-        setLayer('correction')
-      }}>
-        <Icon name="wave" size={20} />Review sweep marks
-      </button>
-    </div>}
+    {result}
     <FrequencyPlot key={sweep ? 'review' : 'range'} {...plot} range={displayRange} committedRange={range}
       onRangeChange={change} onRangePreview={previewRange} onPreviewEnd={clearPreview} sweep={sweep} left={sweep ? review.options : layers} hasBase={hasBase}
       minTop={filters.length && editable ? 10 : 0} editor={manualOpen && editable ? editor : undefined} />

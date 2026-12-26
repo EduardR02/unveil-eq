@@ -125,12 +125,6 @@
   .te-like:not(:disabled, [data-ready]):hover { color: var(--soft) }
 }
 
-/* The switch between your EQ and everyone else's sits in Compare's heading. */
-.mu-views button { --step: var(--mint); min-height: 42px; padding-inline: 20px; white-space: nowrap }
-.mu-views button + button { --step: var(--balance) }
-.mu-views svg { color: var(--step) }
-.mu .stage-head:has(.mu-views) { display: grid; grid-template-columns: 1fr auto 1fr; margin-bottom: 12px }
-.stage-head:has(.mu-views) .mu-exits { justify-self: end }
 .mu-screen[data-trying] .mu-pair button[data-side] { align-self: center }
 .mu-screen[data-trying] [data-side='X'] { --side: var(--step); --side-line: var(--step-line); --side-fill: var(--step-fill) }
 /* Published names can be long, and there's room for a second line beside the letter. */
@@ -181,8 +175,6 @@
 }
 @media (max-width: 760px) {
   .mu-sweep { grid-column: 1; gap: 6px; margin: 4px -8px 0 }
-  .mu .stage-head:has(.mu-views) { grid-template-columns: 1fr auto }
-  .mu-views { grid-area: 2 / 1 / auto / -1 }
 }
 @container (width < 360px) {
   .te-row { grid-template-columns: 46px minmax(0, 1fr) auto; gap: 12px }

@@ -35,7 +35,22 @@ function heard(match: Match, { curve, right = curve }: Setting, bass: number) {
 
 const local = (db: number) => flat().fill(db, 180, 205)
 
-test('a boost opposed by a cut needs shared headroom at the other two corners of a listening pad', () => {
+test('Off plays the saved EQ as loud as Adaptive, and limits how much louder a boost gets', () => {
+  for (const boost of [0, 5, 9]) {
+    const center = { curve: shelf(boost) }, a = { curve: shelf(boost - 5) }
+    for (const size of [2, 5, 14]) {
+      const b = { curve: shelf(boost + size) }
+      const off = matchLoop(chorus, { mode: 'off', center, a, b })
+      const saved = heard(off, center, 0.75), louder = heard(off, b, 0.75)
+      if (size < 14) expect(saved.level).toBeCloseTo(0, 8)
+      else expect(saved.level).toBeLessThan(-3)
+      expect(louder.level).toBeLessThanOrEqual(6 + 1e-8)
+      expect(louder.vocal).toBeCloseTo(saved.vocal, 8)
+    }
+  }
+})
+
+test('a boost opposed by a cut needs one shared level at the other two corners of a listening pad', () => {
   const base = { curve: flat() }, boost = { curve: local(6) }, cut = { curve: local(-6) }
   const comparison = { ...pair('off', base, base), corners: [boost, cut] }
   const match = matchLoop(verse, comparison)
@@ -141,22 +156,23 @@ test('Manual blends the endpoint trims in dB through the saved center', () => {
   }
 })
 
-test('Off reserves one ceiling across a widened and upper-limited Fine tune slider, including loop edits', () => {
+test('Off keeps one level across a widened and upper-limited Fine tune slider, including loop edits', () => {
   const center = { curve: shelf(3) }, raw = flat(), direction = widen(rangeDirection(70, 90, 0))
   const preview = (value: number) => ({ curve: previewEQ(center.curve, raw, direction, value, 8000) })
   const a = preview(-1), b = preview(1)
   const comparison: Comparison = { mode: 'off', center, a, b }
   const initial = matchLoop(chorus, comparison)
   const moved = matchLoop(verse, comparison, playing(initial, preview(0.4).curve))
-  const vocal = heard(initial, center, 0.75).vocal
-  expect(vocal).toBeLessThan(-8)
+  expect(Math.abs(heard(initial, center, 0.75).level)).toBeLessThan(1)
   for (let i = -10; i <= 10; i++) {
     const setting = preview(i / 10)
+    // A fresh start may pick another level for its passage, but only one.
     for (const match of [initial, moved, matchLoop(verse, comparison)]) {
+      const { vocal } = heard(match, center, 0.1)
       const output = heard(match, setting, 0.1)
+      if (match === moved) expect(vocal).toBeCloseTo(heard(initial, center, 0.1).vocal, 8)
       expect(output.vocal).toBeCloseTo(vocal, 8)
       expect(output.low - vocal).toBeCloseTo(setting.curve[192] - setting.curve[672], 8)
-      expect(output.low).toBeLessThanOrEqual(1e-8)
     }
   }
 })
@@ -190,7 +206,8 @@ test('Adaptive loop edits pin the audible blend, update the other side and bound
   expect(Math.abs(heard(match, a, 0.1).level)).toBeLessThanOrEqual(6.1)
   expect(heard(match, b, 0.1).level - heard(match, a, 0.1).level).toBeLessThan(0.2)
   const dry = matchLoop(verse, pair('off', a, b), playing(match, a.curve))
-  expect(heard(dry, a, 0.1).vocal).toBeCloseTo(-5, 8)
+  // Turning matching off starts from the matched level, halfway between both sides.
+  expect(heard(dry, a, 0.1).level + heard(dry, b, 0.1).level).toBeCloseTo(0, 8)
 })
 
 test('silent passages and extreme out-of-band boosts retain the gain limits in every mode', () => {
@@ -202,7 +219,7 @@ test('silent passages and extreme out-of-band boosts retain the gain limits in e
       const db = playbackTrim(match, b.curve)
       expect(Number.isFinite(db)).toBe(true)
       const fixed = mode === 'off' || mode === 'manual'
-      expect(db).toBeLessThanOrEqual(fixed || !power.reference ? 0 : 24)
+      expect(db).toBeLessThanOrEqual(power.reference ? 24 : 0)
       if (fixed) expect(heard(match, a, 0.75).vocal).toBeCloseTo(heard(match, b, 0.75).vocal, 8)
     }
   }

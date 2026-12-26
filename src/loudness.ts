@@ -64,15 +64,6 @@ export function usesMusicMatch(mode: MatchMode) {
   return mode === 'adaptive' || mode === 'full'
 }
 
-function offAnchor({ center, a, b, corners }: Comparison) {
-  const peak = commonPeak(center.curve, center.right)
-  const left = center === a ? peak : alignedPeak(center, a.curve, a.right)
-  const right = center === b ? peak : alignedPeak(center, b.curve, b.right)
-  let max = Math.max(peak, left, right)
-  if (corners) for (const corner of corners) max = Math.max(max, alignedPeak(center, corner.curve, corner.right))
-  return -max
-}
-
 function adaptiveAnchor(power: Power, { center, a, b }: Comparison) {
   const peak = commonPeak(center.curve, center.right)
   const base = musicTrimDb(power, center.curve, center.right) - peak
@@ -84,6 +75,19 @@ function adaptiveAnchor(power: Power, { center, a, b }: Comparison) {
     - alignedPeak(center, other.curve, other.right)) / 2 : base
 }
 
+// Off plays the saved EQ as loud as the matched modes do. A setting may get
+// louder than that, up to what the song master leaves before the ceiling.
+const maxBoostDb = 6
+function offAnchor(power: Power, comparison: Comparison) {
+  const { center, a, b, corners = [] } = comparison, settings = [center, a, b, ...corners]
+  const peaks = settings.map(({ curve, right }) => alignedPeak(center, curve, right))
+  // Without a level to go by, stay below the song master.
+  if (!power.reference) return -Math.max(...peaks)
+  const anchor = adaptiveAnchor(power, comparison)
+  const boost = Math.max(...settings.map(({ curve, right }, i) => peaks[i] + anchor - musicTrimDb(power, curve, right)))
+  return Math.min(anchor - Math.max(0, boost - maxBoostDb), maxMusicTrimDb - Math.max(...peaks))
+}
+
 // Only the playing voice owns this offset. The cached excerpt keeps the
 // passage spectrum, never a gain inherited from before a pause or song change.
 export function matchLoop(power: Power, comparison: Comparison, playing?: Playing): Match {
@@ -92,10 +96,10 @@ export function matchLoop(power: Power, comparison: Comparison, playing?: Playin
   if (previous?.power === power) return previous // Seek within this loop.
   if (!usesMusicMatch(comparison.mode)) {
     const { center, a, b } = comparison
-    // Slider moves and passage edits do not change shared headroom.
-    const anchorDb = old && !usesMusicMatch(old.comparison.mode) &&
+    // Slider moves and passage edits do not change the shared level.
+    const anchorDb = old?.power.reference && !usesMusicMatch(old.comparison.mode) &&
       old.comparison.center === center && old.comparison.a === a && old.comparison.b === b && old.comparison.corners === comparison.corners
-      ? old.anchorDb : offAnchor(comparison)
+      ? old.anchorDb : offAnchor(power, comparison)
     return { power, comparison, anchorDb, offsetDb: 0, limitDb: 0 }
   }
   const limitDb = previous?.limitDb ?? (comparison.mode === 'adaptive' ? allowance(comparison.a, comparison.b) : 0)
@@ -114,9 +118,8 @@ export function playbackTrim(match: Match, curve: Curve, right?: Curve, bakedDb?
   position: number | null = match.comparison.position ?? null) {
   const { power, comparison, anchorDb, limitDb } = match
   if (!usesMusicMatch(comparison.mode)) {
-    // Share Off's headroom; any manual adjustment only attenuates from here.
-    // Keep the ceiling even if an intermediate curve overshoots the endpoints.
-    const trim = Math.min(0, alignedPeak(comparison.center, curve, right) + anchorDb)
+    // Share Off's level; any manual adjustment only attenuates from here.
+    const trim = Math.min(power.reference ? maxMusicTrimDb : 0, alignedPeak(comparison.center, curve, right) + anchorDb)
     const { a, b, manualDb } = comparison
     if (comparison.mode !== 'manual' || !manualDb) return trim
     const t = position ?? (curve === a.curve && right === a.right ? -1

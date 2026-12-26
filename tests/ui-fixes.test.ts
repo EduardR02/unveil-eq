@@ -100,7 +100,7 @@ test('ModelPicker indexModels and matchModels match punctuation-insensitively an
   expect(matchModels(many, 'hd', 10)).toHaveLength(10)
 })
 
-test('neutral endpoints in adaptive/full modes match total-centered endpoints while off mode tracks peak headroom', () => {
+test('neutral endpoints in adaptive/full modes match total-centered endpoints and off mode is as loud', () => {
   const leftPower = flat(), rightPower = flat()
   leftPower[192] = 0.5
   rightPower[672] = 0.5
@@ -120,10 +120,9 @@ test('neutral endpoints in adaptive/full modes match total-centered endpoints wh
     expect(playbackTrim(mNeutral, total)).toBe(playbackTrim(mExact, total))
   }
 
-  // In off mode, center controls peak headroom attenuation and must track total.
-  const mOffExact = matchLoop(power, { mode: 'off', ...exact })
-  expect(mOffExact.anchorDb).toBe(-6)
-  expect(playbackTrim(mOffExact, total)).toBe(0)
+  // Turning matching off keeps the level of what is already playing.
+  const adaptive = playbackTrim(matchLoop(power, { mode: 'adaptive', ...exact }), total)
+  expect(playbackTrim(matchLoop(power, { mode: 'off', ...exact }), total)).toBeCloseTo(adaptive, 10)
 })
 
 const original = { lo: 3000, hi: 3200, db: -2, excluded: false, pass: 1 }

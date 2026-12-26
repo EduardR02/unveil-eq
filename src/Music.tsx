@@ -16,7 +16,7 @@ import { normalizeRange } from './fine-range'
 import { musicContrast } from './musicContrast'
 import { channels, type MusicProfile } from './musicProfile'
 import { usesMusicMatch, type Comparison as MatchComparison, type MatchMode } from './loudness'
-import { questionMatch } from './balanceMatch'
+import { bassOnly } from './balanceMatch'
 import { center, choiceLimit, idCurve, number as formatNumber, player, type Session, type Stage, type Update } from './session'
 import { CompareEQ, type Comparison } from './CompareEQ'
 import { CompareResponse } from './CompareResponse'
@@ -303,15 +303,17 @@ export function Music({ session, update, correction, rawPreference, compensation
   const repeatBlocked = upperHz !== undefined && !!last?.range && last.range.lowHz >= upperHz
   const adjustmentLabel = useMemo(() => adjustment && adjustmentName(adjustment), [adjustment])
   const [preferredMatch, setPreferredMatch] = useState(preferredMatchMode)
-  // In a round, a picked mode belongs to that question alone. It survives a
-  // visit to another stage and Undo, but never becomes the default.
-  const asked = onBalance ? initial : undefined
+  // Adaptive turns everything else down to make up for a bass boost, which is
+  // distracting when the bass is all that changes. So bass rounds use Off
+  // instead. Switching between these two there belongs to that question alone.
+  // Any other pick becomes the default.
+  const asked = onBalance && initial && preferredMatch === 'adaptive' && bassOnly(initial, upperHz) ? initial : undefined
   const [pickedMatch, setPickedMatch] = useState<{ seed: number; rounds: number; direction: number[]; mode: MatchMode }>()
   const matchMode = useMemo(() => {
     if (!asked) return preferredMatch
     const own = pickedMatch?.seed === seed && pickedMatch.rounds === rounds && pickedMatch.direction.every((db, i) => db === asked[i])
-    return questionMatch(preferredMatch, asked, upperHz, own ? pickedMatch.mode : undefined)
-  }, [preferredMatch, pickedMatch, asked, seed, rounds, upperHz])
+    return own ? pickedMatch.mode : 'off'
+  }, [preferredMatch, pickedMatch, asked, seed, rounds])
 
   const [test, setTrial] = useState<Trial | null>(null)
   const [requestedChannel, setChannel] = useState<Channel>(0), [heard, setHeard] = useState(0)
@@ -555,8 +557,8 @@ export function Music({ session, update, correction, rawPreference, compensation
 
   function changeMatchMode(next: MatchMode) {
     if (matchMode === next) return
-    if (review || guided) setHeard(0)
-    if (asked) return setPickedMatch({ seed, rounds, direction: asked, mode: next })
+    if (review) setHeard(0)
+    if (asked && (next === 'adaptive' || next === 'off')) return setPickedMatch({ seed, rounds, direction: asked, mode: next })
     setPreferredMatch(next)
     // Keep the blind assignment, but hear all sides under the same conditions before voting.
     if (trial && !answered) setHeard(0)
@@ -1090,7 +1092,7 @@ export function Music({ session, update, correction, rawPreference, compensation
           </div>
           {matchMode === 'manual' && !trial && (compare ? diff && !same : direction || review)
             ? <ManualLevel value={manualDb} change={db => {
-              if (review || guided) setHeard(0)
+              if (review) setHeard(0)
               setTrim({ pairKey, db })
               if (db !== 0 && countedManualTrim.current !== pairKey) {
                 countedManualTrim.current = pairKey
@@ -1110,7 +1112,7 @@ export function Music({ session, update, correction, rawPreference, compensation
         {direction && <div className="mu-settings">
           <div>
             {wider === initial ? <strong>Maximum contrast</strong> : <button disabled={!deck.ready} aria-pressed={stronger}
-              onClick={() => { setStronger(!stronger); move(value || (stronger ? 0 : -1)) }}>
+              onClick={() => { setStronger(!stronger); move(value || (stronger ? 0 : -1), true) }}>
               {stronger && <Icon name="check" size={16} />} Stronger contrast
             </button>}
             <small>Make the difference between A and B easier to hear.</small>

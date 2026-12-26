@@ -359,11 +359,11 @@ export function FineTune({ onRangeChange, onSoloPreview, onTry, upperHz, setLaye
   </div>
 
   return <section className="ft" aria-label="Fine tune" data-layer={layer} data-review={!!sweep || undefined} data-solo={solo || undefined}>
-    {sweep ? <p className="ft-guidance">{sweep.guidance}</p> : <p className="ft-guidance">
-      <strong className="lead">Does anything still sound off?</strong>{' '}
-      {ready ? <>Drag across the graph to hear a range on its own. Choose <b>Adjust</b> to tune it in the full mix.</>
+    <p className="ft-guidance">
+      <strong className="lead">{sweep ? 'Is any correction too strong?' : 'Does anything still sound off?'}</strong>{' '}
+      {sweep ? sweep.guidance : ready ? <>Drag across the graph to hear a range on its own. Choose <b>Adjust</b> to tune it in the full mix.</>
         : 'Choose music above to hear a range on its own and adjust it in the full mix.'}
-    </p>}
+    </p>
     {result}
     <FrequencyPlot key={sweep ? 'review' : 'range'} {...plot} range={displayRange} committedRange={range}
       onRangeChange={change} onRangePreview={previewRange} onPreviewEnd={clearPreview} sweep={sweep} left={sweep ? review.options : layers} hasBase={hasBase}

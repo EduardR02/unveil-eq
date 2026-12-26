@@ -243,6 +243,7 @@ export function Music({ session, update, correction, rawPreference, compensation
   const wasChoosing = useRef(false)
   const [stronger, setStronger] = useState(false)
   const [value, setValue] = useState(0)
+  const [recall, setRecall] = useState<number | null>(null)
   // Never audition a pending choice on a different stage, even before effect cleanup.
   const outside = upperHz !== undefined && !!pending?.range && pending.range.lowHz >= upperHz
   const probe = !outside && (onBalance || fine) && pending?.fineTune === fine ? pending : null
@@ -460,7 +461,7 @@ export function Music({ session, update, correction, rawPreference, compensation
   useLayoutEffect(() => {
     // Never carry an unfinished comparison into a different stage.
     setProbe(null)
-    setValue(0); setStronger(false)
+    setValue(0); setStronger(false); setRecall(null)
   }, [fine, onBalance])
   useLayoutEffect(() => {
     // A changed mix or frequency limit needs a fresh question. Changing the
@@ -562,7 +563,7 @@ export function Music({ session, update, correction, rawPreference, compensation
     try { localStorage.setItem(matchKey, next) } catch { /* Still applies to this session. */ }
   }
   function preview(next: Probe | null) {
-    setProbe(next); setChecking(null); setStronger(false); setValue(0)
+    setProbe(next); setChecking(null); setStronger(false); setValue(0); setRecall(null)
     setHeard(0)
   }
   function closePad() {
@@ -657,12 +658,15 @@ export function Music({ session, update, correction, rawPreference, compensation
     if (!pair.includes(1) && !unchanged) setPair([profiles[4].curve ? 4 : 0, 1])
     go('Compare')
   }
-  function move(t: number) {
+  function move(t: number, endpoint = false) {
+    // Switching A → B → slider must return to the last deliberate setting,
+    // not to the first endpoint.
+    if (guided) setRecall(endpoint ? recall ?? value : null)
     setValue(Math.round(clamp(t, -1, 1) * 100) / 100)
     if (!deck.playing) void deck.start()
   }
   function playSide(t: number) {
-    if (!review) return move(t)
+    if (!review) return move(t, true)
     if (!reviewReady) return
     if (deck.live) return move(t)
     setValue(t)
@@ -756,6 +760,8 @@ export function Music({ session, update, correction, rawPreference, compensation
       if (compare) listen(key === 'a' ? 0 : key === 'b' ? 1 : 2)
       else if (pad) { setHearSaved(key === 'a'); void deck.start() }
       else if (direction || review) playSide(key === 'a' ? -1 : 1)
+    } else if (guided && deck.ready && key === 's' && recall !== null) {
+      if (!e.repeat) { clearPointerFocus(); move(recall) }
     } else if (deck.ready && !target.closest('input[type=range],[role=slider]')) {
       if ((direction || review && !review.guided && reviewReady) && key === '0') { clearPointerFocus(); move(0) }
       else if (!deck.solo && !e.shiftKey && (key === 'arrowleft' || key === 'arrowright')) {
@@ -817,7 +823,7 @@ export function Music({ session, update, correction, rawPreference, compensation
       </button>
     </>)}
   </div>
-  const keys = deck.hasSource && <span className="mu-keys"><kbd>Space</kbd> {deck.live ? 'Mute' : 'Play'} <kbd data-side="A">A</kbd><kbd data-side="B">B</kbd>{abx && <kbd>X</kbd>} Switch</span>
+  const keys = deck.hasSource && <span className="mu-keys"><kbd>Space</kbd> {deck.live ? 'Mute' : 'Play'} <kbd data-side="A">A</kbd><kbd data-side="B">B</kbd>{abx && <kbd>X</kbd>} Switch{guided && <> <kbd>S</kbd> Back to slider</>}</span>
   const heardAll = heard === (abx ? 7 : 3)
   const playlist = <a className="button ghost mu-exit" {...playlistLink}><Icon name="music" size={17} /> Playlist</a>
   // Space controls playback after a pointer click, but activates a button reached by Tab.
@@ -974,7 +980,7 @@ export function Music({ session, update, correction, rawPreference, compensation
           <p aria-live="polite">{range ? 'Listen to how this range fits with the rest of the music.' : region && cues[region.kind][region.variant]}</p>
         </div>
       </div>
-      <BalanceSlider value={value} move={move} ready={deck.ready} />
+      <BalanceSlider value={value} move={move} play={playSide} ready={deck.ready} />
       <div className="row mu-decide">
         <div>{playback}
           <small>{firstRound ? <>Try A and B, then slide to the sound you <strong className="mu-preference">prefer, even if it’s less familiar.</strong></>
@@ -982,7 +988,9 @@ export function Music({ session, update, correction, rawPreference, compensation
             : 'Keep center if it sounds best or you can’t decide.'}</small>
         </div>
         <div className="row mu-actions">
-          {fine && <button className="ghost" onClick={() => preview(null)}>Cancel</button>}
+          {fine ? <button className="ghost" onClick={() => preview(null)}>Cancel</button>
+            : <button disabled={!deck.ready || recall === null || recall === value} aria-keyshortcuts="S"
+              onClick={() => recall !== null && move(recall)}>Back to slider</button>}
           <button className="primary" onClick={save} disabled={!canChoose}>
             {fine ? 'Save change' : value ? 'Save choice' : 'Keep center'} <Icon name="check" size={17} />
           </button>

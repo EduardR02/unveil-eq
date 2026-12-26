@@ -4,7 +4,7 @@ import { MusicFilter, outputGain, renderPink, renderSweep, soloSections, spliceL
 import { pinkKnee, pinkRate, pinkTable } from './pink'
 import { fraction, pitch } from './sweep-time'
 import { passagePower, type PassageIndex } from './passage'
-import { matchLoop, playbackTrim, usesMusicMatch, type Comparison, type Match, type Setting } from './loudness'
+import { linearPeak, matchLoop, playbackTrim, usesMusicMatch, volumeLimit, type Comparison, type Match, type Setting } from './loudness'
 import { LiveSpectrum, type LiveState } from './liveMatch'
 import { LIVE_SILENCE_RMS, LiveRecorder } from './liveRing'
 
@@ -446,8 +446,8 @@ function ceiling(ctx: AudioContext) {
   const node = ctx.createWaveShaper()
   const transfer = new Float32Array(4097)
   for (let i = 0; i < transfer.length; i++) {
-    const x = i / 512 - 4
-    transfer[i] = Math.abs(x) <= 0.8 ? x : Math.sign(x) * (0.8 + 0.2 * Math.tanh((Math.abs(x) - 0.8) * 5))
+    const x = i / 512 - 4, over = Math.abs(x) - linearPeak
+    transfer[i] = over <= 0 ? x : Math.sign(x) * (linearPeak + (1 - linearPeak) * Math.tanh(over / (1 - linearPeak)))
   }
   node.curve = transfer
   return node
@@ -570,7 +570,14 @@ export class Player {
 
   setVolume(value: number): void {
     this.volume = outputGain(value)
-    if (this.audio) this.master.gain.setTargetAtTime(this.volume / 4, this.audio.currentTime, 0.006)
+    if (this.audio) this.level(0.006)
+  }
+
+  // Sweeps and matched music keep their own headroom.
+  private level(time = 0.02) {
+    const voice = this.current
+    const limit = voice?.kind === 'music' || voice?.kind === 'live' ? volumeLimit(voice.signal.bank.match, voice.signal.eq.peak) : Infinity
+    this.master.gain.setTargetAtTime(Math.min(this.volume, limit) / 4, this.context.currentTime, time)
   }
 
   // Use the device's output clock, not the render head, which may be many
@@ -649,6 +656,7 @@ export class Player {
     if (voice.kind === 'music') this.pausedAt = this.position
     this.current = undefined
     this.fadeOut(voice, this.context.currentTime)
+    this.level()
     this.sleepWhenIdle()
   }
 
@@ -794,6 +802,7 @@ export class Player {
     source.start(when, frame / rate)
     if (outgoing) this.fadeOut(outgoing, when, undefined, end)
     this.current = { ...voice, kind: 'sweep', signal, clock, repeat }
+    this.level()
   }
 
   scrub(hz: number, curve: Curve, ceilingPeak: number, signal: SweepSignal = 'sine', right?: Curve): void {
@@ -897,6 +906,7 @@ export class Player {
     if (continuing && old.source.buffer === excerpt.loop) {
       // A new comparison can keep the same manually selected passage.
       old.signal.bank.rematch(match, curve, right)
+      this.level()
       this.tune(curve, right, alternate)
       return
     }
@@ -928,6 +938,7 @@ export class Player {
     source.start(when, offset)
     if (old) this.fadeOut(old, when, signal, end)
     this.current = { ...voice, kind: 'music', signal, from, offset, duration: excerpt.loop.duration }
+    this.level()
     if (continuing && signal === old.signal) this.tune(curve, right, alternate)
   }
 
@@ -939,6 +950,7 @@ export class Player {
         this.current.comparison = comparison
         const bank = this.current.signal.bank
         bank.rematch(matchLoop(this.current.meter.power, comparison, bank), curve, right)
+        this.level()
       }
       this.tune(curve, right, alternate)
       return
@@ -1012,6 +1024,7 @@ export class Player {
       }
     }, meter.intervalMs)
     this.current = voice
+    this.level()
   }
 
   tune(curve: Curve, right?: Curve, alternate?: Setting, blind = false): void {

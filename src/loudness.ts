@@ -12,7 +12,11 @@ export type Comparison = {
 type Power = Spectrum | LoopPower
 export type Match = {
   power: Power; comparison: Comparison; offsetDb: number; anchorDb: number; limitDb: number
+  boostDb?: number // Off and Manual: how much louder than the song a setting can get.
 }
+// Up to here the ceiling in audio.ts leaves samples alone.
+export const linearPeak = 0.8
+
 type Playing = { match: Match; active: Setting & { trimDb: number } }
 
 // One vote per log-frequency sample and ear, independent of the music.
@@ -82,10 +86,18 @@ function offAnchor(power: Power, comparison: Comparison) {
   const { center, a, b, corners = [] } = comparison, settings = [center, a, b, ...corners]
   const peaks = settings.map(({ curve, right }) => alignedPeak(center, curve, right))
   // Without a level to go by, stay below the song master.
-  if (!power.reference) return -Math.max(...peaks)
+  if (!power.reference) return { anchorDb: -Math.max(...peaks), boostDb: 0 }
   const anchor = adaptiveAnchor(power, comparison)
   const boost = Math.max(...settings.map(({ curve, right }, i) => peaks[i] + anchor - musicTrimDb(power, curve, right)))
-  return Math.min(anchor - Math.max(0, boost - maxBoostDb), maxMusicTrimDb - Math.max(...peaks))
+  const anchorDb = Math.min(anchor - Math.max(0, boost - maxBoostDb), maxMusicTrimDb - Math.max(...peaks))
+  return { anchorDb, boostDb: boost + anchorDb - anchor }
+}
+
+// The highest volume at which nothing in this comparison reaches the ceiling.
+// It's the same for both sides and the whole slider. EQ raises peaks by up to
+// 3.5 dB more than loudness, and by far more in a song mastered without any.
+export function volumeLimit({ boostDb }: Match, songPeak: number) {
+  return boostDb === undefined ? Infinity : linearPeak / (Math.max(0.25, songPeak) * 10 ** ((boostDb + 3.5) / 20))
 }
 
 // Only the playing voice owns this offset. The cached excerpt keeps the
@@ -97,10 +109,10 @@ export function matchLoop(power: Power, comparison: Comparison, playing?: Playin
   if (!usesMusicMatch(comparison.mode)) {
     const { center, a, b } = comparison
     // Slider moves and passage edits do not change the shared level.
-    const anchorDb = old?.power.reference && !usesMusicMatch(old.comparison.mode) &&
+    const level = old?.power.reference && !usesMusicMatch(old.comparison.mode) &&
       old.comparison.center === center && old.comparison.a === a && old.comparison.b === b && old.comparison.corners === comparison.corners
-      ? old.anchorDb : offAnchor(power, comparison)
-    return { power, comparison, anchorDb, offsetDb: 0, limitDb: 0 }
+      ? old : offAnchor(power, comparison)
+    return { power, comparison, anchorDb: level.anchorDb, boostDb: level.boostDb, offsetDb: 0, limitDb: 0 }
   }
   const limitDb = previous?.limitDb ?? (comparison.mode === 'adaptive' ? allowance(comparison.a, comparison.b) : 0)
   const anchorDb = limitDb ? adaptiveAnchor(power, comparison) : 0

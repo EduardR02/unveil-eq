@@ -178,7 +178,8 @@ export type LoopPower = {
 }
 
 // A loop uses the EQ grid directly; a spectrum uses uniformly spaced FFT bins.
-export type Spectrum = LoopPower & { binHz: number }
+// The highest sample is only known for a file.
+export type Spectrum = LoopPower & { binHz: number; peak?: number }
 
 export function measureSpectrum(rate: number, sourceRate: number, left: Float32Array, right?: Float32Array): Spectrum {
   const size = 2 ** Math.ceil(Math.log2(rate / 3))
@@ -244,7 +245,9 @@ export function measureSpectrum(rate: number, sourceRate: number, left: Float32A
     if (right) rightPower[i] *= factor
     reference += leftPower[i] + rightPower[i]
   }
-  return { leftPower, rightPower, reference, binHz }
+  let peak = 0
+  for (const channel of right ? [left, right] : [left]) for (const x of channel) peak = Math.max(peak, Math.abs(x))
+  return { leftPower, rightPower, reference, binHz, peak }
 }
 
 export const maxMusicTrimDb = 24
@@ -304,11 +307,13 @@ export class MusicFilter {
   readonly size: number
   private readonly fft: FFT
   private readonly master: number
+  readonly peak: number // Of the song as it plays without EQ. Assume the worst of a tab.
 
   constructor(private readonly power: Spectrum) {
     this.size = (power.leftPower.length - 1) * 2
     this.fft = new FFT(this.size)
     this.master = Math.min(0.5, 0.06 / Math.sqrt(power.reference))
+    this.peak = this.master * (power.peak ?? 1)
   }
 
   // Real cepstrum -> causal cepstrum -> minimum-phase impulse. This avoids

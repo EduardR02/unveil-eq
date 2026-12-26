@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { flat, hz, type Curve } from '../src/grid'
-import { matchLoop, playbackTrim, type Comparison, type Match, type MatchMode, type Setting } from '../src/loudness'
-import type { LoopPower } from '../src/playback-dsp'
+import { matchLoop, playbackTrim, volumeLimit, type Comparison, type Match, type MatchMode, type Setting } from '../src/loudness'
+import { outputGain, type LoopPower } from '../src/playback-dsp'
 import { rangeDirection, widen } from '../src/inference'
 import { previewEQ } from '../src/upperEQ'
 
@@ -48,6 +48,23 @@ test('Off plays the saved EQ as loud as Adaptive, and limits how much louder a b
       expect(louder.vocal).toBeCloseTo(saved.vocal, 8)
     }
   }
+})
+
+test('Off turns the volume down only as far as its loudest setting needs, Adaptive never', () => {
+  const center = { curve: shelf(5) }, a = { curve: shelf(0) }
+  const limit = (mode: MatchMode, boost: number, peak: number) =>
+    volumeLimit(matchLoop(chorus, { mode, center, a, b: { curve: shelf(5 + boost) } }), peak)
+  for (const mode of ['adaptive', 'full'] as const) expect(limit(mode, 5, 0.5)).toBe(Infinity)
+  for (const mode of ['off', 'manual'] as const) {
+    // The default volume, 40%, is never touched.
+    for (const boost of [0, 5, 14]) expect(limit(mode, boost, 0.5)).toBeGreaterThan(outputGain(0.4))
+    expect(limit(mode, 5, 0.4)).toBeLessThan(limit(mode, 1, 0.4))
+    expect(limit(mode, 5, 0.5)).toBeLessThan(limit(mode, 5, 0.4))
+  }
+  // Moving the loop doesn't change it, and neither does the side that plays.
+  const comparison: Comparison = { mode: 'off', center, a, b: { curve: shelf(10) } }
+  const first = matchLoop(chorus, comparison), moved = matchLoop(verse, comparison, playing(first, a.curve))
+  expect(volumeLimit(moved, 0.4)).toBe(volumeLimit(first, 0.4))
 })
 
 test('a boost opposed by a cut needs one shared level at the other two corners of a listening pad', () => {

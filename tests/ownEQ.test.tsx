@@ -11,10 +11,12 @@ function compared(session: Session, eq = toSharedEQ(session)) {
   const shared: SharedProfile = { key: {}, name: 'Mine', description: '', curve: swept, swept }
   let result: Comparison | undefined
   function Probe() {
-    result = useComparison(idCurve, preference(session.choices), null, null, null, null, 'both', false, true, undefined, shared)
+    result = useComparison(idCurve, preference(session.choices), null, null, null, null, 'both', false, true, undefined, shared,
+      session, idCurve, swept)
     return null
   }
   renderToStaticMarkup(<Probe />)
+  expect(result!.profiles.some(p => p.curve && p.name === 'PEQdB Diamond')).toBe(false)
   return result!.pair.map(i => result!.profiles[i].name)
 }
 

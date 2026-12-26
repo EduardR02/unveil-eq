@@ -2,7 +2,7 @@
 
 [Try Unveil EQ](https://unveileq.com/) · [Listening playlist](https://www.youtube.com/playlist?list=PLeL_TpPY9tg8)
 
-You can tune your headphones by ear in about 15 minutes, even if you’ve never used an equalizer.
+You can tune your headphones by ear, even if you’ve never used an equalizer.
 
 During the tone sweep, hold **Space** or **Mark spot** through a sudden jump or dip in volume. Choose **Pink noise** to hear a narrow band of noise around the cursor frequency instead of a single tone. You can also drag across the graph to listen at your own pace. Unveil EQ works out the corrections for you. Then put on a song you know and slide between two versions until the balance sounds right.
 
@@ -10,9 +10,15 @@ During the tone sweep, hold **Space** or **Mark spot** through a sudden jump or 
 
 Use your own music files, or share a tab in desktop Chrome or Edge to listen to a song from [the playlist](https://www.youtube.com/playlist?list=PLeL_TpPY9tg8) or another site. You can loop the last few seconds of tab audio. The loop stays available if you close the music tab.
 
+In **Balance**, you can switch songs on the same slider before saving one choice for the round. Balance combines your choices across rounds to find the sound you prefer.
+
 Without a starting EQ, music plays your sweep corrections exactly as you set them. With one, they start smaller because the starting EQ already corrects part of the same response. Choose **Full · 100%** in Balance to keep the original amounts. If a correction sounds unnatural in music, turn it down in **Fine tune → Review sweep marks**.
 
-Compare the result with your previous EQ and export a parametric EQ preset in Equalizer APO format. To hear what the sweep changed, choose **Without sweep** and **Your tuning** in **Compare**. In a blind test, **Next trial** reshuffles the profiles without stopping playback. Listen to each option on the same passage before voting.
+In **Compare**, try **Without sweep** against **Your tuning** to hear what the sweep changed. To hear whether later Balance rounds helped, look for **Balance · 4 rounds** or **Balance · 8 rounds** in either menu. These options keep your other adjustments and appear only when they give you a different sound. Comparing doesn’t change your tuning.
+
+If your headphones have a **PEQdB Diamond** correction, choose it in either A or B to hear it without Sweep, Balance, manual filters or an imported EQ. You don’t need to change your starting sound.
+
+You can also compare with your previous EQ and export a parametric EQ preset in Equalizer APO format. In a blind test, **Next trial** reshuffles the profiles without stopping playback. Listen to each option on the same passage before voting.
 
 To match loudness by ear, open **Listening options → Manual**. Switch between A and B on the same passage and adjust the slider until they sound equally loud. In **Compare**, do this in **Listen** before starting a blind test. The adjustment affects playback only, not your exported EQ.
 

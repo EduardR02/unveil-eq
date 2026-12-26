@@ -8,7 +8,8 @@ import { Music } from './Music'
 import { Export } from './Export'
 import { ResearchSetting, useResearchEnabled } from './Research'
 import { assets, cloud, countAction, useTraffic } from './traffic'
-import { useComparison, type SharedProfile } from './CompareEQ'
+import { preferenceLayer, useComparison, type SharedProfile } from './CompareEQ'
+import { useDiamondReference } from './useDiamondReference'
 import { ModelPicker, useKnownModel } from './ModelPicker'
 import { TryEQs } from './TryEQs'
 import { ownGraph, sharedSession, triedCurve, tryEQs, type TriedEQ } from './sharedSession'
@@ -24,7 +25,7 @@ import { coalesceSave, openSessions, stale, writeFailed, type SaveMode, type Ses
 import { preference } from './inference'
 import { limitEQ } from './upperEQ'
 import { initialVolume } from './audio'
-import { add, clamp } from './grid'
+import { clamp } from './grid'
 import { emptyLayer, exportPlan, rememberFit, type FitLookup, type FitRequest, type FitResult, type Scope } from './peq'
 import { createManualLayer, type ManualFilter } from './manual'
 import { saveTheme, storedTheme } from './theme'
@@ -109,7 +110,7 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
     ? { correction: baseline ?? idCurve, compensation: idCurve } : reviewedLayers(session, base, upperHz),
     [baseline, base, session.startingTarget, sweeping, session.marks, session.sweepMode, session.reviews, session.reviews?.length ? session.choices : null, upperHz])
   const rawPreference = useMemo(() => preference(session.choices), [session.choices])
-  const preferred = useMemo(() => limitEQ(compensation === idCurve ? rawPreference : add(rawPreference, compensation), upperHz),
+  const preferred = useMemo(() => preferenceLayer(rawPreference, compensation, upperHz),
     [rawPreference, compensation, upperHz])
   // Drag previews share the normal listening path, never the fit workers,
   // saved session or exported preset until the pointer is released.
@@ -154,8 +155,9 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
       description: [made, by && `by ${by}`.replaceAll(' ', '\u00a0')].filter(Boolean).join(' '),
     }
   }, [tried, sweep, session.marks, session.reviews, session.sweepMode, fit, upperHz])
+  const diamond = useDiamondReference(session, baseline, compare && !trying, upperHz)
   const comparison = useComparison(corrected, preferred, manual.gain, compiled, baseline, shown ? go : null, scope, !!session.reviews?.length, compare, imported?.stereo,
-    trying ? shared : undefined)
+    trying ? shared : undefined, session, compensation, diamond)
   useEffect(() => {
     if (!compare && !exporting) setScope('both')
   }, [compare, exporting])
@@ -455,7 +457,7 @@ function App({ store }: { store: SessionStore }) {
           {stats.privacySignal ? <p>Site statistics are off because of your browser’s privacy settings.</p>
             : <label><input type="checkbox" checked={stats.enabled} onChange={stats.toggle} />Include my activity in site statistics</label>}
           <p>We count visits, steps opened and time on screen by day and country, along with coarse device type (desktop or mobile), whether tab audio capture is available, and the referring site’s domain (without page paths).</p>
-          <p>We also count which starting sound you use (no EQ, Diamond, imported or saved EQ), feature actions (such as pink noise sweeps, manual filters, blind tests or export mode) and technical errors (such as audio or file decode failures). These counts are batched periodically and don’t include your EQ, even when research sharing is on.</p>
+          <p>We also count which starting sound you use (no EQ, PEQdB Diamond, imported or saved EQ), feature actions (such as pink noise sweeps, manual filters, blind tests or export mode) and technical errors (such as audio or file decode failures). These counts are batched periodically and don’t include your EQ, even when research sharing is on.</p>
           <p>To avoid counting you twice, this browser remembers the last day you used each feature. Turning statistics off clears those dates and discards any unsent counts. We don’t store user IDs or IP addresses in the statistics.</p>
           <p>Music counts cover files, tab playback, captured loops and clicks on featured tracks and the playlist. We don’t collect file names, tab titles or browsing history.</p>
           <p>Loading a headphone measurement requests it from GitHub.</p>

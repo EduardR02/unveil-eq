@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test'
 import { correctionFor, diamondTarget } from '../src/diamond'
-import { add, at, flat, hz, index, N, type Curve } from '../src/grid'
-import { preference, type Choice, type Mark } from '../src/inference'
+import { add, at, flat, hz, index, N, OCT, type Curve } from '../src/grid'
+import { preference, propose, type Choice, type Mark } from '../src/inference'
 import { createManualLayer, type ManualFilter } from '../src/manual'
 import { alignedResponse } from '../src/measurement'
 import { decodeSession, fresh, idCurve, type Session } from '../src/session'
@@ -9,7 +9,7 @@ import { add as addSession, initialLibrary } from '../src/sessions'
 import { eqPath, mainOrigin, newID } from '../src/eqLink'
 import { CookieError, deleteEQ, getEQ, hear, likeEQ, linkedEQ, listEQs, loadOwn, publishEQ, reportEQ, SharedError } from '../src/sharedAPI'
 import { heardOf, isOwn } from '../src/sharedLocal'
-import { carryOver, graphOf, graphPoints, pack, safeCurve, sharedCurve, withinLimits, type SharedDetail, type SharedEQ } from '../src/sharedEQ'
+import { carryOver, graphOf, graphPoints, pack, safeCurve, sharedCurve, unpack, withinLimits, type SharedDetail, type SharedEQ } from '../src/sharedEQ'
 import { adjusted, graphCurve, graphDistance, MeasurementError, ownGraph, publishProblem, sharedSession, toSharedEQ, triedCurve, tryOn, type TriedEQ } from '../src/sharedSession'
 import { reviewedLayers } from '../src/sweepReview'
 import { limitEQ } from '../src/upperEQ'
@@ -402,4 +402,22 @@ test('notices when the browser blocks the cookie', async () => {
 test('links use the main address, and local copies keep their own', () => {
   expect(mainOrigin('https://unveil-eq.lightconelabs.workers.dev')).toBe('https://unveileq.com')
   for (const origin of ['https://unveileq.com', 'http://localhost:8791']) expect(mainOrigin(origin)).toBe(origin)
+})
+
+test('a published EQ continues smoothly above the upper limit it was made with', () => {
+  const session: Session = { ...fresh(), name: 'HIFIMAN Ananda Nano', upperHz: 14000 }
+  for (let round = 0; round < 6; round++) {
+    const { direction } = propose(session.choices, 4, session.upperHz)
+    const treble = direction[700] - direction[300]
+    session.choices = [...session.choices, { direction, value: treble > 0 ? 0.8 : -0.8, balance: { version: 3, upperHz: session.upperHz, tracks: [round] } }]
+  }
+  const graph = ownGraph(session)!, shared = unpack(toSharedEQ(session).preference)
+  const limit = Math.ceil(index(14000) - OCT / 12)
+  expect(Math.abs(shared[limit] - shared[300])).toBeGreaterThan(2)
+  for (let i = limit; i < N; i++) expect(Math.abs(shared[i] - shared[i - 1])).toBeLessThan(0.1)
+  for (let i = graph.length - 8; i < graph.length; i++) expect(Math.abs(graph[i] - graph[i - 1])).toBeLessThan(8)
+  // The author hears the same as before, and nothing above the limit.
+  const played = limitEQ(shared, 14000)
+  expect(played.slice(0, limit)).toEqual(shared.slice(0, limit))
+  expect(played.slice(Math.ceil(index(14000))).every(db => db === 0)).toBe(true)
 })

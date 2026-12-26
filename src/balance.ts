@@ -175,9 +175,7 @@ function replayAll(history: Choice[]) {
       for (let i = 0, n = 0; i < size; i++) {
         const step = k[i] * shrink
         for (let j = 0; j < size; j++) K[n++] -= step * k[j]
-        // Never store a change above the hearing limit of this answer. It
-        // would surface if the limit is raised later.
-        if (w[i]) mean[i] += gain * (k[i] - common)
+        mean[i] += gain * (k[i] - common)
       }
     }
     models = [...models, ...ignoring].sort((a, b) => b.weight - a.weight).slice(0, 60)
@@ -190,7 +188,9 @@ function replayAll(history: Choice[]) {
     // Relative to this decision's estimate, not the played curve: gain that
     // was clipped never becomes a pending edit.
     for (const { mean } of models) for (let i = 0; i < size; i++) mean[i] -= line[i]
-    const change = expand(line, balance.upperHz)
+    // The upper limit decides what counts as evidence, not where the curve ends.
+    // Above it this is the best guess from below. The app cuts it off on top.
+    const change = expand(line)
     next.set(curve)
     move(next, change, Math.min(1, 7 / peak(change)))
     // The soft knee and re-centering can change the largest step.

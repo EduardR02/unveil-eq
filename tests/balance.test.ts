@@ -155,14 +155,18 @@ describe('sessions that began with untagged answers', () => {
   })
 })
 
-test('raising the hearing limit never reveals a change from earlier answers', () => {
+test('the curve runs smoothly past the hearing limit, back toward the starting sound', () => {
   const history: Choice[] = []
   for (let i = 0; i < 3; i++) history.push({ direction: propose(history, 4, 8000).direction, value: 0.6, balance: { ...balance, upperHz: 8000 } })
-  const above = (choices: Choice[]) => peak(preference(choices).filter((_, i) => hz(i) >= 8000))
-  expect(above(history)).toBeLessThan(1e-9)
+  const earlier = preference(history), limit = at(earlier, 8000) - at(earlier, 700), top = at(earlier, 20000) - at(earlier, 700)
+  expect(Math.abs(limit)).toBeGreaterThan(1)
+  expect(top / limit).toBeGreaterThan(0)
+  expect(top / limit).toBeLessThan(1)
+  for (let i = 1; i < N; i++) if (hz(i) > 7000) expect(Math.abs(earlier[i] - earlier[i - 1])).toBeLessThan(0.1)
+  // New answers can still change what was hidden before.
   const { direction } = propose(history, 4)
-  expect(above([...history, { direction, value: 0, balance }])).toBeLessThan(0.4)
-  expect(above([...history, { direction, value: 0.3, balance }])).toBeGreaterThan(0.5)
+  const later = preference([...history, { direction, value: 0.3, balance }])
+  expect(peak(later.map((db, i) => hz(i) < 8000 ? 0 : db - earlier[i]))).toBeGreaterThan(0.5)
 })
 
 test('no answer moves the sound more than 7 dB or past 12 dB, and reading a history never changes it', () => {

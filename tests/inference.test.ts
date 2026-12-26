@@ -439,7 +439,6 @@ describe('continuous preference search', () => {
     }
     const result = preference(history)
     expect(Math.abs(at(result, 6000) - at(result, 50))).toBeGreaterThan(1)
-    expect(peak(result.filter((_, i) => hz(i) >= upperHz))).toBeLessThan(1e-8)
     expect(history.length).toBeLessThan(roundLimit)
   })
 

@@ -275,8 +275,10 @@ export function balanceSelector(review: ReviewSelector, focus: ArrayLike<number>
   }
   const current = choose(a.curve.map((db, i) => (b.curve[i] - db) / 2), previous)
   const loop = current?.loop ?? fallback()
-  function support(direction: number[]) {
-    const same = direction === focus || direction.every((db, i) => db === focus[i])
+  // The audition always uses the rendered endpoints on this loop. Only
+  // ranking future questions supplies a candidate direction.
+  function support(direction?: number[]) {
+    const same = !direction || direction === focus || direction.every((db, i) => db === focus[i])
     return (same ? current : choose(direction, loop))?.support ?? 0
   }
   return { loop, support }

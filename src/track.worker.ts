@@ -11,9 +11,9 @@ self.onmessage = ({ data: { sampleRate, channels, tail } }: MessageEvent<Samples
   if (tail) {
     for (let i = 0; i < channels.length; i++) channels[i] = joinChannel(channels[i], tail[i])
   }
-  const power = measureSpectrum(sampleRate, sampleRate, channels[0], channels[1])
-  const passages = buildPassages(sampleRate, channels[0], channels[1])
   const analysis = analyze(sampleRate, channels)
+  const power = measureSpectrum(sampleRate, sampleRate, channels[0], channels[1], analysis.wave.rawPeak)
+  const passages = buildPassages(sampleRate, channels[0], channels[1])
   const transfer = [power.leftPower.buffer, passages.sums.buffer, passages.levels.buffer, passages.energy.buffer]
   if (power.rightPower !== power.leftPower) transfer.push(power.rightPower.buffer)
   transfer.push(analysis.wave.peaks.buffer, analysis.wave.rms.buffer)

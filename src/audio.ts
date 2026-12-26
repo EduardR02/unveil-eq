@@ -227,10 +227,12 @@ class EQBank {
   private alternate?: Branch
   private fade?: ProfileFade
   private position: number | null
+  private limit: number
 
   constructor(private readonly input: GainNode, output: GainNode, private readonly eq: MusicFilter,
-    public match: Match, gain: number, curve: Curve, right?: Curve, alternate?: Setting) {
+    public match: Match, private volume: number, gain: number, curve: Curve, right?: Curve, alternate?: Setting) {
     this.position = alternate ? null : match.comparison.position ?? null
+    this.limit = volumeLimit(match, eq)
     if (alternate) {
       this.mix = input.context.createGain()
       this.active = this.branch(this.mix, 1, curve, right)
@@ -256,10 +258,24 @@ class EQBank {
     filter.normalize = false
     filter.buffer = impulse
     const trim = ctx.createGain(), trimDb = playbackTrim(match, curve, right, bakedDb, this.position)
-    trim.gain.value = 10 ** ((trimDb - bakedDb) / 20)
+    trim.gain.value = this.gain(trimDb, bakedDb)
     mix.gain.value = gain
     input.connect(filter).connect(trim).connect(mix).connect(output)
     return { filter, mix, trim, bakedDb, trimDb, curve, right }
+  }
+
+  // Ramp the product, not two factors that can overshoot when one rises
+  // faster than the other falls. A fresh bank starts at its final gain;
+  // an outgoing bank never inherits the next voice's volume allowance.
+  private gain(db: number, bakedDb: number) {
+    return Math.min(this.volume, this.limit) * 10 ** ((db - bakedDb) / 20) / 4
+  }
+
+  setVolume(volume: number) {
+    if (this.volume === volume) return
+    this.volume = volume
+    this.level(this.active, 0.006)
+    if (this.alternate) this.level(this.alternate, 0.006)
   }
 
   // A new loop changes only relative gain. Keep the live convolvers (and
@@ -270,7 +286,7 @@ class EQBank {
     const { comparison } = match
     const sameComparison = comparison === old.comparison
     this.match = match
-    if (sameComparison && !usesMusicMatch(comparison.mode)) return
+    this.limit = volumeLimit(match, this.eq)
     // An outgoing filter still represents its own blend until it fades out.
     // Reuse it at the new position only when its response is unchanged.
     const position = comparison.position
@@ -283,17 +299,21 @@ class EQBank {
     const manualEdit = comparison.mode === 'manual' && old.comparison.mode === 'manual' &&
       comparison.center === old.comparison.center && match.anchorDb === old.anchorDb
     const time = sameComparison || manualEdit ? 0.012 : 0.1
-    this.level(this.active, time)
-    if (this.alternate) this.level(this.alternate, time)
+    this.level(this.active, time, old)
+    if (this.alternate) this.level(this.alternate, time, old)
   }
 
-  private level(branch: Branch, time: number) {
-    const db = playbackTrim(this.match, branch.curve, branch.right, undefined, this.position)
-    if (Math.abs(db - branch.trimDb) < 1e-8) return
-    branch.trimDb = db
+  private level(branch: Branch, time: number, previous?: Match) {
+    if (previous) {
+      const db = playbackTrim(this.match, branch.curve, branch.right, undefined, this.position)
+      if (previous.peakDb === this.match.peakDb && Math.abs(db - branch.trimDb) < 1e-8) return
+      branch.trimDb = db
+    }
     const now = this.input.context.currentTime
-    const gain = 10 ** ((db - branch.bakedDb) / 20)
-    if (branch !== this.active && (!this.fade || now >= this.fade.end)) {
+    const gain = this.gain(branch.trimDb, branch.bakedDb)
+    // A silent profile can take its new match immediately. A volume
+    // gesture, like the old common master, must ramp both sides together.
+    if (previous && branch !== this.active && (!this.fade || now >= this.fade.end)) {
       branch.trim.gain.cancelScheduledValues(now).setValueAtTime(gain, now)
     } else {
       branch.trim.gain.setTargetAtTime(gain, now, time)
@@ -366,7 +386,7 @@ class Monitor {
   private wet?: { filters: BiquadFilterNode[]; mix: GainNode }
   private release?: number
 
-  constructor(private readonly ctx: AudioContext, master: GainNode, range: Solo | null) {
+  constructor(private readonly ctx: AudioContext, master: AudioNode, range: Solo | null) {
     this.input = ctx.createGain()
     this.dry = ctx.createGain()
     this.output = ctx.createGain()
@@ -441,7 +461,7 @@ class Monitor {
 }
 
 // A linear path up to -2 dBFS, soft ceiling for unusually large transients.
-// The master feeds this at 1/4 scale so overs don't hit the shaper's input rail.
+// Music and sweep gains feed this at 1/4 scale to avoid the shaper's input rail.
 function ceiling(ctx: AudioContext) {
   const node = ctx.createWaveShaper()
   const transfer = new Float32Array(4097)
@@ -484,7 +504,8 @@ export class Player {
   private audio?: AudioContext
   private idleTimer?: number
   private suspending?: Promise<void>
-  private master!: GainNode
+  private output!: WaveShaperNode
+  private master!: GainNode // Sweep and scrub volume only.
   private volume = outputGain(initialVolume / 100)
   private current?: Sweep | Scrub | Music | Live
   private pausedAt = 0
@@ -512,7 +533,8 @@ export class Player {
       const ctx = this.audio = new AudioContext({ latencyHint: 'interactive' })
       this.master = ctx.createGain()
       this.master.gain.value = this.volume / 4
-      this.master.connect(ceiling(ctx)).connect(ctx.destination)
+      this.output = ceiling(ctx)
+      this.master.connect(this.output).connect(ctx.destination)
     }
     return this.audio
   }
@@ -570,14 +592,10 @@ export class Player {
 
   setVolume(value: number): void {
     this.volume = outputGain(value)
-    if (this.audio) this.level(0.006)
-  }
-
-  // Sweeps and matched music keep their own headroom.
-  private level(time = 0.02) {
+    if (!this.audio) return
+    this.master.gain.setTargetAtTime(this.volume / 4, this.audio.currentTime, 0.006)
     const voice = this.current
-    const limit = voice?.kind === 'music' || voice?.kind === 'live' ? volumeLimit(voice.signal.bank.match, voice.signal.eq.peak) : Infinity
-    this.master.gain.setTargetAtTime(Math.min(this.volume, limit) / 4, this.context.currentTime, time)
+    if (voice?.kind === 'music' || voice?.kind === 'live') voice.signal.bank.setVolume(this.volume)
   }
 
   // Use the device's output clock, not the render head, which may be many
@@ -656,7 +674,6 @@ export class Player {
     if (voice.kind === 'music') this.pausedAt = this.position
     this.current = undefined
     this.fadeOut(voice, this.context.currentTime)
-    this.level()
     this.sleepWhenIdle()
   }
 
@@ -802,7 +819,6 @@ export class Player {
     source.start(when, frame / rate)
     if (outgoing) this.fadeOut(outgoing, when, undefined, end)
     this.current = { ...voice, kind: 'sweep', signal, clock, repeat }
-    this.level()
   }
 
   scrub(hz: number, curve: Curve, ceilingPeak: number, signal: SweepSignal = 'sine', right?: Curve): void {
@@ -906,7 +922,6 @@ export class Player {
     if (continuing && old.source.buffer === excerpt.loop) {
       // A new comparison can keep the same manually selected passage.
       old.signal.bank.rematch(match, curve, right)
-      this.level()
       this.tune(curve, right, alternate)
       return
     }
@@ -924,8 +939,8 @@ export class Player {
       signal.bank.rematch(match, curve, right)
     } else {
       const input = this.context.createGain()
-      const monitor = new Monitor(this.context, this.master, this.solo)
-      const bank = new EQBank(input, monitor.input, excerpt.eq, match, 1, curve, right, alternate)
+      const monitor = new Monitor(this.context, this.output, this.solo)
+      const bank = new EQBank(input, monitor.input, excerpt.eq, match, this.volume, 1, curve, right, alternate)
       signal = { input, eq: excerpt.eq, bank, monitor, changing: false }
       when = playbackStart(this.context)
       // An encoding switch needs a new EQ bank but follows the same song clock.
@@ -938,7 +953,6 @@ export class Player {
     source.start(when, offset)
     if (old) this.fadeOut(old, when, signal, end)
     this.current = { ...voice, kind: 'music', signal, from, offset, duration: excerpt.loop.duration }
-    this.level()
     if (continuing && signal === old.signal) this.tune(curve, right, alternate)
   }
 
@@ -950,7 +964,6 @@ export class Player {
         this.current.comparison = comparison
         const bank = this.current.signal.bank
         bank.rematch(matchLoop(this.current.meter.power, comparison, bank), curve, right)
-        this.level()
       }
       this.tune(curve, right, alternate)
       return
@@ -971,8 +984,8 @@ export class Player {
     splitter.connect(rightAnalyser, 1)
     const eq = tap?.eq ?? new MusicFilter(meter.base)
     const input = ctx.createGain()
-    const monitor = new Monitor(ctx, this.master, this.solo)
-    const bank = new EQBank(input, monitor.input, eq, matchLoop(meter.power, comparison, tap?.paused), 1, curve, right, alternate)
+    const monitor = new Monitor(ctx, this.output, this.solo)
+    const bank = new EQBank(input, monitor.input, eq, matchLoop(meter.power, comparison, tap?.paused), this.volume, 1, curve, right, alternate)
     if (tap) tap.paused = undefined
     const signal: Signal = { input, eq, bank, monitor, changing: false }
     source.connect(gate).connect(input)
@@ -1024,7 +1037,6 @@ export class Player {
       }
     }, meter.intervalMs)
     this.current = voice
-    this.level()
   }
 
   tune(curve: Curve, right?: Curve, alternate?: Setting, blind = false): void {
@@ -1037,7 +1049,7 @@ export class Player {
     // A different profile needs a fresh filter. Bound rapid
     // edits to two banks, retaining only the latest outstanding request.
     if (music.changing) { music.pending = { curve, right, alternate, blind }; return }
-    const next = new EQBank(music.input, music.monitor.input, music.eq, old.match, 0, curve, right, alternate)
+    const next = new EQBank(music.input, music.monitor.input, music.eq, old.match, this.volume, 0, curve, right, alternate)
     music.bank = next
     music.changing = true
     const start = this.context.currentTime + 0.01, end = start + EQ_FADE

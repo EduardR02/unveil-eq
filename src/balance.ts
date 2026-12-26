@@ -152,9 +152,8 @@ function replayAll(history: Choice[]) {
     // for up to two answers. Later answers decide which one holds.
     const ignoring: typeof models = [], wrong = doubt(heard.length, value)
     for (const model of models) {
-      if (model.ignored < 2) ignoring.push({ ...model, mean: model.mean.slice(), ignored: model.ignored + 1,
+      if (model.ignored < 2) ignoring.push({ ...model, K: model.K.slice(), mean: model.mean.slice(), ignored: model.ignored + 1,
         weight: model.weight * wrong * (edge ? 0.1 : 1.3 / travel) })
-      model.K = model.K.slice()
       model.weight *= 1 - wrong
     }
     for (const model of models) {

@@ -3,29 +3,35 @@ import { clamp, hz, N } from './grid'
 
 export const passageSeconds = 12
 
-export type WaveLevels = { peaks: Float32Array<ArrayBuffer>; rms: Float32Array<ArrayBuffer> }
+export type WaveLevels = {
+  peaks: Float32Array<ArrayBuffer>; rms: Float32Array<ArrayBuffer>
+  rawPeak: number
+}
 
 function waveform(channels: Float32Array[]): WaveLevels {
   // Two bins per CSS pixel at full width. Keep the attack and the body of
   // each sound separate, even when a limiter has flattened the peaks.
   const length = channels[0].length, bins = Math.min(length, 2240)
   const peaks = new Float32Array(bins), rms = new Float32Array(bins)
-  let start = 0
+  let start = 0, rawPeak = 0
   for (let b = 0; b < bins; b++) {
     const end = Math.floor((b + 1) * length / bins)
     let peak = 0, power = 0
-    for (const data of channels) {
+    for (let c = 0; c < channels.length; c++) {
+      const data = channels[c]
       for (let i = start; i < end; i++) {
         const sample = data[i]
         peak = Math.max(peak, Math.abs(sample))
         power += sample * sample
       }
+      // The spectrum uses only L/R, before display clamping.
+      if (c < 2) rawPeak = Math.max(rawPeak, peak)
     }
     peaks[b] = Math.min(1, peak)
     rms[b] = Math.min(1, Math.sqrt(power / ((end - start) * channels.length)))
     start = end
   }
-  return { peaks, rms }
+  return { peaks, rms, rawPeak }
 }
 
 export type Analysis = {

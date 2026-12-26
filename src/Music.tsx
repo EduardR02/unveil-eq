@@ -65,6 +65,30 @@ function preferredMatchMode(): MatchMode {
   } catch { return 'adaptive' }
 }
 
+export function useMatchMode(rounds: number, question?: number[], upperHz?: number) {
+  const [preferred, setPreferred] = useState(preferredMatchMode)
+  // Matching a bass boost can turn the vocals down. With Adaptive as the
+  // default, leave bass questions Off unless explicitly asked to match one.
+  const bass = useMemo(() => question && bassOnly(question, upperHz) ? question : undefined, [question, upperHz])
+  const [adaptive, setAdaptive] = useState<{ rounds: number; direction: number[] }>()
+  const matchMode = useMemo(() => {
+    if (!bass || preferred !== 'adaptive') return preferred
+    const own = adaptive?.rounds === rounds && adaptive.direction.every((db, i) => db === bass[i])
+    return own ? 'adaptive' : 'off'
+  }, [preferred, adaptive, bass, rounds])
+
+  function chooseMatch(next: MatchMode) {
+    // When returning from another default, Adaptive must apply here too.
+    if (bass && (next === 'adaptive' || next === 'off')) {
+      setAdaptive(next === 'adaptive' ? { rounds, direction: bass } : undefined)
+      if (preferred === 'adaptive') return
+    }
+    setPreferred(next)
+    try { localStorage.setItem(matchKey, next) } catch { /* Still applies to this session. */ }
+  }
+  return { matchMode, chooseMatch }
+}
+
 const cues = {
   low: ['Listen to the weight of the bass.', 'Listen for the punch of the kick drum.', 'Listen to the deepest bass notes.'],
   mid: ['Listen for fullness in voices or guitars.', 'How clearly can you hear the words?', 'How close does the singer sound?'],
@@ -302,18 +326,7 @@ export function Music({ session, update, correction, rawPreference, compensation
   const adjustment = fine && (probe ?? (last?.fineTune && last))
   const repeatBlocked = upperHz !== undefined && !!last?.range && last.range.lowHz >= upperHz
   const adjustmentLabel = useMemo(() => adjustment && adjustmentName(adjustment), [adjustment])
-  const [preferredMatch, setPreferredMatch] = useState(preferredMatchMode)
-  // Adaptive turns everything else down to make up for a bass boost, which is
-  // distracting when the bass is all that changes. So bass rounds use Off
-  // instead. Switching between these two there belongs to that question alone.
-  // Any other pick becomes the default.
-  const asked = onBalance && initial && preferredMatch === 'adaptive' && bassOnly(initial, upperHz) ? initial : undefined
-  const [pickedMatch, setPickedMatch] = useState<{ rounds: number; direction: number[]; mode: MatchMode }>()
-  const matchMode = useMemo(() => {
-    if (!asked) return preferredMatch
-    const own = pickedMatch?.rounds === rounds && pickedMatch.direction.every((db, i) => db === asked[i])
-    return own ? pickedMatch.mode : 'off'
-  }, [preferredMatch, pickedMatch, asked, rounds])
+  const { matchMode, chooseMatch } = useMatchMode(rounds, onBalance ? initial : undefined, upperHz)
 
   const [test, setTrial] = useState<Trial | null>(null)
   const [requestedChannel, setChannel] = useState<Channel>(0), [heard, setHeard] = useState(0)
@@ -403,7 +416,7 @@ export function Music({ session, update, correction, rawPreference, compensation
   }, [curve, selected?.right, stereo, endpoints, listeningPair])
   const deck = useDeck(active && !!curve && !idle, muted, resume, playing.curve, focus ?? idCurve, match, playing.right,
     exploring ? selection : null, alternate, firstRound && !complete && !last && !manual, !!review || !!pad, pad?.vertical, blindCue)
-  const support = useMemo(() => guided && deck.balanceSupport?.(guided), [guided, deck.balanceSupport])
+  const support = deck.balanceSupport?.()
   const soloActive = useRef(false)
   soloActive.current = deck.solo
   const previewSolo = useCallback((range: ChoiceRange) => {
@@ -557,11 +570,9 @@ export function Music({ session, update, correction, rawPreference, compensation
   function changeMatchMode(next: MatchMode) {
     if (matchMode === next) return
     if (review) setHeard(0)
-    if (asked && (next === 'adaptive' || next === 'off')) return setPickedMatch({ rounds, direction: asked, mode: next })
-    setPreferredMatch(next)
+    chooseMatch(next)
     // Keep the blind assignment, but hear all sides under the same conditions before voting.
     if (trial && !answered) setHeard(0)
-    try { localStorage.setItem(matchKey, next) } catch { /* Still applies to this session. */ }
   }
   function preview(next: Probe | null) {
     setProbe(next); setChecking(null); setStronger(false); setValue(0); setRecall(null)

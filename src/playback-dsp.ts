@@ -181,7 +181,7 @@ export type LoopPower = {
 // The highest sample is only known for a file.
 export type Spectrum = LoopPower & { binHz: number; peak?: number }
 
-export function measureSpectrum(rate: number, sourceRate: number, left: Float32Array, right?: Float32Array): Spectrum {
+export function measureSpectrum(rate: number, sourceRate: number, left: Float32Array, right?: Float32Array, peak?: number): Spectrum {
   const size = 2 ** Math.ceil(Math.log2(rate / 3))
   const binHz = rate / size
   const fft = new FFT(size)
@@ -245,8 +245,12 @@ export function measureSpectrum(rate: number, sourceRate: number, left: Float32A
     if (right) rightPower[i] *= factor
     reference += leftPower[i] + rightPower[i]
   }
-  let peak = 0
-  for (const channel of right ? [left, right] : [left]) for (const x of channel) peak = Math.max(peak, Math.abs(x))
+  // Standalone measurements don't have the waveform's full-sample peak.
+  if (peak === undefined) {
+    peak = 0
+    for (let i = 0; i < left.length; i++) peak = Math.max(peak, Math.abs(left[i]))
+    if (right) for (let i = 0; i < right.length; i++) peak = Math.max(peak, Math.abs(right[i]))
+  }
   return { leftPower, rightPower, reference, binHz, peak }
 }
 
@@ -309,7 +313,7 @@ export class MusicFilter {
   private readonly master: number
   readonly peak: number // Of the song as it plays without EQ. Assume the worst of a tab.
 
-  constructor(private readonly power: Spectrum) {
+  constructor(readonly power: Spectrum) {
     this.size = (power.leftPower.length - 1) * 2
     this.fft = new FFT(this.size)
     this.master = Math.min(0.5, 0.06 / Math.sqrt(power.reference))

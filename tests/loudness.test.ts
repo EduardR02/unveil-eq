@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { flat, hz, type Curve } from '../src/grid'
-import { matchLoop, playbackTrim, volumeLimit, type Comparison, type Match, type MatchMode, type Setting } from '../src/loudness'
+import { linearPeak, matchLoop, playbackTrim, volumeLimit, type Comparison, type Match, type MatchMode, type Setting } from '../src/loudness'
+import { LiveSpectrum } from '../src/liveMatch'
 import { outputGain, type LoopPower } from '../src/playback-dsp'
 import { rangeDirection, widen } from '../src/inference'
 import { previewEQ } from '../src/upperEQ'
@@ -26,9 +27,10 @@ function playing(match: Match, curve: Curve, right?: Curve) {
 
 // The two test bands are 80 Hz in L and 2560 Hz in R. Account for the
 // actual peak subtracted from both channels before applying the common trim.
-function heard(match: Match, { curve, right = curve }: Setting, bass: number) {
-  const gain = playbackTrim(match, curve, right) - Math.max(...curve, ...right)
-  const low = curve[192] + gain, vocal = right[672] + gain
+function heard(match: Match, { curve, right }: Setting, bass: number) {
+  const peak = right ? Math.max(...curve, ...right) : Math.max(...curve)
+  const gain = playbackTrim(match, curve, right) - peak
+  const low = curve[192] + gain, vocal = (right ?? curve)[672] + gain
   const level = 10 * Math.log10(bass * 10 ** (low / 10) + (1 - bass) * 10 ** (vocal / 10))
   return { low, vocal, level }
 }
@@ -53,7 +55,7 @@ test('Off plays the saved EQ as loud as Adaptive, and limits how much louder a b
 test('Off turns the volume down only as far as its loudest setting needs, Adaptive never', () => {
   const center = { curve: shelf(5) }, a = { curve: shelf(0) }
   const limit = (mode: MatchMode, boost: number, peak: number) =>
-    volumeLimit(matchLoop(chorus, { mode, center, a, b: { curve: shelf(5 + boost) } }), peak)
+    volumeLimit(matchLoop(chorus, { mode, center, a, b: { curve: shelf(5 + boost) } }), { power: chorus, peak })
   for (const mode of ['adaptive', 'full'] as const) expect(limit(mode, 5, 0.5)).toBe(Infinity)
   for (const mode of ['off', 'manual'] as const) {
     // The default volume, 40%, is never touched.
@@ -64,7 +66,71 @@ test('Off turns the volume down only as far as its loudest setting needs, Adapti
   // Moving the loop doesn't change it, and neither does the side that plays.
   const comparison: Comparison = { mode: 'off', center, a, b: { curve: shelf(10) } }
   const first = matchLoop(chorus, comparison), moved = matchLoop(verse, comparison, playing(first, a.curve))
-  expect(volumeLimit(moved, 0.4)).toBe(volumeLimit(first, 0.4))
+  const song = { power: chorus, peak: 0.4 }
+  expect(volumeLimit(moved, song)).toBe(volumeLimit(first, song))
+  // A gain in a band that hardly plays doesn't cost any volume.
+  const airy = matchLoop(verse, { ...comparison, a: center, b: { curve: center.curve.map((db, i) => i > 800 ? db + 9 : db) } })
+  expect(volumeLimit(airy, { power: verse, peak: 0.4 })).toBeGreaterThan(outputGain(0.6))
+})
+
+test('a bass-free verse reserves headroom for the chorus even without a new loop or a new match', () => {
+  const a = { curve: flat() }, b = { curve: shelf(20) }
+  for (const mode of ['off', 'manual'] as const) {
+    const comparison = { ...pair(mode, a, b), manualDb: 3 }
+    const first = matchLoop(section(0), comparison)
+    const moved = matchLoop(section(1), comparison, playing(first, b.curve))
+    for (const match of [first, moved]) {
+      const dry = heard(match, a, 1), wet = heard(match, b, 1)
+      const manual = mode === 'manual' ? 3 : 0
+      expect(wet.low - dry.low).toBeCloseTo(20 + manual, 8)
+      expect(wet.vocal - dry.vocal).toBeCloseTo(manual, 8)
+      for (const peak of [0.25, 0.4, 0.5]) {
+        const song = { power: section(1), peak }, cap = volumeLimit(match, song)
+        expect(cap).toBe(volumeLimit(first, song))
+        for (const volume of [0.4, 1]) {
+          const output = peak * Math.min(outputGain(volume), cap) * 10 ** (wet.low / 20)
+          expect(output).toBeLessThanOrEqual(linearPeak)
+        }
+      }
+    }
+  }
+})
+
+test('live Off and Manual keep a right-only bass boost at one level when the first bass note comes', () => {
+  const meter = new LiveSpectrum(48000)
+  const tone = (hz: number) => Float32Array.from({ length: meter.size }, (_, i) => Math.sin(2 * Math.PI * hz * i / 48000))
+  meter.push(tone(2560))
+  const opening = meter.power
+  meter.reset()
+  meter.push(tone(80))
+  const a = { curve: flat() }, b = { curve: a.curve, right: shelf(20) }
+  for (const mode of ['off', 'manual'] as const) {
+    const comparison = pair(mode, a, b)
+    const first = matchLoop(opening, comparison)
+    const later = matchLoop(meter.power, comparison, playing(first, a.curve))
+    const wet = playbackTrim(first, b.curve, b.right)
+    expect(wet - playbackTrim(first, a.curve)).toBeCloseTo(20, 8)
+    expect(playbackTrim(later, b.curve, b.right)).toBeCloseTo(wet, 8)
+    const song = { power: opening, peak: 0.5 }
+    expect(volumeLimit(later, song)).toBe(volumeLimit(first, song))
+  }
+})
+
+test('a silent break does not reset a fixed level or borrow the next passage for a new anchor', () => {
+  const a = { curve: flat() }, b = { curve: shelf(12) }
+  const silence = { leftPower: flat(), rightPower: flat(), reference: 0 }
+  for (const mode of ['off', 'manual'] as const) {
+    const comparison = pair(mode, a, b)
+    const first = matchLoop(section(0), comparison)
+    const quiet = matchLoop(silence, comparison, playing(first, b.curve))
+    const returnToMusic = matchLoop(chorus, comparison, playing(quiet, a.curve))
+    for (const match of [quiet, returnToMusic]) {
+      expect(playbackTrim(match, a.curve)).toBeCloseTo(playbackTrim(first, a.curve), 8)
+      expect(playbackTrim(match, b.curve)).toBeCloseTo(playbackTrim(first, b.curve), 8)
+      const song = { power: chorus, peak: 0.5 }
+      expect(volumeLimit(match, song)).toBe(volumeLimit(first, song))
+    }
+  }
 })
 
 test('a boost opposed by a cut needs one shared level at the other two corners of a listening pad', () => {

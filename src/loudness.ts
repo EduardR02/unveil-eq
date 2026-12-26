@@ -12,7 +12,7 @@ export type Comparison = {
 type Power = Spectrum | LoopPower
 export type Match = {
   power: Power; comparison: Comparison; offsetDb: number; anchorDb: number; limitDb: number
-  boostDb?: number // Off and Manual: how much louder than the song a setting can get.
+  peakDb?: number // Off and Manual: highest band gain across the whole comparison.
 }
 // Up to here the ceiling in audio.ts leaves samples alone.
 export const linearPeak = 0.8
@@ -79,25 +79,32 @@ function adaptiveAnchor(power: Power, { center, a, b }: Comparison) {
     - alignedPeak(center, other.curve, other.right)) / 2 : base
 }
 
-// Off plays the saved EQ as loud as the matched modes do. A setting may get
-// louder than that, up to what the song master leaves before the ceiling.
-const maxBoostDb = 6
+// Use the first audible passage to put the saved EQ near Adaptive and limit
+// the loudness increase there. It cannot predict which bands will play next.
+const maxLoudnessDb = 6
 function offAnchor(power: Power, comparison: Comparison) {
-  const { center, a, b, corners = [] } = comparison, settings = [center, a, b, ...corners]
-  const peaks = settings.map(({ curve, right }) => alignedPeak(center, curve, right))
-  // Without a level to go by, stay below the song master.
-  if (!power.reference) return { anchorDb: -Math.max(...peaks), boostDb: 0 }
-  const anchor = adaptiveAnchor(power, comparison)
-  const boost = Math.max(...settings.map(({ curve, right }, i) => peaks[i] + anchor - musicTrimDb(power, curve, right)))
-  const anchorDb = Math.min(anchor - Math.max(0, boost - maxBoostDb), maxMusicTrimDb - Math.max(...peaks))
-  return { anchorDb, boostDb: boost + anchorDb - anchor }
+  const { center, a, b, corners = [] } = comparison
+  const peak = Math.max(...[center, a, b, ...corners].map(({ curve, right }) => alignedPeak(center, curve, right)))
+  if (!power.reference) return { anchorDb: -peak, peakDb: 0 }
+  const anchorDb = Math.min(adaptiveAnchor(power, comparison), maxLoudnessDb - loudest(power, comparison), maxMusicTrimDb - peak)
+  return { anchorDb, peakDb: peak + anchorDb }
+}
+
+// How much louder than the song the loudest setting would be at an anchor of 0.
+function loudest(power: Power, { center, a, b, corners = [] }: Comparison) {
+  return Math.max(...[center, a, b, ...corners].map(({ curve, right }) =>
+    alignedPeak(center, curve, right) - musicTrimDb(power, curve, right)))
 }
 
 // The highest volume at which nothing in this comparison reaches the ceiling.
-// It's the same for both sides and the whole slider. EQ raises peaks by up to
-// 3.5 dB more than loudness, and by far more in a song mastered without any.
-export function volumeLimit({ boostDb }: Match, songPeak: number) {
-  return boostDb === undefined ? Infinity : linearPeak / (Math.max(0.25, songPeak) * 10 ** ((boostDb + 3.5) / 20))
+// It's the same for both sides, the whole slider and later passages. Peaks
+// rise with loudness, in this passage or in the whole song, by up to 3.5 dB
+// more, and by far more in a song mastered without any. Reserving the highest
+// band gain instead would make Off much quieter than Adaptive for no reason.
+export function volumeLimit({ power, comparison, anchorDb, peakDb }: Match, song: { power: Power; peak: number }) {
+  if (peakDb === undefined) return Infinity
+  const boost = Math.max(...[power, song.power].map(power => power.reference ? loudest(power, comparison) + anchorDb : 0))
+  return linearPeak / (Math.max(0.25, song.peak) * 10 ** ((boost + 3.5) / 20))
 }
 
 // Only the playing voice owns this offset. The cached excerpt keeps the
@@ -108,11 +115,13 @@ export function matchLoop(power: Power, comparison: Comparison, playing?: Playin
   if (previous?.power === power) return previous // Seek within this loop.
   if (!usesMusicMatch(comparison.mode)) {
     const { center, a, b } = comparison
-    // Slider moves and passage edits do not change the shared level.
-    const level = old?.power.reference && !usesMusicMatch(old.comparison.mode) &&
-      old.comparison.center === center && old.comparison.a === a && old.comparison.b === b && old.comparison.corners === comparison.corners
-      ? old : offAnchor(power, comparison)
-    return { power, comparison, anchorDb: level.anchorDb, boostDb: level.boostDb, offsetDb: 0, limitDb: 0 }
+    // Keep the spectrum that established the level, even through a silent
+    // break. Only a silent start needs to acquire a new anchor later.
+    if (previous && (previous.power.reference || !power.reference)) return previous
+    if (old?.power.reference && !usesMusicMatch(old.comparison.mode) &&
+        old.comparison.center === center && old.comparison.a === a && old.comparison.b === b &&
+        old.comparison.corners === comparison.corners) return { ...old, comparison }
+    return { power, comparison, ...offAnchor(power, comparison), offsetDb: 0, limitDb: 0 }
   }
   const limitDb = previous?.limitDb ?? (comparison.mode === 'adaptive' ? allowance(comparison.a, comparison.b) : 0)
   const anchorDb = limitDb ? adaptiveAnchor(power, comparison) : 0
@@ -130,8 +139,9 @@ export function playbackTrim(match: Match, curve: Curve, right?: Curve, bakedDb?
   position: number | null = match.comparison.position ?? null) {
   const { power, comparison, anchorDb, limitDb } = match
   if (!usesMusicMatch(comparison.mode)) {
-    // Share Off's level; any manual adjustment only attenuates from here.
-    const trim = Math.min(power.reference ? maxMusicTrimDb : 0, alignedPeak(comparison.center, curve, right) + anchorDb)
+    // Even an outgoing filter from another comparison must fit the new
+    // headroom while it fades. Manual only attenuates from this level.
+    const trim = Math.min(match.peakDb!, alignedPeak(comparison.center, curve, right) + anchorDb)
     const { a, b, manualDb } = comparison
     if (comparison.mode !== 'manual' || !manualDb) return trim
     const t = position ?? (curve === a.curve && right === a.right ? -1

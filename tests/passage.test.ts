@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { flat, hz } from '../src/grid'
+import { widen } from '../src/inference'
 import { balanceSeconds, balanceSelector, buildPassages, passagePower, reviewSelector } from '../src/passage'
 import { measureSpectrum, musicTrimDb, type LoopPower } from '../src/playback-dsp'
 
@@ -169,6 +170,24 @@ test('Balance keeps the previous passage while it is about as revealing, and lea
   const dull = select(notes(80, () => 0), previous)
   expect(dull.loop).toBe(previous)
   expect(dull.support(direction)).toBe(0)
+})
+
+test('Stronger contrast records the rendered span on the played loop, not a better passage for the original axis', () => {
+  // Simulate a clipped upper band. Only the opening bass and midrange
+  // duet reveals the widened comparison as played.
+  const song = notes(48, () => 0.1, t => t < 24 ? 0.1 : 0)
+  for (let i = 24 * rate; i < song.length; i++) song[i] += 0.1 * Math.sin(tau * 3000 * i / rate)
+  const review = reviewSelector(buildPassages(rate, song))
+  const original = Array.from(bass, (x, i) => hz(i) > 2500 ? 4 : x / 12)
+  const wider = widen(original)
+  const rendered = flat().map((_, i) => hz(i) > 2500 ? 0 : wider[i])
+  const pair = { center: { curve: flat() }, a: { curve: rendered.map(x => -x) }, b: { curve: rendered } }
+  const { loop, support } = balanceSelector(review, wider, pair, null, 48, unused)
+  expect(loop.start).toBeLessThan(24)
+  const played = review(rendered, flat(), loop)!
+  expect(support()).toBeCloseTo(played.coverage ** 2 / (played.coverage ** 2 + 0.25), 10)
+  expect(support(original)).toBeGreaterThan(0.9)
+  expect(support()).toBeLessThan(0.4)
 })
 
 test('Balance measures the stable center mix in each ear before removing common gain', () => {

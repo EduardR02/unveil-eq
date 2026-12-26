@@ -1,7 +1,8 @@
 import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
-import { flat } from '../src/grid'
-import { focusDirection, preference, rangeDirection } from '../src/inference'
+import { flat, OCT } from '../src/grid'
+import { focusDirection, preference, propose, rangeDirection, roundLimit } from '../src/inference'
+import { limitEQ } from '../src/upperEQ'
 import { decodeSession, fresh, type Session } from '../src/session'
 import { tuningPayload, tuningStateHash } from '../src/tuningResearch'
 import { fileNumbers, listeningSummary, picks } from '../src/listening'
@@ -193,6 +194,51 @@ test('music actions accumulate separately from plays, rejecting unlisted videos,
     expect(db.query('SELECT event, total FROM music_usage WHERE total > 1').all()).toEqual([{ event: 'click:playlist', total: 2 }])
     expect(db.query('SELECT sum(total) AS n FROM music_usage').get()).toEqual({ n: actions.length + plays.length + 1 })
     expect(db.query('SELECT * FROM traffic').all()).toEqual([])
+  } finally { db.close() }
+})
+
+test('resumed files avoid both private and shared track numbers without opting private listening into research', () => {
+  const choices: Session['choices'] = [
+    { ...session.choices[0], music: [4] },
+    { ...session.choices[1], balance: { version: 3, tracks: [8, 'tab'], support: 0.7 } },
+  ]
+  const next = fileNumbers(choices)
+  const file = new File(['abc'], 'private.flac', { lastModified: 1 })
+  expect(next(file)).toBeGreaterThan(8)
+  expect(listeningSummary(choices)).toEqual({ rounds: 1, files: 1, tab: false })
+  expect(listeningSummary(choices.slice(1))).toBeNull()
+  const body = tuningPayload({ ...session, choices }, flat(), preference(choices), models, tuningRef)!
+  expect(body.listening).toEqual({ rounds: 1, files: 1, tab: false })
+  expect(body.choices).toEqual(data.choices.slice(0, 2))
+})
+
+test('research captures a completed upper-limited Balance and later edits without sending local evidence', async () => {
+  const { db, send } = setup()
+  try {
+    const source: Session = { ...fresh(), seed: 78234617, upperHz: 8000 }
+    const { choices, seed, upperHz } = source
+    for (let i = 0; i < roundLimit; i++) {
+      const question = propose(choices, seed, upperHz)
+      if (question.done) break
+      choices.push({ direction: question.direction, value: i === 0 ? 0.5 : 0,
+        balance: { version: 3, upperHz, support: 0.8173, tracks: [97, 'tab'] } })
+    }
+    source.balanceEnd = choices.length
+    const balanced = limitEQ(preference(choices), upperHz)
+    choices.push(session.choices[2])
+    const final = limitEQ(preference(choices), upperHz)
+    const body = tuningPayload(source, flat(), final, models, tuningRef)!
+    expect(body.balanceComplete).toBe(true)
+    expect(body.balanceEnd).toBe(source.balanceEnd)
+    expect(body.listening).toBeNull()
+    expect(await send('tuning', body)).toBe(204)
+    const row = db.query('SELECT data FROM tunings').get() as { data: string }
+    const saved = JSON.parse(row.data)
+    const samples = (curve: typeof final) => [...curve].filter((_, i) => i % (OCT / 24) === 0).map(x => Math.round(x * 100) || 0)
+    expect(saved.afterBalance).toEqual(samples(balanced))
+    expect(saved.preference).toEqual(samples(final))
+    expect(saved.preference).not.toEqual(saved.afterBalance)
+    expect(row.data).not.toMatch(/"balance"|"tracks"|"support"|"tab"/)
   } finally { db.close() }
 })
 

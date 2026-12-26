@@ -1,3 +1,5 @@
+import type { Choice } from './inference'
+
 export const picks = [
   { id: 'fRh_vgS2dFE', title: 'Sorry', artist: 'Justin Bieber', genre: 'Pop' },
   { id: 'Z5NoQg8LdDk', title: 'Playing God', artist: 'Polyphia', genre: 'Instrumental rock' },
@@ -12,15 +14,19 @@ export const musicEvents = new Set([
 
 // File numbers are local to a tuning. A shared tab is a source, not a song count.
 export type TrackKey = 'tab' | number
-type Round = { music?: TrackKey[] }
+type Round = { music?: TrackKey[]; balance?: Choice['balance'] }
 export function isTrackKey(value: unknown): value is TrackKey {
   return value === 'tab' || typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 }
 
 export function fileNumbers(history: Round[]) {
   let last = 0
-  for (const round of history) {
-    for (const key of round.music ?? []) if (typeof key === 'number') last = Math.max(last, key)
+  function reserve(keys?: TrackKey[]) {
+    if (keys) for (const key of keys) if (typeof key === 'number') last = Math.max(last, key)
+  }
+  for (const { music, balance } of history) {
+    reserve(music)
+    reserve(balance?.tracks)
   }
   // Match a file picked twice while the deck is open. Never persist this map.
   const files = new Map<string, number>()

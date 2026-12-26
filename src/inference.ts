@@ -1,12 +1,19 @@
 import { clamp, flat, hz, index, N, OCT } from './grid'
 import type { Curve } from './grid'
+import { center, contour, dot, move, normalize, peak, present, scramble } from './directions'
+import { nextQuestion, replay } from './balance'
 
 export type Stimulus = 'tone' | 'noise'
 export type Mark = { lo: number; hi: number; db: number; excluded: boolean; pass: number; stimulus?: Stimulus
   slope?: [number, number] // Low and high side, from -1 (gentlest) to 1 (steepest). Omitted when both are 0.
 }
 export type ChoiceRange = { lowHz: number; highHz: number }
-export type Choice = { direction: number[]; value: number | null; range?: ChoiceRange; fineTune?: boolean }
+export type Choice = {
+  direction: number[]; value: number | null; range?: ChoiceRange; fineTune?: boolean
+  // How the question was heard. Without it, the answer is exactly the movement that was played.
+  // Versions 1 and 2 were never released.
+  balance?: { version: 3; upperHz?: number; support?: number; tracks?: (number | 'tab')[] }
+}
 
 // Solve (diag(precision) + stiffness D'D) x = rhs for first differences D.
 // Free ends: a shelf reaching the end of the grid needn't return to zero there.
@@ -109,56 +116,6 @@ export function correct(marks: Mark[], innovations?: Curve[]): Curve {
   return field
 }
 
-// Uniform log-frequency measure. Work in the quotient by common gain: two
-// curves that differ only by a volume adjustment are the very same preference.
-function center(x: Curve) {
-  let total = 0
-  for (let i = 0; i < N; i++) total += x[i]
-  const mean = total / N
-  for (let i = 0; i < N; i++) x[i] -= mean
-}
-
-function dot(a: Curve, b: Curve) {
-  let sum = 0
-  for (let i = 0; i < N; i++) sum += a[i] * b[i]
-  return sum / N
-}
-
-function normalize(x: Curve) {
-  const rms = Math.sqrt(dot(x, x))
-  if (rms > 0) for (let i = 0; i < N; i++) x[i] /= rms
-  return rms
-}
-
-function peak(x: ArrayLike<number>) {
-  let p = 0
-  for (let i = 0; i < x.length; i++) p = Math.max(p, Math.abs(x[i]))
-  return p
-}
-
-// Only compress travel *toward* a limit. Scaling a symmetric proposal by
-// remaining headroom would also remove the ability to back out of a boost.
-function move(curve: Curve, direction: number[], value: number) {
-  let total = 0
-  for (let i = 0; i < N; i++) total += direction[i]
-  const offset = total / N
-  for (let i = 0; i < N; i++) {
-    const step = value * (direction[i] - offset)
-    const sign = Math.sign(step)
-    const room = 12 - sign * curve[i]
-    const excess = Math.abs(step) - 0.75 * room
-    if (excess <= 0) curve[i] += step
-    else {
-      // Rational soft knee with unit slope at entry, asymptotic to the bound.
-      const tail = 0.25 * room
-      curve[i] = sign * (12 - tail * tail / (tail + excess))
-    }
-  }
-  center(curve)
-  const p = peak(curve)
-  if (p > 12) for (let i = 0; i < N; i++) curve[i] *= 12 / p
-}
-
 export function audition(current: Curve, direction: number[], value: number): Curve {
   const curve = current.slice()
   if (value) move(curve, direction, value)
@@ -166,43 +123,16 @@ export function audition(current: Curve, direction: number[], value: number): Cu
 }
 
 export function preference(history: Choice[]): Curve {
-  const curve = flat()
-  for (const { direction, value } of history) {
-    if (value) move(curve, direction, value)
-  }
-  return curve
+  return replay(history).curve
 }
 
 // A fatigue ceiling, not the expected number of questions.
-export const roundLimit = 12
+export const roundLimit = 14
 
 export function guidedCount(history: Choice[]) {
   let count = 0
   for (const choice of history) if (!choice.fineTune) count++
   return count
-}
-
-// The two shoulders of a shelf move together. Its derivative instead changes
-// the body around the corner, without changing either plateau.
-function contour(frequency: number, kind: 'low' | 'high' | 'bell', steepness = 3.5) {
-  const axis = flat(), corner = index(frequency)
-  const slope = steepness / OCT
-  for (let i = 0; i < N; i++) {
-    const low = 1 / (1 + 2 ** (slope * (i - corner)))
-    axis[i] = kind === 'low' ? low : kind === 'high' ? 1 - low : 4 * low * (1 - low)
-  }
-  center(axis)
-  return axis
-}
-
-function present(axis: Curve, gain: number, seed: number) {
-  const scale = seed & 1 ? -gain : gain
-  return Array.from(axis, x => x * scale)
-}
-
-function scramble(seed: number) {
-  const state = Math.imul(seed, 0x9e3779b9)
-  return state ^ (state >>> 16)
 }
 
 export type Focus = 'low' | 'mid' | 'high'
@@ -293,6 +223,9 @@ export function widen(direction: number[]): number[] {
   const gain = expansion(p)
   return direction.map(x => x * gain)
 }
+
+// From here on, everything is for sessions with only untagged answers. They
+// didn't save that they had finished, so work it out by their own rule.
 
 // Use full projection when counting independent lines, so widening or
 // reversing counts once. Partial projection keeps previous answers revisable.
@@ -396,32 +329,18 @@ export function legacyCompleted(history: Choice[]) {
   return basis.length >= 4 && quiet >= 3 && Math.sqrt(dot(mean, mean)) < 0.45
 }
 
-// First reach both ends, then move the corners inward. Subtracting the
-// previously heard shelves turns these into extension vs warmth and voice vs
-// brilliance contrasts. A strong response calls for a closer look at that
-// corner; a small one leaves more of the middle to explore.
-function survey(basis: Curve[], heard: Curve, seed: number) {
-  const high = basis.length % 2 === 1
-  const edge = basis[basis.length - 2]
-  const inward = edge ? 1.7 - Math.min(0.8, Math.abs(dot(heard, edge)) / 4) : 0
-  const octaves = inward + 0.15 * seed / 2147483648
-  const axis = high ? contour(4200 / 2 ** octaves, 'high') : contour(135 * 2 ** octaves, 'low')
-  // Revisit each end with a different shape. Keep nearly half its original
-  // component: a bass-heavy track may have biased the first shelf choice.
-  removeHeard(axis, basis, edge ? 0.55 : 0.85)
-  return axis
-}
-
-// Four independent lines needn't cover four regions (e.g. after changing
-// pairs). Check how much of each broad contrast the heard span represents.
-// Re-ask the missing component if over a quarter of its energy is still novel.
+// The broad contour that earlier lines explain least. Four distinct lines
+// can cover them all; with fewer there is always one left to ask.
 function missingBroad(basis: Curve[]) {
+  let most = basis.length < 4 ? 0 : 1 / 4, missing: Curve | undefined
   for (const corner of [135, 4200, 340, 1700]) {
     const axis = contour(corner, corner < 1000 ? 'low' : 'high')
     const power = dot(axis, axis)
     removeHeard(axis, basis)
-    if (dot(axis, axis) > power / 4) return axis
+    const share = dot(axis, axis) / power
+    if (share > most) { most = share; missing = axis }
   }
+  return missing
 }
 
 // A later choice may have substantially changed the balance along an old
@@ -494,43 +413,40 @@ type Proposal = {
   direction: number[]; done: boolean; reason?: 'ties' | 'stable' | 'limit'
 }
 
-export function propose(history: Choice[], seed: number): Proposal {
-  const rounds = guidedCount(history)
-  if (!rounds) return { direction: present(contour(135, 'low'), 6.5, seed), done: false }
-  if (rounds >= roundLimit) return { direction: [], done: true, reason: 'limit' }
+// Untagged answers carry no measurement for the current method. Finish by
+// the rule they were made under, or first ask what their survey left out.
+function resumeOld(history: Choice[], state: number, rounds: number, upperHz?: number): Proposal | undefined {
+  if (rounds >= 12) return { direction: [], done: true, reason: 'limit' }
 
   const model = posterior(history)
-  const { basis, heard, mean, quiet, ties, covariance } = model
-  const state = scramble(seed + rounds)
-  const last = history.findLast(choice => !choice.fineTune)!
-
-  // An endpoint is a lower bound. Budget one immediate continuation, even
-  // when every answer is an endpoint, so it can't crowd out other regions.
-  if (Math.abs(last.value ?? 0) >= 0.98 && basis.length === rounds) {
-    const axis = new Float64Array(last.direction)
-    center(axis)
-    return { direction: present(axis, expansion(peak(axis)), state), done: false }
+  const { basis, mean, quiet, ties, covariance } = model
+  const last = history.at(-1)!
+  function ask(axis: Curve, gain: number): Proposal | undefined {
+    const power = dot(axis, axis)
+    center(axis, upperHz)
+    if (dot(axis, axis) > power / 4) return { direction: present(axis, gain / peak(axis), state), done: false }
   }
 
-  let axis = basis.length < 4 ? survey(basis, heard, state) : missingBroad(basis)
-  const broad = !!axis
+  // An end stop is a lower bound. Continue that line once.
+  if (Math.abs(last.value ?? 0) >= 0.98 && basis.length === rounds) return ask(new Float64Array(last.direction), 7)
+  const missing = missingBroad(basis)
+  if (missing) return ask(missing, 5)
+  if (ties >= 2) return { direction: [], done: true, reason: 'ties' }
+  let axis = revisit(history, model)
   if (!axis) {
-    if (ties >= 2) return { direction: [], done: true, reason: 'ties' }
-    axis = revisit(history, model)
-    if (!axis) {
-      axis = refine(model, state)
-      // Expected squared change along this candidate: projected residual
-      // squared plus model variance, not a calibrated confidence interval.
-      // Small deliberate choices raise the bar for another listening round.
-      const cov = flat()
-      covariance(axis, cov)
-      const power = dot(axis, mean) ** 2 + dot(axis, cov)
-      const resolution = resolutionFloor + sliderNoise / 2 * Math.min(quiet, 3)
-      if (power < resolution ** 2) return { direction: [], done: true, reason: 'stable' }
-    }
+    axis = refine(model, state)
+    const cov = flat()
+    covariance(axis, cov)
+    const power = dot(axis, mean) ** 2 + dot(axis, cov)
+    const resolution = resolutionFloor + sliderNoise / 2 * Math.min(quiet, 3)
+    if (power < resolution ** 2) return { direction: [], done: true, reason: 'stable' }
   }
-  const body = contrast(axis)
-  const gain = Math.min(5 / peak(axis), (broad ? 2 : 1.65) / body)
-  if (!broad && body * gain < 0.75) return { direction: [], done: true, reason: 'stable' }
-  return { direction: present(axis, gain, state), done: false }
+  if (contrast(axis) * 5 / peak(axis) < 0.75) return { direction: [], done: true, reason: 'stable' }
+}
+
+export function propose(history: Choice[], seed: number, upperHz?: number, coverage?: (direction: number[]) => number): Proposal {
+  const guided = history.filter(choice => !choice.fineTune), rounds = guided.length
+  if (rounds >= roundLimit) return { direction: [], done: true, reason: 'limit' }
+  const old = rounds && !guided.some(choice => choice.balance) ? resumeOld(guided, scramble(seed + rounds), rounds, upperHz) : undefined
+  return old ?? nextQuestion(guided, seed, upperHz, coverage)
 }

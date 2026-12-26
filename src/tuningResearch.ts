@@ -103,7 +103,7 @@ export function tuningPayload(
   // through the last guided choice, including edits already heard at that point.
   const end = choices.findLastIndex(c => !c.fineTune) + 1
   const guidedHistory = end === choices.length ? choices : choices.slice(0, end)
-  const balanceComplete = end > 0 && (session.finishedEarly === true || propose(guidedHistory, session.seed).done)
+  const balanceComplete = end > 0 && (session.finishedEarly === true || propose(guidedHistory, session.seed, upperHz).done)
   const preferred = sample(tonal, curveBins, 100)
   const afterBalance = end === choices.length ? preferred
     : sample(limitEQ(preference(guidedHistory), upperHz), curveBins, 100)

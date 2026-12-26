@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type RefObject } from 'react'
 import type { Recording } from './audio'
 import { clipSelector, passageSeconds, type WaveLevels } from './excerpts'
-import { reviewSelector, type ReviewSelector } from './passage'
+import { balanceSeconds, balanceSelector, reviewSelector, type ReviewSelector } from './passage'
 import type { Prepared, Samples } from './track.worker'
 import { adjust, ClipDrag, type Loop } from './clip'
 import { clamp, type Curve } from './grid'
@@ -24,9 +24,15 @@ type Track = {
 }
 type ClipTarget = {
   track: Track; stage: Session['resume']; focus: ArrayLike<number>; frozen: boolean
-  reviewA: MusicProfile | null; reviewB: MusicProfile | null; secondFocus?: Curve
+  reviewA: MusicProfile | null; reviewB: MusicProfile | null; secondFocus?: Curve; balanceLoop?: Loop
 }
-function suggestClip({ track, focus, frozen, reviewA, reviewB, secondFocus }: ClipTarget): Loop {
+function excerpt(track: Track, focus: ArrayLike<number>, seconds = passageSeconds): Loop {
+  const { duration } = track.buffer
+  const start = Math.min(track.best(focus), Math.max(0, duration - seconds))
+  return { start, end: Math.min(start + seconds, duration) }
+}
+function suggestClip({ track, focus, frozen, reviewA, reviewB, secondFocus, balanceLoop }: ClipTarget): Loop {
+  if (balanceLoop) return balanceLoop
   if (reviewA && reviewB) {
     const aR = reviewA.right ?? reviewA.curve, bR = reviewB.right ?? reviewB.curve
     const midpoint = reviewA.curve.map((db, i) => (db + aR[i] + reviewB.curve[i] + bR[i]) / 4)
@@ -36,8 +42,7 @@ function suggestClip({ track, focus, frozen, reviewA, reviewB, secondFocus }: Cl
   const { duration } = track.buffer
   if (frozen) return { start: 0, end: duration }
   // With no useful contrast, prefer lively music to a trace of in-band noise.
-  const start = track.best(reviewA ? [] : focus)
-  return { start, end: Math.min(start + passageSeconds, duration) }
+  return excerpt(track, reviewA ? [] : focus)
 }
 
 const idleLive: LiveState = { active: false, level: 0, silentMs: 0 }
@@ -368,11 +373,33 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   const playId = useRef(0), intent = useRef<'play' | 'preview' | null>(null)
   const seek = useCallback((at: number) => setCursor({ at }), [])
   const activeTrack = frozen?.track ?? (source && track)
+  // Remember file selections for this Balance visit without keeping every
+  // decoded recording alive.
+  const [balanceFiles] = useState(() => new Map<File, { pin: Loop | null; track: WeakRef<Track> }>())
+  useLayoutEffect(() => {
+    if (stage !== 'Balance') balanceFiles.clear()
+    else if (source && track) balanceFiles.set(source, { pin: manual, track: new WeakRef(track) })
+  }, [balanceFiles, stage, source, track, manual])
+  // The last automatic Balance passage in each song, so that the next
+  // question can stay there.
+  const [passages] = useState(() => new WeakMap<File, Loop>())
   // Follow the endpoints, not the current side, slider position or trim.
   const reviewA = reviewing ? comparison.a : null, reviewB = reviewing ? comparison.b : null
+  const { center, a, b } = comparison
+  const balance = useMemo(() => {
+    if (!active || !activeTrack || stage !== 'Balance' || reviewing || focus === idCurve) return
+    // "Loop last …" is an explicit choice of the whole captured clip.
+    const pin = manual ?? (frozen && { start: 0, end: activeTrack.buffer.duration })
+    return balanceSelector(activeTrack.review, focus, { center, a, b }, pin, activeTrack.buffer.duration,
+      () => excerpt(activeTrack, [], balanceSeconds), source && passages.get(source))
+  }, [active, activeTrack, stage, reviewing, focus, manual, frozen, center, a, b, source, passages])
+  const balanceLoop = balance?.loop
+  useLayoutEffect(() => {
+    if (source && balanceLoop && !manual) passages.set(source, balanceLoop)
+  }, [passages, source, balanceLoop, manual])
   const target = useMemo<ClipTarget | null>(() => activeTrack && !manual
-    ? { track: activeTrack, stage, focus, frozen: !!frozen, reviewA, reviewB, secondFocus } : null,
-    [activeTrack, manual, stage, focus, frozen, reviewA, reviewB, secondFocus])
+    ? { track: activeTrack, stage, focus, frozen: !!frozen, reviewA, reviewB, secondFocus, balanceLoop } : null,
+    [activeTrack, manual, stage, focus, frozen, reviewA, reviewB, secondFocus, balanceLoop])
   const [auto, setAuto] = useState<{ target: ClipTarget; loop: Loop } | null>(null)
   let suggestion = auto
   if (!target) suggestion = null
@@ -634,7 +661,8 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     setRun(++playId.current)
   }
 
-  function clearTabState() {
+  function useFiles() {
+    stop()
     freezeAbort.current?.abort()
     disconnectTab()
     wasFrozen.current = false
@@ -642,27 +670,25 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     setLive(null)
     setFrozen(null)
     setBufferedSec(0)
-    setManual(null)
+    setManual(balanceFiles.get(songs[index])?.pin ?? null)
     setCursor({ at: 0 })
     meter(idleLive)
     setLiveError('')
     setTabEnded(false)
   }
 
-  function useFiles() {
-    stop()
-    clearTabState()
-  }
-
-  function choose(next: number) {
+  const choose = useCallback((next: number) => {
     // Keep the play request across song changes, including rapid skips.
     // Pause or leaving the deck cancels it even while loading.
     if (intent.current === 'preview') stop()
     else if (player.playingMusic) player.stop()
     last.current = null
     picked.index = next
-    setIndex(next); setTrack(null); setManual(null); setCursor({ at: 0 }); setError(''); setLiveError('')
-  }
+    const saved = balanceFiles.get(picked.songs[next])
+    setIndex(next); setTrack(saved?.track.deref() ?? null); setManual(saved?.pin ?? null)
+    setAuto(null); setCursor({ at: 0 }); setError(''); setLiveError('')
+  }, [balanceFiles, stop])
+  const nextSong = useCallback(() => choose(next), [choose, next])
 
   function addSongs(added: File[]) {
     countMusic('add:files')
@@ -674,7 +700,9 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   }
 
   const load = active && !track && !error
-  useEffect(() => {
+  // Cancel the previous file's decode before a late result can replace
+  // a restored song, including while waiting for the audio device.
+  useLayoutEffect(() => {
     if (!load || !source) return
     const request = new AbortController()
     prepare(source, request.signal).then(async result => {
@@ -900,7 +928,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
         <button className="primary icon dk-play" disabled={!active || (!track && !!error)} aria-label={requested ? 'Pause' : 'Play'} title="Play or pause (Space)" onClick={toggle}>
           <Icon size={22} name={requested ? 'pause' : 'play'} />
         </button>
-        {songs.length > 1 && <button className="ghost icon dk-next" aria-label="Next track" title={`Next: ${songs[next].name}`} onClick={() => choose(next)}>
+        {songs.length > 1 && <button className="ghost icon dk-next" aria-label="Next track" title={`Next: ${songs[next].name}`} onClick={nextSong}>
           <Icon name="skip" size={21} />
         </button>}
         <div className="dk-live-meta">
@@ -918,7 +946,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
         <button className="icon ghost" aria-label="Restart clip" title="Restart clip" onClick={() => seek(loop.start)}><Icon name="rewind" /></button>
         <div className="seg">
           <button aria-pressed={!manual} onClick={() => { setManual(null); setAuto(null) }}
-            title={`Start with a suggested clip of up to ${passageSeconds} seconds. Drag either edge to change its length.`}>Auto clip</button>
+            title={`Start with a suggested clip of up to ${balance ? balanceSeconds : passageSeconds} seconds. Drag either edge to change its length.`}>Auto clip</button>
           <button aria-pressed={manual?.start === 0 && manual.end === track.buffer.duration}
             onClick={() => setManual({ start: 0, end: track.buffer.duration })}>Full track</button>
         </div>
@@ -948,5 +976,6 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     </div>
   </SongArea>
   return { panel, choosing, openGuide: () => setMusicView('guide'), back, live: liveMode, playing, audible, heardTrack, hasSource,
-    stop, start, toggle, skip, loaded, ready, solo: monitoring, setSolo, reviewSource, reviewLoop, reviewCoverage, replay }
+    stop, start, toggle, skip, loaded, ready, solo: monitoring, setSolo, reviewSource, reviewLoop, reviewCoverage, replay,
+    balanceSupport: balance?.support, nextSong: source && songs.length > 1 ? nextSong : undefined }
 }

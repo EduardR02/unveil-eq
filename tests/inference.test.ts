@@ -69,6 +69,8 @@ describe('residual correction', () => {
 })
 
 describe('continuous preference search', () => {
+  const balance = { version: 3 } as const
+
   test('boosting both extremes is equivalent to cutting the middle', () => {
     const boost = Array.from({ length: N }, (_, i) => Math.abs(i - N / 2) > 2 * OCT ? 3 : 0)
     const cut = boost.map(x => x - 3)
@@ -79,7 +81,7 @@ describe('continuous preference search', () => {
     expect(peak(next.map((x, i) => x - other[i]))).toBeLessThan(1e-8)
   })
 
-  test('an end stop extends the line and every accepted curve matches its preview', () => {
+  test('an end stop extends the line and legacy choices still play exactly as previewed', () => {
     const history: Choice[] = []
     let last: number[] = []
     for (const [seed, value] of [1, -0.75, null, 0.25, 1, 1, 1, 1].entries()) {
@@ -212,12 +214,63 @@ describe('continuous preference search', () => {
     expect(peak(reversed)).toBeLessThanOrEqual(12.000001)
   })
 
+  function coordinate(curve: Curve, direction: number[]) {
+    return direction.reduce((s, d, i) => s + d * curve[i], 0) / direction.reduce((s, d) => s + d * d, 0)
+  }
+
+  test('a repeat confirms an answer, but more songs are not multiple votes', () => {
+    const direction = propose([], 1).direction
+    const first = { direction, value: 0.4, balance: { ...balance, tracks: [1] } }
+    function repeat(tracks: number[]) {
+      return coordinate(preference([first, { direction, value: 0.08, balance: { ...balance, tracks } }]), direction)
+    }
+    const before = coordinate(preference([first]), direction)
+    expect(repeat([2])).toEqual(repeat([2, 3, 4]))
+    expect(repeat([1])).toBeGreaterThan(before)
+    expect(repeat([2])).toBeLessThan(before + 0.1)
+  })
+
+  test('a center choice constrains later answers', () => {
+    const direction = propose([], 33).direction
+    const later = { direction, value: 0.2, balance }
+    const single = preference([later])
+    const affirmed = preference([{ direction, value: 0, balance }, later])
+    // Not by much: a first center answer can also mean "I can't tell".
+    expect(coordinate(affirmed, direction)).toBeLessThan(coordinate(single, direction) * 0.9)
+  })
+
+  test('conflicting absolute readings do not stack or leave one outlier in control', () => {
+    const direction = propose([], 45).direction
+    const history: Choice[] = []
+    for (const target of [0.42, -0.33, 0.44, 0.4]) {
+      const value = target - coordinate(preference(history), direction)
+      expect(Math.abs(value)).toBeLessThan(1)
+      history.push({ direction, value, balance })
+    }
+    const settled = coordinate(preference(history), direction)
+    // Keeps some of the outlier, but less than the plain average (0.23).
+    expect(Math.abs(settled - 0.42)).toBeLessThan(0.13)
+    expect(peak(preference(history))).toBeLessThan(3)
+  })
+
+  test('Fine tune remains an exact edit on top when pausing, resuming and undoing Balance', () => {
+    const legacy = { direction: focusDirection('high', 10), value: -0.25 }
+    const answer = { direction: propose([legacy], 20).direction, value: 0.5, balance }
+    const guided = [legacy, answer]
+    const before = preference(guided)
+    const edit = { direction: rangeDirection(120, 450, 13), value: -0.5, fineTune: true }
+    const after = preference([...guided, edit])
+    expect(after).toEqual(audition(before, edit.direction, edit.value))
+    const direction = propose(guided, 20).direction
+    expect(propose([...guided, edit], 20).direction).toEqual(direction)
+    const resumed = preference([...guided, edit, { direction, value: 0.2, balance }])
+    const unedited = preference([...guided, { direction, value: 0.2, balance }])
+    expect(peak(resumed.map((x, i) => x - unedited[i] - (after[i] - before[i])))).toBeLessThan(1e-8)
+  })
+
   // Synthetic listener minimizing log-frequency squared distance, restricted
   // to the offered slider. Optionally force a mistaken first bass decision.
-  function listen(bass: number, treble: number, middle = 0, first?: number) {
-    const target = Array.from({ length: N }, (_, i) =>
-      bass / (1 + (hz(i) / 140) ** 3) + treble / (1 + (4000 / hz(i)) ** 4)
-      + middle * Math.exp(-(Math.log2(hz(i) / 700) ** 2)))
+  function tune(target: number[], first?: number) {
     const offset = target.reduce((sum, x) => sum + x) / N
     const history: Choice[] = []
     for (let trial = 0; trial < roundLimit; trial++) {
@@ -228,20 +281,41 @@ describe('continuous preference search', () => {
       const length2 = direction.reduce((s, d) => s + d * d, 0)
       const value = !trial && first !== undefined ? first * Math.sign(direction[0])
         : Math.max(-1, Math.min(1, projection / length2))
-      history.push({ direction, value })
+      history.push({ direction, value, balance })
     }
     const error = preference(history).reduce((s, x, i) => s + (x + offset - target[i]) ** 2, 0)
     return { history, rms: Math.sqrt(error / N) }
   }
 
-  test.each([6, 9])('can find a +%i dB bass and asymmetric treble target before stopping', bass => {
-    expect(listen(bass, 2.5).rms).toBeLessThan(0.5)
+  function listen(bass: number, treble: number, middle = 0, first?: number) {
+    return tune(Array.from({ length: N }, (_, i) =>
+      bass / (1 + (hz(i) / 140) ** 3) + treble / (1 + (4000 / hz(i)) ** 4)
+      + middle * Math.exp(-(Math.log2(hz(i) / 700) ** 2))), first)
+  }
+
+  test('distinguishes opposing treble details and independent sub-bass, not just overall brightness', () => {
+    const target = Array.from({ length: N }, (_, i) => {
+      const bell = (center: number) => Math.exp(-((Math.log2(hz(i) / center) / 0.37) ** 2))
+      return 4 / (1 + (hz(i) / 60) ** 5) + 3 * bell(4700) - 3 * bell(7800) + 2.5 * bell(12500)
+    })
+    const { history, rms } = tune(target)
+    // One bump at a time, it stops before it has all of such alternating detail.
+    expect(rms).toBeLessThan(0.8)
+    const result = preference(history)
+    expect(at(result, 40) - at(result, 200)).toBeGreaterThan(2)
+    expect(at(result, 4700) - at(result, 7800)).toBeGreaterThan(2)
+    expect(at(result, 12500) - at(result, 7800)).toBeGreaterThan(1)
+  })
+
+  test('can find a +6 or +9 dB bass and asymmetric treble target before stopping', () => {
+    for (const bass of [6, 9]) expect(listen(bass, 2.5).rms).toBeLessThan(0.5)
   })
 
   test('a wrong-sign first choice can be corrected without losing the treble decision', () => {
     const { history, rms } = listen(3, 2, 0, -0.7)
     const first = preference(history.slice(0, 1))
-    expect(at(first, 50) - at(first, 1000)).toBeLessThan(-4)
+    // It doesn't follow a first answer all the way.
+    expect(at(first, 50) - at(first, 1000)).toBeLessThan(-2)
     expect(rms).toBeLessThan(0.25)
     expect(propose(history, 100).reason).toBe('stable')
     expect(propose(history.slice(0, -1), 100).direction).toEqual(history.at(-1)!.direction)
@@ -261,21 +335,19 @@ describe('continuous preference search', () => {
     expect(propose(old, 100).done).toBe(false)
   })
 
-  test('a later guided comparison can revise a bass choice made on another track', () => {
+  test('a later reversed comparison can revise a bass choice made on another track', () => {
     const first = propose([], 120).direction
-    const history = [{ direction: first, value: 0.65 }]
-    history.push({ direction: propose(history, 120).direction, value: 0 })
+    const history = [{ direction: first, value: 0.65, balance }]
+    for (let i = 0; i < 3; i++) history.push({ direction: propose(history, 120).direction, value: 0, balance })
     const before = preference(history)
-    const { direction } = propose(history, 120)
-    const revised = audition(before, direction, -Math.sign(direction[0]))
+    const revised = preference([...history, { direction: first.map(x => -x), value: 0.5, balance: { ...balance, tracks: [2] } }])
     const bass = (curve: Curve) => at(curve, 40) - at(curve, 1000)
-    expect(bass(revised)).toBeLessThan(bass(before) - 1.5)
+    expect((bass(before) - bass(revised)) * Math.sign(first[0])).toBeGreaterThan(1.5)
   })
 
   test('a stronger bass preference changes the follow-up shape, not just its gain', () => {
     function followUp(value: number) {
-      const history = [{ direction: propose([], 37).direction, value }]
-      history.push({ direction: propose(history, 37).direction, value: 0 })
+      const history = [{ direction: propose([], 37).direction, value, balance }]
       return propose(history, 37).direction
     }
     const mild = followUp(0), strong = followUp(0.9)
@@ -293,19 +365,17 @@ describe('continuous preference search', () => {
       expect(peak(direction)).toBeLessThanOrEqual(7.000001)
       const current = preference(history)
       const a = audition(current, direction, -1), b = audition(current, direction, 1)
-      // Compare actual endpoints after the travel limit, ignoring common gain
-      // and the extremes of the grid where music may carry very little energy.
-      const delta = b.map((x, j) => x - a[j]).slice(2 * OCT, 9 * OCT)
+      // Compare actual endpoints after the travel limit, ignoring common gain.
+      const delta = b.map((x, j) => x - a[j])
       const avg = delta.reduce((s, x) => s + x, 0) / delta.length
       const variance = delta.reduce((s, x) => s + (x - avg) ** 2, 0) / delta.length
       expect(Math.sqrt(variance)).toBeGreaterThan(1.5)
       lines.push(new Float64Array(direction))
-      history.push({ direction, value: 1 })
+      history.push({ direction, value: 1, balance })
     }
     expect(propose(history, 131).reason).toBe('limit')
-    const early = lines.slice(0, 5)
     const separation = (f: number, ref: number) =>
-      Math.max(...early.map(line => Math.abs(at(line, f) - at(line, ref))))
+      Math.max(...lines.map(line => Math.abs(at(line, f) - at(line, ref))))
     expect(Math.abs(at(lines[0], 50) - at(lines[0], 1000))).toBeGreaterThan(5)
     expect(separation(230, 900)).toBeGreaterThan(2)
     expect(separation(2200, 900)).toBeGreaterThan(2)
@@ -354,12 +424,51 @@ describe('continuous preference search', () => {
     expect(propose(history.slice(0, -2), 13).done).toBe(false)
   })
 
+  test('a hearing limit changes the questions and evidence, not just the exported curve', () => {
+    const upperHz = 8000, history: Choice[] = []
+    const inaudible = rangeDirection(12000, 17500, 0)
+    expect(peak(preference([{ direction: inaudible, value: 1, balance: { ...balance, upperHz } }]))).toBe(0)
+    for (let round = 0; round < roundLimit; round++) {
+      const { direction, done } = propose(history, 21, upperHz)
+      if (done) break
+      const curve = new Float64Array(direction)
+      expect(peak(curve.filter((_, i) => hz(i) >= upperHz))).toBe(0)
+      expect(peak(curve)).toBeGreaterThan(2.999)
+      // The second question is about treble.
+      history.push({ direction, value: round === 1 ? 0.6 : 0, balance: { ...balance, upperHz } })
+    }
+    const result = preference(history)
+    expect(Math.abs(at(result, 6000) - at(result, 50))).toBeGreaterThan(1)
+    expect(peak(result.filter((_, i) => hz(i) >= upperHz))).toBeLessThan(1e-8)
+    expect(history.length).toBeLessThan(roundLimit)
+  })
+
+  test('coverage ranks only a short list and cannot change the stopping decision', () => {
+    const history: Choice[] = []
+    for (let i = 0; i < 4; i++) history.push({ direction: propose(history, 0).direction, value: 0, balance })
+    const first = propose(history, 0)
+    let calls = 0
+    const alternative = propose(history, 0, undefined, direction => {
+      calls++
+      return Math.abs(coordinate(new Float64Array(direction), first.direction)) > 0.95 ? 0 : 1
+    })
+    expect(calls).toBeLessThanOrEqual(3)
+    expect(alternative.direction).not.toEqual(first.direction)
+    while (history.length < roundLimit) {
+      const next = propose(history, 0)
+      expect(propose(history, 0, undefined, () => 0).done).toBe(next.done)
+      if (next.done) break
+      history.push({ direction: next.direction, value: 0, balance })
+    }
+    expect(history.length).toBeLessThan(roundLimit)
+  })
+
   test('consistent center choices settle after broad coverage, before the cap', () => {
     const history: Choice[] = []
     while (history.length < roundLimit) {
       const { direction, done } = propose(history, 2)
       if (done) break
-      history.push({ direction, value: 0 })
+      history.push({ direction, value: 0, balance })
     }
     expect(history.length).toBeGreaterThanOrEqual(4)
     expect(history.length).toBeLessThan(roundLimit)

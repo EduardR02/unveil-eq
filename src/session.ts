@@ -94,6 +94,13 @@ function validSession({ version, name, base, marks, choices, pass, seed, setting
   if (!settings || typeof settings !== 'object') return false
   const { low, high, pace, delay, linearSeconds } = settings
   const bounded = (x: number, limit: number) => Number.isFinite(x) && Math.abs(x) <= limit
+  if (!Array.isArray(choices) || choices.length > choiceLimit) return false
+  // IndexedDB preserves sparse arrays. Array.every would skip missing bins.
+  for (const choice of choices) {
+    if (!choice || choice.value !== null && !bounded(choice.value, 1)
+      || !Array.isArray(choice.direction) || choice.direction.length !== N) return false
+    for (const x of choice.direction) if (!bounded(x, 7.000001)) return false
+  }
   return typeof name === 'string' && name.length <= 200 && Number.isInteger(pass) && pass > 0 && Number.isInteger(seed)
     && [low, high, pace, delay].every(Number.isFinite) && validRange(low, high)
     && pace >= 2 && pace <= 20 && delay >= 0 && delay <= 1000
@@ -102,12 +109,35 @@ function validSession({ version, name, base, marks, choices, pass, seed, setting
     && Array.isArray(marks) && marks.length <= markLimit && marks.every(m => m && Number.isInteger(m.pass) && typeof m.excluded === 'boolean'
       && Number.isFinite(m.lo) && Number.isFinite(m.hi) && m.lo >= 20 - 1e-6 && m.hi <= 20000 + 1e-6
       && (m.hi > m.lo || version === 2 && m.hi === m.lo && (m.lo >= high || m.hi <= low)) && bounded(m.db, 36))
-    && Array.isArray(choices) && choices.length <= choiceLimit && choices.every(c => c && (c.value === null || bounded(c.value, 1))
-      && Array.isArray(c.direction) && c.direction.length === N && c.direction.every(x => bounded(x, 7.000001)))
 }
 function validStrength(value: number | null, nullable: boolean) {
   if (value === null) return nullable
   return Number.isFinite(value) && value >= 0 && value <= 1
+}
+function validUpperHz(value: number | undefined): value is number {
+  return value !== undefined && Number.isInteger(value) && value >= minUpperHz && value <= maxUpperHz
+}
+
+type Balance = NonNullable<Choice['balance']>
+
+// The tag changes how this answer and later answers are replayed. Never
+// downgrade a damaged measurement to a legacy additive edit.
+function decodeBalance({ balance, fineTune, range }: Choice): Balance {
+  if (!balance || Array.isArray(balance) || balance.version !== 3
+    || fineTune !== undefined && fineTune !== false || range !== undefined) throw new Error('Invalid Balance answer')
+  const { upperHz, support, tracks } = balance
+  if (upperHz !== undefined && !validUpperHz(upperHz)
+    || support !== undefined && !validStrength(support, false)
+    || tracks !== undefined && (!Array.isArray(tracks) || tracks.length > 32)) throw new Error('Invalid Balance answer')
+
+  const clean: Balance = { version: 3 }
+  if (upperHz !== undefined) clean.upperHz = upperHz
+  if (support !== undefined) clean.support = support
+  if (tracks) {
+    for (const key of tracks) if (!isTrackKey(key)) throw new Error('Invalid Balance track')
+    clean.tracks = [...tracks]
+  }
+  return clean
 }
 function reviewIndices(indices: number[], marks: Mark[], used?: Set<number>) {
   if (!Array.isArray(indices) || !indices.length || indices.length > marks.length) throw new Error('Invalid sweep review')
@@ -212,8 +242,7 @@ export function decodeSession(value: unknown): Session {
   if (!session || typeof session !== 'object' || (version !== undefined && version !== 1 && version !== 2) || !validSession(session)) {
     throw new Error('Invalid or unsupported session')
   }
-  const upperHz = Number.isInteger(session.upperHz) && session.upperHz! >= minUpperHz && session.upperHz! <= maxUpperHz
-    ? session.upperHz : undefined
+  const upperHz = validUpperHz(session.upperHz) ? session.upperHz : undefined
   const sweepUndo = decodeUndo(session.marks, session.sweepUndo, session.choices.length)
   const marks: Mark[] = session.marks.map(({ lo, hi, db, pass, excluded, stimulus, slope }, index) => {
     const mode = stimulus === 'tone' || stimulus === 'noise' ? { stimulus } : undefined
@@ -230,6 +259,10 @@ export function decodeSession(value: unknown): Session {
     ? session.balanceEnd : undefined
   const choices: (Choice & { music?: TrackKey[] })[] = session.choices.map(choice => {
     const clean: Choice & { music?: TrackKey[] } = { direction: [...choice.direction], value: choice.value }
+    if (choice.balance !== undefined) {
+      if (version !== 2) throw new Error('Invalid Balance history')
+      clean.balance = decodeBalance(choice)
+    }
     // Bad plot metadata must not discard an otherwise playable choice.
     const range = choice.range
     if (range !== undefined && Number.isFinite(range?.lowHz) && Number.isFinite(range?.highHz)

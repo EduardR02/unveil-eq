@@ -127,7 +127,7 @@ export function preference(history: Choice[]): Curve {
 }
 
 // A fatigue ceiling, not the expected number of questions.
-export const roundLimit = 14
+export const roundLimit = 12
 
 export function guidedCount(history: Choice[]) {
   let count = 0
@@ -211,6 +211,15 @@ export function focusOf(direction: number[]): { kind: Focus; variant: number } {
   if (i < index(190)) return { kind: 'low', variant: 1 }
   if (i > index(3700)) return { kind: 'high', variant: 2 }
   return { kind: 'mid', variant: i < index(550) ? 0 : i < index(1500) ? 1 : 2 }
+}
+
+// Rounds ask about any single shelf or bump, some of them cut off by the upper limit.
+export function roundFocus(direction: number[]): ReturnType<typeof focusOf> {
+  const focus = focusOf(direction)
+  if (focus.kind !== 'high') return focus
+  const half = peak(direction) / 2, at = direction.findIndex(db => Math.abs(db) > half)
+  const end = direction.findLastIndex(db => Math.abs(db) > half)
+  return { kind: 'high', variant: end - at > 1.5 * OCT ? 0 : (at + end) / 2 > index(8500) ? 1 : 2 }
 }
 
 function expansion(p: number) {

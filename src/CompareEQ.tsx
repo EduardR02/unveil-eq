@@ -1,10 +1,8 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { add, type Curve } from './grid'
-import { guidedCount, preference } from './inference'
-import { combinedGain, sameShape, scopes, withoutSweepGain, type Compiled, type Scope } from './peq'
+import { sameShape, scopes, withoutSweepGain, type Compiled, type Scope } from './peq'
 import { channels, musicProfile, readEQFile, type MusicProfile } from './musicProfile'
-import { idCurve, type Session, type Stage } from './session'
-import { limitEQ } from './upperEQ'
+import { idCurve, type Stage } from './session'
 import { Icon } from './ui'
 import './compareEQ.css'
 
@@ -26,15 +24,6 @@ const original: Selection = { pair: [0, 1], uploaded: false }
 const starting: Selection = { pair: [4, 1], uploaded: false }
 const emptyProfile: Profile = { name: '', description: '', curve: null }
 const diamondName = 'PEQdB Diamond'
-// Keep one slot per milestone even when a checkpoint is unavailable or redundant.
-const checkpoints = [0, 4, 8].map(rounds => ({
-  rounds, name: rounds ? `Balance · ${rounds} rounds` : 'Before Balance',
-  description: 'Keeps all other adjustments', curve: null,
-}))
-
-export function preferenceLayer(raw: Curve, compensation: Curve, upperHz?: number) {
-  return limitEQ(compensation === idCurve ? raw : add(raw, compensation), upperHz)
-}
 
 function distinct(curve: Curve | null, stereo: Curve | undefined, ...others: (Curve | null)[]) {
   if (!curve || (!stereo && sameShape(curve, idCurve))) return null
@@ -42,14 +31,14 @@ function distinct(curve: Curve | null, stereo: Curve | undefined, ...others: (Cu
 }
 
 // Keep comparison files and the selected pair in the studio, not in the saved tuning.
-export function useComparison(correction: Curve, preferred: Curve, manual: Curve | null, compiled: Compiled | null, baseline: Curve | null,
+export function useComparison(correction: Curve, preference: Curve, manual: Curve | null, compiled: Compiled | null, baseline: Curve | null,
   go: ((stage: Stage) => void) | null, scope: Scope, reviewed: boolean, compare = true, stereo?: Curve,
-  shared?: SharedProfile | null, session?: Pick<Session, 'choices' | 'upperHz'>, compensation = idCurve, diamond: Curve | null = null): Comparison {
+  shared?: SharedProfile | null, diamond: Curve | null = null): Comparison {
   // `shared` is undefined outside Try EQs, null before an EQ is picked.
   const trying = shared !== undefined, key = shared?.key ?? null
   const [imports, setImports] = useState<(Imported & { file: string; description: string })[]>([])
   const [requested, select] = useState<Selection | null>(null)
-  const withoutManual = useMemo(() => add(correction, preferred), [correction, preferred])
+  const withoutManual = useMemo(() => add(correction, preference), [correction, preference])
   const total = useMemo(() => manual ? add(withoutManual, manual) : withoutManual, [withoutManual, manual])
   // Built-in profiles share the locked channel difference. Compare their means
   // first, but don't hide a flat mean if the two ears still differ.
@@ -59,27 +48,8 @@ export function useComparison(correction: Curve, preferred: Curve, manual: Curve
     [compare, correction, total, headphones, stereo])
   const automatic = useMemo(() => compare && manual ? distinct(withoutManual, stereo, total, before, headphones) : null,
     [compare, manual, withoutManual, total, before, headphones, stereo])
-  const withoutSweep = useMemo(() => compare ? distinct(withoutSweepGain(correction, preferred, baseline, manual),
-    stereo, total, headphones, before, automatic) : null, [compare, correction, preferred, baseline, manual, total, headphones, before, automatic, stereo])
-  const choices = compare && !trying ? session?.choices : undefined, upperHz = session?.upperHz
-  const earlier = useMemo<Profile[]>(() => {
-    if (!choices?.some(choice => choice.balance)) return checkpoints
-    const rounds = guidedCount(choices)
-    const shown = [total, headphones, before, automatic, withoutSweep]
-    if (!stereo) shown.push(idCurve)
-    return checkpoints.map(slot => {
-      if (slot.rounds >= rounds) return slot
-      // Retain every Fine tune edit in order, even after the cutoff. Don't
-      // recompute reviewed Sweep compensation from this shorter history.
-      let guided = 0
-      const raw = preference(choices.filter(choice => choice.fineTune || ++guided <= slot.rounds))
-      const curve = combinedGain(correction, preferenceLayer(raw, compensation, upperHz), manual)!
-      // Don't offer a second name for the same mix or a sub-tenth dB change.
-      if (shown.some(other => other && sameShape(curve, other, undefined, undefined, 0.1))) return slot
-      shown.push(curve)
-      return { ...slot, ...channels(curve, stereo) }
-    })
-  }, [choices, correction, compensation, upperHz, manual, stereo, total, headphones, before, automatic, withoutSweep])
+  const withoutSweep = useMemo(() => compare ? distinct(withoutSweepGain(correction, preference, baseline, manual),
+    stereo, total, headphones, before, automatic) : null, [compare, correction, preference, baseline, manual, total, headphones, before, automatic, stereo])
   const fitted = compare ? compiled?.[scope].gain ?? null : null
   const builtIn = useMemo(() => {
     const list: Profile[] = [
@@ -106,14 +76,12 @@ export function useComparison(correction: Curve, preferred: Curve, manual: Curve
   }), [scope, fitted, stereo])
   // Reserve a slot even while PEQdB Diamond loads, outside the imported stereo mix.
   const diamondIndex = builtIn.length, sharedIndex = diamondIndex + 2, firstImport = sharedIndex + 1
-  const firstCheckpoint = firstImport + imports.length
   const profiles = useMemo(() => {
-    const list = builtIn.concat(emptyProfile, exported, shared ?? emptyProfile, imports, earlier)
+    const list = builtIn.concat(emptyProfile, exported, shared ?? emptyProfile, imports)
     if (!compare || trying || !diamond) return list
     // Name an equivalent built-in sound in place, keeping its pair and playback
     // curves stable during blind tests. Files and exports keep their own names.
-    const match = list.findIndex(({ curve, right }, i) => (i < diamondIndex || i >= firstCheckpoint)
-      && curve && sameShape(diamond, curve, undefined, right))
+    const match = list.findIndex(({ curve, right }, i) => i < diamondIndex && curve && sameShape(diamond, curve, undefined, right))
     if (match < 0) list[diamondIndex] = { name: diamondName, description: 'Headphone correction only', curve: diamond }
     else if (match > 0) {
       const sound = list[match]
@@ -122,7 +90,7 @@ export function useComparison(correction: Curve, preferred: Curve, manual: Curve
       list[diamondIndex] = { ...emptyProfile, name: sound.name }
     }
     return list
-  }, [builtIn, exported, shared, imports, earlier, compare, trying, diamond, diamondIndex, firstCheckpoint])
+  }, [builtIn, exported, shared, imports, compare, trying, diamond, diamondIndex])
   const onImport: LoadEQ | null = go && (profile => {
     // Reopen the same EQ without duplicating it, but keep distinct versions of e.g. config.txt.
     const { name: file, curve, right } = profile
@@ -132,16 +100,8 @@ export function useComparison(correction: Curve, preferred: Curve, manual: Curve
       while (name === diamondName || profiles.some(p => p.name === name)) name = `${file} · ${++version}`
       const description = right ? 'Separate EQ for each ear' : 'Same EQ for both ears'
       setImports([...imports, { ...profile, name, file, description }])
-      // A file added in Try EQs goes before the checkpoints. Keep the
-      // independent Compare pair pointing at the same rounds on return.
-      if (trying && requested) {
-        const [a, b] = requested.pair
-        if (a >= firstCheckpoint || b >= firstCheckpoint) {
-          select({ pair: [a >= firstCheckpoint ? a + 1 : a, b >= firstCheckpoint ? b + 1 : b], uploaded: false })
-        }
-      }
     }
-    const added = index < 0 ? firstCheckpoint : firstImport + index
+    const added = index < 0 ? profiles.length : firstImport + index
     if (trying) {
       setMine(added)
       choose({ key, selection: { pair: [added, key ? sharedIndex : tuning ? 1 : 0], uploaded: true } })

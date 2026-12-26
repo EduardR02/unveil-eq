@@ -2,7 +2,7 @@
 
 [Try Unveil EQ](https://unveileq.com/) · [Listening playlist](https://www.youtube.com/playlist?list=PLeL_TpPY9tg8)
 
-You can tune your headphones by ear, even if you’ve never used an equalizer.
+You can tune your headphones by ear in about 15 minutes, even if you’ve never used an equalizer.
 
 During the tone sweep, hold **Space** or **Mark spot** through a sudden jump or dip in volume. Choose **Pink noise** to hear a narrow band of noise around the cursor frequency instead of a single tone. You can also drag across the graph to listen at your own pace. Unveil EQ works out the corrections for you. Then put on a song you know and slide between two versions until the balance sounds right.
 
@@ -14,7 +14,7 @@ In **Balance**, you can switch songs on the same slider before saving one choice
 
 Without a starting EQ, music plays your sweep corrections exactly as you set them. With one, they start smaller because the starting EQ already corrects part of the same response. Choose **Full · 100%** in Balance to keep the original amounts. If a correction sounds unnatural in music, turn it down in **Fine tune → Review sweep marks**.
 
-In **Compare**, try **Without sweep** against **Your tuning** to hear what the sweep changed. To hear whether later Balance rounds helped, look for **Balance · 4 rounds** or **Balance · 8 rounds** in either menu. These options keep your other adjustments and appear only when they give you a different sound. Comparing doesn’t change your tuning.
+In **Compare**, try **Without sweep** against **Your tuning** to hear what the sweep changed.
 
 If your headphones have a **PEQdB Diamond** correction, choose it in either A or B to hear it without Sweep, Balance, manual filters or an imported EQ. You don’t need to change your starting sound.
 

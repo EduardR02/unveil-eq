@@ -11,8 +11,7 @@ function compared(session: Session, eq = toSharedEQ(session)) {
   const shared: SharedProfile = { key: {}, name: 'Mine', description: '', curve: swept, swept }
   let result: Comparison | undefined
   function Probe() {
-    result = useComparison(idCurve, preference(session.choices), null, null, null, null, 'both', false, true, undefined, shared,
-      session, idCurve, swept)
+    result = useComparison(idCurve, preference(session.choices), null, null, null, null, 'both', false, true, undefined, shared, swept)
     return null
   }
   renderToStaticMarkup(<Probe />)

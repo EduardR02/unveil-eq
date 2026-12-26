@@ -8,7 +8,7 @@ import { Music } from './Music'
 import { Export } from './Export'
 import { ResearchSetting, useResearchEnabled } from './Research'
 import { assets, cloud, countAction, useTraffic } from './traffic'
-import { preferenceLayer, useComparison, type SharedProfile } from './CompareEQ'
+import { useComparison, type SharedProfile } from './CompareEQ'
 import { useDiamondReference } from './useDiamondReference'
 import { ModelPicker, useKnownModel } from './ModelPicker'
 import { TryEQs } from './TryEQs'
@@ -25,7 +25,7 @@ import { coalesceSave, openSessions, stale, writeFailed, type SaveMode, type Ses
 import { preference } from './inference'
 import { limitEQ } from './upperEQ'
 import { initialVolume } from './audio'
-import { clamp } from './grid'
+import { add, clamp } from './grid'
 import { emptyLayer, exportPlan, rememberFit, type FitLookup, type FitRequest, type FitResult, type Scope } from './peq'
 import { createManualLayer, type ManualFilter } from './manual'
 import { saveTheme, storedTheme } from './theme'
@@ -110,7 +110,7 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
     ? { correction: baseline ?? idCurve, compensation: idCurve } : reviewedLayers(session, base, upperHz),
     [baseline, base, session.startingTarget, sweeping, session.marks, session.sweepMode, session.reviews, session.reviews?.length ? session.choices : null, upperHz])
   const rawPreference = useMemo(() => preference(session.choices), [session.choices])
-  const preferred = useMemo(() => preferenceLayer(rawPreference, compensation, upperHz),
+  const preferred = useMemo(() => limitEQ(compensation === idCurve ? rawPreference : add(rawPreference, compensation), upperHz),
     [rawPreference, compensation, upperHz])
   // Drag previews share the normal listening path, never the fit workers,
   // saved session or exported preset until the pointer is released.
@@ -157,7 +157,7 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   }, [tried, sweep, session.marks, session.reviews, session.sweepMode, fit, upperHz])
   const diamond = useDiamondReference(session, baseline, compare && !trying, upperHz)
   const comparison = useComparison(corrected, preferred, manual.gain, compiled, baseline, shown ? go : null, scope, !!session.reviews?.length, compare, imported?.stereo,
-    trying ? shared : undefined, session, compensation, diamond)
+    trying ? shared : undefined, diamond)
   useEffect(() => {
     if (!compare && !exporting) setScope('both')
   }, [compare, exporting])

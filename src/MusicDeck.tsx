@@ -688,7 +688,6 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     setIndex(next); setTrack(saved?.track.deref() ?? null); setManual(saved?.pin ?? null)
     setAuto(null); setCursor({ at: 0 }); setError(''); setLiveError('')
   }, [balanceFiles, stop])
-  const nextSong = useCallback(() => choose(next), [choose, next])
 
   function addSongs(added: File[]) {
     countMusic('add:files')
@@ -928,7 +927,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
         <button className="primary icon dk-play" disabled={!active || (!track && !!error)} aria-label={requested ? 'Pause' : 'Play'} title="Play or pause (Space)" onClick={toggle}>
           <Icon size={22} name={requested ? 'pause' : 'play'} />
         </button>
-        {songs.length > 1 && <button className="ghost icon dk-next" aria-label="Next track" title={`Next: ${songs[next].name}`} onClick={nextSong}>
+        {songs.length > 1 && <button className="ghost icon dk-next" aria-label="Next track" title={`Next: ${songs[next].name}`} onClick={() => choose(next)}>
           <Icon name="skip" size={21} />
         </button>}
         <div className="dk-live-meta">
@@ -977,5 +976,5 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   </SongArea>
   return { panel, choosing, openGuide: () => setMusicView('guide'), back, live: liveMode, playing, audible, heardTrack, hasSource,
     stop, start, toggle, skip, loaded, ready, solo: monitoring, setSolo, reviewSource, reviewLoop, reviewCoverage, replay,
-    balanceSupport: balance?.support, nextSong: source && songs.length > 1 ? nextSong : undefined }
+    balanceSupport: balance?.support }
 }

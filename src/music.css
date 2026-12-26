@@ -10,8 +10,9 @@
 /* The same on every step, so the player stays put between them. */
 .mu .stage-head { min-height: 44px; margin-bottom: 4px; column-gap: 12px }
 .mu-title { justify-content: flex-start; gap: 4px 14px }
+.mu-preference { color: var(--fg); font-weight: 650 }
 .mu-round, .mu-exits { display: flex; align-items: center }
-.mu-round { gap: 4px; min-height: 44px }
+.mu-round { gap: 4px }
 .mu-exits { margin-right: -14px }
 .mu-exits.is-key { gap: 8px; margin-right: 0 }
 .mu-round button, .mu-exit { min-height: 38px; font-size: 14px }
@@ -78,11 +79,6 @@
 .mu-keys { display: inline-flex; align-items: center; flex: none; gap: 6px; color: var(--muted); font-size: 13px }
 .mu-keys kbd:nth-child(2) { margin-left: 10px }
 .mu-balance > .mu-keys { margin-top: 16px }
-.mu-guided .mu-question p, .mu-guided .mu-decide small { text-wrap: balance }
-.mu-guided .mu-decide { gap: 10px }
-/* The hint comes and goes with the music, so its place is always kept. */
-.mu-guided .mu-decide small { min-height: 1lh }
-.mu-default { justify-content: center; width: 100%; padding-top: 16px; border-top: 1px solid var(--line); font-size: 14px }
 
 .mu [data-side='A'], .mu [data-toward='A'] { --side: var(--mint); --side-line: var(--mint-line); --side-fill: var(--a-fill) }
 .mu [data-side='B'], .mu [data-toward='B'] { --side: var(--pink); --side-line: var(--pink-line); --side-fill: var(--b-fill) }
@@ -123,7 +119,7 @@
 }
 /* The canvas fades its own ends, so there is no mask to composite while the handle moves. */
 .mu-beam .ribbon { mask-image: none }
-/* The center is the current sound. */
+/* Two ticks mark the center, so it can be found again once the handle has left. */
 .mu-slide:not([data-strength]) .mu-track::before, .mu-slide:not([data-strength]) .mu-track::after {
   content: ''; position: absolute; z-index: 1; left: calc(50% - 1px); width: 2px; height: 12px; border-radius: 2px; background: var(--fg); pointer-events: none;
 }
@@ -242,13 +238,13 @@
 .mu-imports .mu-keys { min-height: 44px; margin-left: auto }
 .mu-imports .eq-invite, .mu-empty .eq-invite { flex: 1 1 240px }
 
-/* Fine tune is about one graph. Its screen is a column as tall as the window, and the
+/* Fine tune is about one graph. A screen with one is a column as tall as the window, and the
    graph is the part that stretches: whatever the player and the controls need, it takes
    the rest. When that is too little it keeps its own least height and the page scrolls. */
 @media (min-width: 760px) {
-  .mu[data-fine] .mu-screen { display: flex; flex-direction: column; min-height: calc(100svh - var(--header-height) - var(--page-top) - 10px) }
+  .mu[data-fine] .mu-screen:has(.eq-plot) { display: flex; flex-direction: column; min-height: calc(100svh - var(--header-height) - var(--page-top) - 10px) }
   .mu[data-fine] .mu-screen > :not(.stage-head) + * { margin-top: clamp(12px, 2svh, 22px) }
-  .mu[data-fine] .mu-extras { margin-top: 0 }
+  .mu[data-fine] .mu-screen:has(.eq-plot) + .mu-extras { margin-top: 0 }
   .mu[data-fine] .eq-graph { flex: 1; display: flex; flex-direction: column }
   .mu[data-fine] .eq-plot { flex: 1; height: auto; min-height: clamp(148px, 20svh, 196px) }
 
@@ -303,10 +299,6 @@
   .mu-title .mu-progress { font-size: 13px }
   .mu-exits { margin-inline: -12px }
   .mu-exit { padding-inline: 12px; font-size: 13px }
-  .mu-guided .mu-question p { font-size: 15px }
-  .mu-guided .mu-slide { --node: clamp(48px, 14vw, 64px); --thumb: 40px; margin-block: 24px }
-  .mu-guided .mu-actions button { padding-inline: 8px; font-size: 14.5px }
-  .mu-guided .mu-decide small { min-height: 2lh; font-size: 13px }
   .mu-listen { gap: 16px }
   .mu-mode { grid-template-columns: minmax(0, 1fr) }
   .mu-mode > * { grid-column: 1 !important; justify-self: stretch !important; text-align: center }

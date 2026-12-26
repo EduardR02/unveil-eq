@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { bassOnly } from '../src/balanceMatch'
 import { at, hz, N, OCT, type Curve } from '../src/grid'
-import { audition, focusDirection, guidedCount, preference, propose, roundLimit, type Choice } from '../src/inference'
+import { audition, focusDirection, guidedCount, preference, propose, roundFocus, roundLimit, type Choice } from '../src/inference'
+import { center, contour } from '../src/directions'
 
 const balance = { version: 3 } as const
 const peak = (xs: ArrayLike<number>) => Math.max(...Array.from(xs, Math.abs))
@@ -180,5 +181,22 @@ test('a run asks about bass alone twice at most', () => {
       history.push({ direction, value: [0.7, -0.4, -0.8, 0.5][(history.length + seed) % 4], balance: { ...balance, upperHz, tracks: [history.length] } })
     }
     expect(history.filter(({ direction }) => bassOnly(direction, upperHz)).length).toBe(2)
+  }
+})
+
+test('every round gets a listening tip for the range it changes', () => {
+  const tip = (hz: number, kind: 'low' | 'high' | 'bell', width: number, upperHz?: number) => {
+    const line = contour(hz, kind, width)
+    center(line, upperHz)
+    return [1, -1].map(sign => { const { kind, variant } = roundFocus(Array.from(line, db => 5 * sign * db)); return kind + variant })
+  }
+  for (const upperHz of [undefined, 14000]) {
+    expect(tip(120, 'low', 3.5, upperHz)).toEqual(['low0', 'low0'])
+    expect(tip(300, 'bell', 6, upperHz)).toEqual(['mid0', 'mid0'])
+    expect(tip(1000, 'bell', 6, upperHz)).toEqual(['mid1', 'mid1'])
+    expect(tip(2800, 'bell', 6, upperHz)).toEqual(['mid2', 'mid2'])
+    expect(tip(3000, 'high', 3.5, upperHz)).toEqual(['high0', 'high0'])
+    expect(tip(6000, 'bell', 6, upperHz)).toEqual(['high2', 'high2'])
+    expect(tip(11000, 'bell', 6, upperHz)).toEqual(['high1', 'high1'])
   }
 })

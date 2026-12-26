@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { add, clamp, type Curve } from './grid'
 import { BlendRibbon } from './BlendRibbon'
-import { focusDirection, focusOf, guidedCount, preference, propose, rangeDirection, roundLimit, widen, type ChoiceRange, type Focus } from './inference'
+import { focusDirection, focusOf, guidedCount, preference, propose, rangeDirection, roundFocus, roundLimit, widen, type ChoiceRange, type Focus } from './inference'
 import { reviewableMarks, reviewedLayers, reviewStrengths } from './sweepReview'
 import { restoreMarks, reviewCurve, reviewDue, reviewPair, selectReview, strengthAt, turnOffMarks, withReview, type ReviewRound } from './reviewRound'
 import { limitEQ, previewEQ } from './upperEQ'
@@ -17,7 +17,6 @@ import { musicContrast } from './musicContrast'
 import { channels, type MusicProfile } from './musicProfile'
 import { usesMusicMatch, type Comparison as MatchComparison, type MatchMode } from './loudness'
 import { questionMatch } from './balanceMatch'
-import { questionName } from './questionName'
 import { center, choiceLimit, idCurve, number as formatNumber, player, type Session, type Stage, type Update } from './session'
 import { CompareEQ, type Comparison } from './CompareEQ'
 import { CompareResponse } from './CompareResponse'
@@ -149,13 +148,13 @@ function useSliderWheel(change: (value: number) => void, steps = 1) {
   return slider
 }
 
-function BalanceSlider({ value, move, ready, play = move, strength, guided }: {
+function BalanceSlider({ value, move, ready, play = move, strength }: {
   value: number; move: (t: number) => void; ready: boolean; play?: (t: number) => void
-  strength?: string; guided?: boolean
+  strength?: string
 }) {
   const slider = useSliderWheel(move, 4)
   return <div className="row mu-slide" data-strength={!!strength || undefined}
-    data-toward={guided ? undefined : strength ? value > -1 ? 'B' : 'A' : value < 0 ? 'A' : value > 0 ? 'B' : undefined}>
+    data-toward={strength ? value > -1 ? 'B' : 'A' : value < 0 ? 'A' : value > 0 ? 'B' : undefined}>
     <button data-side="A" disabled={!ready} aria-pressed={value === -1} aria-label={strength ? 'Play A: Off' : 'Play A'}
       onClick={() => play(-1)}>A{strength && <span>Off</span>}</button>
     <div className="mu-track">
@@ -244,8 +243,6 @@ export function Music({ session, update, correction, rawPreference, compensation
   const wasChoosing = useRef(false)
   const [stronger, setStronger] = useState(false)
   const [value, setValue] = useState(0)
-  const [recall, setRecall] = useState<number | null>(null)
-  const [unplayed, setUnplayed] = useState(false)
   // Never audition a pending choice on a different stage, even before effect cleanup.
   const outside = upperHz !== undefined && !!pending?.range && pending.range.lowHz >= upperHz
   const probe = !outside && (onBalance || fine) && pending?.fineTune === fine ? pending : null
@@ -259,10 +256,9 @@ export function Music({ session, update, correction, rawPreference, compensation
     ? probe?.direction ?? (proposal?.done ? undefined : proposal?.direction) : undefined
   const initial = review ? undefined : fine ? probe?.direction : guided
   const range = probe?.range
-  const asking = useMemo(() => guided && questionName(guided, upperHz), [guided, upperHz])
-  const region = useMemo(() => fine && initial && !range ? focusOf(initial) : undefined, [fine, initial, range])
-  const wider = useMemo(() => fine && initial ? widen(initial) : undefined, [fine, initial])
-  const direction = stronger && wider ? wider : initial
+  const region = useMemo(() => initial && !range ? (fine ? focusOf : roundFocus)(initial) : undefined, [fine, initial, range])
+  const wider = useMemo(() => initial && widen(initial), [initial])
+  const direction = stronger ? wider : initial
   const complete = onBalance && !direction && !review
   const firstRound = onBalance && rounds === 0
   const exploring = fine && !probe && !review && !pad
@@ -464,7 +460,7 @@ export function Music({ session, update, correction, rawPreference, compensation
   useLayoutEffect(() => {
     // Never carry an unfinished comparison into a different stage.
     setProbe(null)
-    setValue(0); setStronger(false); setRecall(null)
+    setValue(0); setStronger(false)
   }, [fine, onBalance])
   useLayoutEffect(() => {
     // A changed mix or frequency limit needs a fresh question. Changing the
@@ -523,9 +519,6 @@ export function Music({ session, update, correction, rawPreference, compensation
     if (localTracks.size < 32) localTracks.add(key)
     if (support !== undefined) bestSupport.current = Math.max(bestSupport.current ?? 0, support)
   }, [pairKey, stereo, audition, fileNumber, sharing, roundMusic, onBalance, localTracks, support])
-  useEffect(() => {
-    if (deck.audible) setUnplayed(false)
-  }, [deck.audible])
   // A new passage needs a fresh listen, not a new draw or a reveal.
   const blindPassage = trial && !answered ? deck.reviewLoop : null
   useLayoutEffect(() => {
@@ -570,7 +563,7 @@ export function Music({ session, update, correction, rawPreference, compensation
   }
   function preview(next: Probe | null) {
     setProbe(next); setChecking(null); setStronger(false); setValue(0)
-    setRecall(null); setUnplayed(false); setHeard(0)
+    setHeard(0)
   }
   function closePad() {
     setEditing(null); setPoint(null); setHearSaved(false)
@@ -653,7 +646,7 @@ export function Music({ session, update, correction, rawPreference, compensation
   }
   function tryPair(kind: Focus, variant: number) {
     const nextSeed = 3 * Math.floor(Math.random() * 1e8) + variant % 3
-    preview({ direction: focusDirection(kind, nextSeed), fineTune: true })
+    preview({ direction: focusDirection(kind, nextSeed), fineTune: fine })
   }
   function tryRange(band: ChoiceRange, alternate = false) {
     // Seed zero centers the first pair exactly on the chosen band.
@@ -664,25 +657,19 @@ export function Music({ session, update, correction, rawPreference, compensation
     if (!pair.includes(1) && !unchanged) setPair([profiles[4].curve ? 4 : 0, 1])
     go('Compare')
   }
-  function move(t: number, endpoint = false) {
-    if (guided) {
-      // Switching A → B → slider must return to the last deliberate setting,
-      // not to the first endpoint. A paused or muted change still needs playback.
-      setRecall(endpoint ? recall ?? value : null)
-      setUnplayed(!deck.audible)
-    }
+  function move(t: number) {
     setValue(Math.round(clamp(t, -1, 1) * 100) / 100)
     if (!deck.playing) void deck.start()
   }
   function playSide(t: number) {
-    if (!review) return move(t, true)
+    if (!review) return move(t)
     if (!reviewReady) return
     if (deck.live) return move(t)
     setValue(t)
     deck.replay()
   }
   const heardSide = value ? !!(heard & (value < 0 ? 1 : 2)) : heard === 3
-  const canChoose = deck.ready && !atCapacity && heardSide && !unplayed && (!fine || !!value)
+  const canChoose = deck.ready && !atCapacity && heardSide && (!fine || !!value)
   function save() {
     if (!direction || !canChoose) return
     const music = sharing && roundMusic.size ? [...roundMusic] : undefined
@@ -769,10 +756,6 @@ export function Music({ session, update, correction, rawPreference, compensation
       if (compare) listen(key === 'a' ? 0 : key === 'b' ? 1 : 2)
       else if (pad) { setHearSaved(key === 'a'); void deck.start() }
       else if (direction || review) playSide(key === 'a' ? -1 : 1)
-    } else if (key === 'n' && deck.nextSong) {
-      if (!e.repeat) { clearPointerFocus(); deck.nextSong() }
-    } else if (guided && deck.ready && key === 's' && recall !== null) {
-      if (!e.repeat) { clearPointerFocus(); move(recall) }
     } else if (deck.ready && !target.closest('input[type=range],[role=slider]')) {
       if ((direction || review && !review.guided && reviewReady) && key === '0') { clearPointerFocus(); move(0) }
       else if (!deck.solo && !e.shiftKey && (key === 'arrowleft' || key === 'arrowright')) {
@@ -834,11 +817,7 @@ export function Music({ session, update, correction, rawPreference, compensation
       </button>
     </>)}
   </div>
-  const keys = deck.hasSource && <span className="mu-keys">
-    <kbd>Space</kbd> {deck.live ? 'Mute' : 'Play'} <kbd data-side="A">A</kbd><kbd data-side="B">B</kbd>{abx && <kbd>X</kbd>} Switch
-    {guided && <><kbd>S</kbd> Back to slider</>}
-    {deck.nextSong && <><kbd>N</kbd> Next song</>}
-  </span>
+  const keys = deck.hasSource && <span className="mu-keys"><kbd>Space</kbd> {deck.live ? 'Mute' : 'Play'} <kbd data-side="A">A</kbd><kbd data-side="B">B</kbd>{abx && <kbd>X</kbd>} Switch</span>
   const heardAll = heard === (abx ? 7 : 3)
   const playlist = <a className="button ghost mu-exit" {...playlistLink}><Icon name="music" size={17} /> Playlist</a>
   // Space controls playback after a pointer click, but activates a button reached by Tab.
@@ -852,7 +831,7 @@ export function Music({ session, update, correction, rawPreference, compensation
         {onBalance && <div className="mu-round">
           <span className="mu-progress" role="status">
             {review ? 'Sweep check' : complete ? <><Icon name="check" size={17} />{rounds ? `${rounds} ${rounds === 1 ? 'round' : 'rounds'} saved` : 'Guided rounds paused'}</>
-              : `Round ${rounds + 1}`}
+              : <>Round {rounds + 1} <small>· {roundLimit} max</small></>}
           </span>
           {!review && (lastReview ? lastReview.guided : last && !last.fineTune) && <button className="ghost" onClick={undoBalance}>
             <Icon name="undo" size={15}/> {lastReview ? 'Undo check' : 'Undo round'}
@@ -885,7 +864,7 @@ export function Music({ session, update, correction, rawPreference, compensation
     {atCapacity && !compare && !review && !pad && <p role="status">This session has reached the limit of {choiceLimit} listening choices. Undo a choice or use Sessions → Retry Balance to start a copy with your sweep marks.</p>}
     {idle ? <p>Your tuning matches the original.</p> : deck.panel}
     {trying && published}
-    {complete && audibleMarks.some(Boolean) && <SweepStrength session={session} update={update} />}
+    {onBalance && !review && audibleMarks.some(Boolean) && <SweepStrength session={session} update={update} />}
     {pad ? <section className="mu-listen">
       <div className="row wrap mu-question">
         <div>
@@ -930,12 +909,11 @@ export function Music({ session, update, correction, rawPreference, compensation
           <h2>{unchanged ? 'Your tuning matches the original' : !rounds ? 'Your current tuning' : 'Balance complete'}</h2>
           {lastReview?.guided ? <p role="status">{lastReview.strength === null ? 'No preference. Your tuning hasn’t changed.'
             : <>Sweep · {reviewedSpot} · {lastReview.strength === 0 ? 'Turned off' : lastReview.strength === 1 ? 'Kept' : `${Math.round(100 * lastReview.strength)}% strength`}</>}</p>
-            : !unchanged && !!rounds ? <p>Use the A and B menus in Compare to hear your tuning against an earlier sound.</p>
             : !unchanged && audibleMarks.some(Boolean) && <p>If a sweep correction sounds unnatural in music, you can turn it down in Fine tune.</p>}
         </div>
         <div className="row mu-actions">
-          <button className={unchanged ? undefined : 'primary'} onClick={compareSaved}>Compare</button>
-          <button className={unchanged ? 'primary' : undefined} onClick={() => go('Fine tune')}>Fine tune <Icon name="next" /></button>
+          <button onClick={compareSaved}>Compare</button>
+          <button className="primary" onClick={() => go('Fine tune')}>Fine tune <Icon name="next" /></button>
         </div>
       </div>
       {offerCheck && suggested && <div className="row mu-decide mu-check">
@@ -948,7 +926,7 @@ export function Music({ session, update, correction, rawPreference, compensation
       <div className="row wrap mu-history">
         {offerCheck && fixed && !suggested && <small>Try another passage or song to hear a sweep adjustment more clearly.</small>}
         {!proposal?.done && rounds < roundLimit ? <button className="ghost" onClick={() => update({ balanceEnd: undefined })}>Resume guided rounds</button>
-          : !lastReview && proposal?.reason === 'ties' && <small>Recent rounds didn’t reveal a clear preference.</small>}
+          : !lastReview && proposal?.reason === 'ties' && <small>Balance stopped after two ties.</small>}
       </div>
     </section> : review ? <section className="mu-balance">
       <div className="row mu-question">
@@ -989,25 +967,6 @@ export function Music({ session, update, correction, rawPreference, compensation
       {!review.guided && <div className="mu-review-graph">
         <RefineGraph original={total} current={balance} ceiling={reviewCeiling} backdrop={spectrum} />
       </div>}
-    </section> : guided ? <section className="mu-balance mu-guided">
-      <div className="mu-question">
-        <div>
-          <h2 aria-live="polite">{asking}</h2>
-          <p>Slide to where it sounds best. The center is your current sound.</p>
-        </div>
-      </div>
-      <BalanceSlider guided value={value} move={move} play={playSide} ready={deck.ready} />
-      <div className="row mu-decide">
-        <div className="row mu-actions">
-          <button disabled={!deck.ready || recall === null || recall === value} aria-keyshortcuts="S"
-            onClick={() => recall !== null && move(recall)}>Back to slider</button>
-          <button className="primary" disabled={!canChoose} onClick={save}>
-            Save choice <Icon name="check" size={17} />
-          </button>
-        </div>
-        <small role="status">{support !== undefined && support < 0.3 && 'The difference may be hard to hear here. Try another passage or song.'}</small>
-      </div>
-      {keys}
     </section> : !compare ? <section className="mu-balance">
       <div className="mu-question">
         <div>
@@ -1017,11 +976,15 @@ export function Music({ session, update, correction, rawPreference, compensation
       </div>
       <BalanceSlider value={value} move={move} ready={deck.ready} />
       <div className="row mu-decide">
-        <div>{playback}<small>The center is your saved sound.</small></div>
+        <div>{playback}
+          <small>{firstRound ? <>Try A and B, then slide to the sound you <strong className="mu-preference">prefer, even if it’s less familiar.</strong></>
+            : fine ? 'The center is your saved sound.'
+            : 'Keep center if it sounds best or you can’t decide.'}</small>
+        </div>
         <div className="row mu-actions">
-          <button className="ghost" onClick={() => preview(null)}>Cancel</button>
+          {fine && <button className="ghost" onClick={() => preview(null)}>Cancel</button>}
           <button className="primary" onClick={save} disabled={!canChoose}>
-            Save change <Icon name="check" size={17} />
+            {fine ? 'Save change' : value ? 'Save choice' : 'Keep center'} <Icon name="check" size={17} />
           </button>
         </div>
       </div>
@@ -1136,10 +1099,7 @@ export function Music({ session, update, correction, rawPreference, compensation
             </small>}
         </div>
         {trial && <small className="mu-match-lock" id="mu-match-lock">Manual levels are locked during blind tests. Return to Listen to adjust them.</small>}
-        {guided && audibleMarks.some(Boolean) && <div className="row wrap mu-default">
-          <strong>Sweep corrections</strong><SweepStrength compact session={session} update={update} />
-        </div>}
-        {fine && direction && <div className="mu-settings">
+        {direction && <div className="mu-settings">
           <div>
             {wider === initial ? <strong>Maximum contrast</strong> : <button disabled={!deck.ready} aria-pressed={stronger}
               onClick={() => { setStronger(!stronger); move(value || (stronger ? 0 : -1)) }}>

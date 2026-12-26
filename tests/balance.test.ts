@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'bun:test'
-import { bassOnly } from '../src/balanceMatch'
 import { at, hz, N, OCT, type Curve } from '../src/grid'
 import { audition, focusDirection, guidedCount, preference, propose, roundFocus, roundLimit, type Choice } from '../src/inference'
-import { center, contour } from '../src/directions'
+import { bassOnly, center, contour, present } from '../src/directions'
 
 const balance = { version: 3 } as const
 const peak = (xs: ArrayLike<number>) => Math.max(...Array.from(xs, Math.abs))
@@ -103,6 +102,20 @@ test('a saved session replays to the same curve', () => {
   for (const [i, gain] of before.entries()) expect(curve[i * 120]).toBeCloseTo(gain, 5)
 })
 
+test('the kept replay never answers for another history, or for a curve that was edited', () => {
+  const answer = { direction: focusDirection('low', 0), value: 0.6, balance }, history: Choice[] = [answer]
+  const one = preference(history), expected = one.slice()
+  one.fill(0)
+  expect(preference([...history])).toEqual(expected)
+  history.push({ ...answer, value: -0.6 })
+  expect(preference(history)).not.toEqual(expected)
+  history[1] = { ...answer, value: 0 }
+  const center = preference(history)
+  history[1] = { ...answer, value: 0.5 }
+  expect(preference(history)).not.toEqual(center)
+  expect(preference([answer])).toEqual(expected)
+})
+
 describe('sessions that began with untagged answers', () => {
   const old: Choice[] = [
     { direction: focusDirection('low', 0), value: 0.6 }, { direction: focusDirection('mid', 1), value: -0.4 },
@@ -181,6 +194,37 @@ test('a run asks about bass alone twice at most', () => {
       history.push({ direction, value: [0.7, -0.4, -0.8, 0.5][(history.length + seed) % 4], balance: { ...balance, upperHz, tracks: [history.length] } })
     }
     expect(history.filter(({ direction }) => bassOnly(direction, upperHz)).length).toBe(2)
+  }
+})
+
+const limits = [undefined, 8000, 9000, 11000, 14000, 20000]
+function line(hz: number, kind: 'low' | 'high' | 'bell', width: number, upperHz?: number, gain = 5) {
+  const axis = contour(hz, kind, width)
+  center(axis, upperHz)
+  return present(axis, gain, 0)
+}
+
+test('Adaptive makes way for Off only when nothing but the bass changes', () => {
+  for (const upperHz of limits) {
+    // Bass and sub-bass, at either order, size and common gain.
+    for (const [hz, width] of [[140, 3.2], [60, 4.8]]) {
+      for (const gain of [-7, 3, 5.2]) {
+        const shelf = line(hz, 'low', width, upperHz, gain)
+        expect(bassOnly(shelf, upperHz)).toBe(true)
+        expect(bassOnly(shelf.map(db => db + 2), upperHz)).toBe(true)
+      }
+    }
+    // So are deep bass alone, and deep bass against kick drum.
+    const kick = line(105, 'bell', 5, upperHz)
+    expect(bassOnly(kick, upperHz)).toBe(true)
+    expect(bassOnly(line(60, 'low', 4.8, upperHz).map((db, i) => db - kick[i]), upperHz)).toBe(true)
+    // A higher shelf, bells and treble change something else as well.
+    for (const other of [line(350, 'low', 3.2, upperHz), line(632, 'low', 0.8, upperHz),
+      line(300, 'bell', 3.6, upperHz), line(2100, 'bell', 3, upperHz), line(4100, 'high', 4, upperHz), Array(961).fill(3)]) {
+      expect(bassOnly(other, upperHz)).toBe(false)
+    }
+    const opposed = line(60, 'low', 4.8, upperHz).map((db, i) => db - line(4100, 'high', 4, upperHz)[i])
+    expect(bassOnly(opposed, upperHz)).toBe(false)
   }
 })
 

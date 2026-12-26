@@ -16,7 +16,7 @@ import { normalizeRange } from './fine-range'
 import { musicContrast } from './musicContrast'
 import { channels, type MusicProfile } from './musicProfile'
 import { usesMusicMatch, type Comparison as MatchComparison, type MatchMode } from './loudness'
-import { bassOnly } from './balanceMatch'
+import { bassOnly } from './directions'
 import { center, choiceLimit, idCurve, number as formatNumber, player, type Session, type Stage, type Update } from './session'
 import { CompareEQ, type Comparison } from './CompareEQ'
 import { CompareResponse } from './CompareResponse'
@@ -308,12 +308,12 @@ export function Music({ session, update, correction, rawPreference, compensation
   // instead. Switching between these two there belongs to that question alone.
   // Any other pick becomes the default.
   const asked = onBalance && initial && preferredMatch === 'adaptive' && bassOnly(initial, upperHz) ? initial : undefined
-  const [pickedMatch, setPickedMatch] = useState<{ seed: number; rounds: number; direction: number[]; mode: MatchMode }>()
+  const [pickedMatch, setPickedMatch] = useState<{ rounds: number; direction: number[]; mode: MatchMode }>()
   const matchMode = useMemo(() => {
     if (!asked) return preferredMatch
-    const own = pickedMatch?.seed === seed && pickedMatch.rounds === rounds && pickedMatch.direction.every((db, i) => db === asked[i])
+    const own = pickedMatch?.rounds === rounds && pickedMatch.direction.every((db, i) => db === asked[i])
     return own ? pickedMatch.mode : 'off'
-  }, [preferredMatch, pickedMatch, asked, seed, rounds])
+  }, [preferredMatch, pickedMatch, asked, rounds])
 
   const [test, setTrial] = useState<Trial | null>(null)
   const [requestedChannel, setChannel] = useState<Channel>(0), [heard, setHeard] = useState(0)
@@ -462,14 +462,13 @@ export function Music({ session, update, correction, rawPreference, compensation
 
   useLayoutEffect(() => {
     // Never carry an unfinished comparison into a different stage.
-    setProbe(null)
-    setValue(0); setStronger(false); setRecall(null)
+    preview(null)
   }, [fine, onBalance])
   useLayoutEffect(() => {
     // A changed mix or frequency limit needs a fresh question. Changing the
     // song, the loop or the slider does not.
     if (onBalance) preview(null)
-  }, [onBalance, upperHz, reviews, session.manual, session.fit.rate, session.stereo, seed])
+  }, [onBalance, upperHz, reviews, session.manual, session.fit.rate, session.stereo])
   useLayoutEffect(() => {
     if (onBalance && wasChoosing.current && !deck.choosing) {
       heading.current?.focus({ preventScroll: true })
@@ -558,7 +557,7 @@ export function Music({ session, update, correction, rawPreference, compensation
   function changeMatchMode(next: MatchMode) {
     if (matchMode === next) return
     if (review) setHeard(0)
-    if (asked && (next === 'adaptive' || next === 'off')) return setPickedMatch({ seed, rounds, direction: asked, mode: next })
+    if (asked && (next === 'adaptive' || next === 'off')) return setPickedMatch({ rounds, direction: asked, mode: next })
     setPreferredMatch(next)
     // Keep the blind assignment, but hear all sides under the same conditions before voting.
     if (trial && !answered) setHeard(0)

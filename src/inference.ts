@@ -123,7 +123,7 @@ export function audition(current: Curve, direction: number[], value: number): Cu
 }
 
 export function preference(history: Choice[]): Curve {
-  return replay(history).curve
+  return replay(history).curve.slice()
 }
 
 // A fatigue ceiling, not the expected number of questions.
@@ -424,9 +424,7 @@ type Proposal = {
 
 // Untagged answers carry no measurement for the current method. Finish by
 // the rule they were made under, or first ask what their survey left out.
-function resumeOld(history: Choice[], state: number, rounds: number, upperHz?: number): Proposal | undefined {
-  if (rounds >= 12) return { direction: [], done: true, reason: 'limit' }
-
+function resumeOld(history: Choice[], state: number, upperHz?: number): Proposal | undefined {
   const model = posterior(history)
   const { basis, mean, quiet, ties, covariance } = model
   const last = history.at(-1)!
@@ -437,7 +435,7 @@ function resumeOld(history: Choice[], state: number, rounds: number, upperHz?: n
   }
 
   // An end stop is a lower bound. Continue that line once.
-  if (Math.abs(last.value ?? 0) >= 0.98 && basis.length === rounds) return ask(new Float64Array(last.direction), 7)
+  if (Math.abs(last.value ?? 0) >= 0.98 && basis.length === history.length) return ask(new Float64Array(last.direction), 7)
   const missing = missingBroad(basis)
   if (missing) return ask(missing, 5)
   if (ties >= 2) return { direction: [], done: true, reason: 'ties' }
@@ -456,6 +454,6 @@ function resumeOld(history: Choice[], state: number, rounds: number, upperHz?: n
 export function propose(history: Choice[], seed: number, upperHz?: number, coverage?: (direction: number[]) => number): Proposal {
   const guided = history.filter(choice => !choice.fineTune), rounds = guided.length
   if (rounds >= roundLimit) return { direction: [], done: true, reason: 'limit' }
-  const old = rounds && !guided.some(choice => choice.balance) ? resumeOld(guided, scramble(seed + rounds), rounds, upperHz) : undefined
+  const old = rounds && !guided.some(choice => choice.balance) ? resumeOld(guided, scramble(seed + rounds), upperHz) : undefined
   return old ?? nextQuestion(guided, seed, upperHz, coverage)
 }

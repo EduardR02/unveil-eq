@@ -677,7 +677,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     setTabEnded(false)
   }
 
-  const choose = useCallback((next: number) => {
+  function choose(next: number) {
     // Keep the play request across song changes, including rapid skips.
     // Pause or leaving the deck cancels it even while loading.
     if (intent.current === 'preview') stop()
@@ -687,7 +687,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     const saved = balanceFiles.get(picked.songs[next])
     setIndex(next); setTrack(saved?.track.deref() ?? null); setManual(saved?.pin ?? null)
     setAuto(null); setCursor({ at: 0 }); setError(''); setLiveError('')
-  }, [balanceFiles, stop])
+  }
 
   function addSongs(added: File[]) {
     countMusic('add:files')

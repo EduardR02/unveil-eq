@@ -1,7 +1,6 @@
 import { clamp, flat, index, N, OCT, type Curve } from './grid'
-import { bassOnly } from './balanceMatch'
 import type { Choice } from './inference'
-import { center, move, peak, present, scramble } from './directions'
+import { bassOnly, center, move, peak, present, scramble } from './directions'
 
 // Work in dB at quarter-octave knots. This is a quadrature grid, not a
 // list of questions. Every measurement is invariant to common gain.
@@ -12,7 +11,7 @@ const vector = () => new Float64Array(size)
 // bad seal or a pair of opposed resonances, so broad and local power vary
 // independently. Large moves can be due to a bad start OR imprecise judgments:
 // pair each prior with precise and imprecise answers, and let the session tell.
-const priors = [0.22, 1.8].flatMap(scale => [0.42, 1.8].flatMap((local, b) => {
+const priors = [0.22, 1.8].flatMap(scale => [[0.42, 0.3], [1.8, 0.2]].flatMap(([local, weight]) => {
   const bass = (x: number) => 2.7 / (1 + 2 ** (3.2 * (x - 2.8)))
   const high = (x: number) => 2.7 / (1 + 2 ** (4 * (7.6 - x)))
   const seal = (x: number) => 1.6 / (1 + 2 ** (5 * (x - 1.5)))
@@ -24,7 +23,6 @@ const priors = [0.22, 1.8].flatMap(scale => [0.42, 1.8].flatMap((local, b) => {
       + detail(x) * detail(y) * Math.exp(-0.5 * (d / 0.26) ** 2)
     return scale * broad + local * fine
   })
-  const weight = [0.3, 0.2][b]
   return [{ K, weight: weight * 0.72, floor: 0.11 ** 2 }, { K, weight: weight * 0.28, floor: 0.58 ** 2 }]
 }))
 
@@ -107,8 +105,18 @@ function doubt(answer: number, value: number) {
 
 type Heard = { h: Curve; tracks?: NonNullable<Choice['balance']>['tracks'] }
 
-// Replay every answer in order. The curve moves to the best estimate after each one.
+// Saving an answer needs the same replay for the sound, the next question and
+// its ranking by song. Keep the latest one. Treat it as read-only.
+let latest: { history: Choice[]; result: ReturnType<typeof replayAll> } | undefined
 export function replay(history: Choice[]) {
+  if (latest?.history.length !== history.length || latest.history.some((choice, i) => choice !== history[i])) {
+    latest = { history: [...history], result: replayAll(history) }
+  }
+  return latest.result
+}
+
+// Go through every answer in order. The curve moves to the best estimate after each one.
+function replayAll(history: Choice[]) {
   const curve = flat(), next = flat(), line = vector(), k = vector()
   // Each mean is the change still wanted from the current curve.
   let models = priors.map(({ K, weight, floor }) => ({ K: K.slice(), mean: vector(), weight, floor, ignored: 0 }))
@@ -206,8 +214,6 @@ const questions = [...bassShelves, ...trebleShelves,
 // Two bass questions are enough. More of them annoy and tell next to nothing.
 const beyondBass = questions.filter(({ line }) => !bassOnly(expand(line)))
 
-type Option = { line: Curve; score: number; travel: number; flip: number }
-
 export function nextQuestion(history: Choice[], seed: number, upperHz?: number, coverage?: (direction: number[]) => number) {
   const rounds = history.length
   const { models, heard, curve } = replay(history)
@@ -225,42 +231,37 @@ export function nextQuestion(history: Choice[], seed: number, upperHz?: number, 
   for (let i = 0, n = 0; i < size; i++) for (let j = 0; j < size; j++) K[n++] += common - mean[i] - mean[j]
   const total = trace(K, w)
 
-  const options: Option[] = [], flip = scramble(seed + rounds)
-  let worth = 0
-  function add(line: Curve) {
-    const length = projection(w, line, h)
-    if (length < 1e-8) return
-    const v = product(K, h, k)
+  // Bass alone, then treble alone, then whatever tells the most. One answer
+  // never settles the bass: ask a second and last time by the fourth question.
+  const bass = history.filter(({ direction, balance }) => balance && bassOnly(direction, balance.upperHz)).length
+  const pool = !rounds || rounds === 3 && bass < 2 ? bassShelves : rounds === 1 ? trebleShelves.filter(({ at }) => at >= 6.5)
+    : bass < 2 ? questions : beyondBass
+  const options: { line: Curve; score: number; travel: number; side: number }[] = []
+  for (const { at, line } of pool) {
+    if (!w[Math.round(at * 4)]) continue // Above the limit.
+    const length = projection(w, line, h), v = product(K, h, k)
     let level = 0
     for (let j = 0; j < size; j++) level += h[j] * curve[j * stride]
-    const travel = clamp(Math.max(2.35 * Math.sqrt(v), 1.05 + Math.abs(level)), 1.05, 3)
+    const travel = Math.min(3, Math.max(2.35 * Math.sqrt(v), 1.05 + Math.abs(level)))
     // Expected reduction in squared error over the whole curve. Also value
     // half-octave contrast: adjacent errors can cancel on broad lines and
     // still leave a conspicuous peak beside a trough.
     let risk = variance(w, k)
     for (let j = 2; j < size; j++) risk += 0.75 * w[j] * (k[j] - k[j - 2]) ** 2
     const score = risk / (v + floor + noise(total - v, travel))
-    let side = flip, asked = 0
+    let side = scramble(seed + rounds), asked = 0
     for (const { h: previous } of heard) {
       const overlap = dot(previous, line) / length
       if (Math.abs(overlap) > 0.72) side = Number(overlap > 0)
       if (Math.abs(overlap) > 0.8) asked++
     }
     // Nobody wants the same question a third time.
-    if (asked > 1) return
-    worth = Math.max(worth, score)
-    options.push({ line, score, travel, flip: side })
+    if (asked < 2) options.push({ line, score, travel, side })
   }
-  // Bass alone, then treble alone, then whatever tells the most. One answer
-  // never settles the bass: ask a second and last time by the fourth question.
-  const bass = history.filter(({ direction, balance }) => balance && bassOnly(direction, balance.upperHz)).length
-  const pool = !rounds || rounds === 3 && bass < 2 ? bassShelves : rounds === 1 ? trebleShelves.filter(({ at }) => at >= 6.5)
-    : bass < 2 ? questions : beyondBass
-  for (const { at, line } of pool) if (w[Math.round(at * 4)]) add(line)
   options.sort((a, b) => b.score - a.score)
   // A question has to be worth more than its fatigue, in squared RMS dB.
   const cost = 0.25 ** 2 + (0.04 * rounds) ** 2
-  if (rounds >= 4 && worth < cost) return { direction: [], done: true, reason: 'stable' as const }
+  if (rounds >= 4 && (!options.length || options[0].score < cost)) return { direction: [], done: true, reason: 'stable' as const }
 
   // The current song only reorders the best few distinct lines. It never
   // decides whether the session is finished.
@@ -271,7 +272,7 @@ export function nextQuestion(history: Choice[], seed: number, upperHz?: number, 
     const rms = projection(w, option.line, h)
     if (tried.some(previous => Math.abs(dot(previous, option.line)) > 0.86 * rms)) continue
     const line = expand(option.line, upperHz), p = peak(line)
-    const proposal = present(line, clamp(option.travel * p / rms, 3, 7 - 1e-12) / p, option.flip)
+    const proposal = present(line, clamp(option.travel * p / rms, 3, 7 - 1e-12) / p, option.side)
     const score = option.score * (coverage ? 0.3 + 0.7 * coverage(proposal) : 1)
     if (score > best) { best = score; direction = proposal }
     if (!coverage) break

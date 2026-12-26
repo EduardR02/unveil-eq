@@ -123,7 +123,7 @@ type Balance = NonNullable<Choice['balance']>
 // The tag changes how this answer and later answers are replayed. Never
 // downgrade a damaged measurement to a legacy additive edit.
 function decodeBalance({ balance, fineTune, range }: Choice): Balance {
-  if (!balance || Array.isArray(balance) || balance.version !== 3
+  if (balance?.version !== 3
     || fineTune !== undefined && fineTune !== false || range !== undefined) throw new Error('Invalid Balance answer')
   const { upperHz, support, tracks } = balance
   if (upperHz !== undefined && !validUpperHz(upperHz)

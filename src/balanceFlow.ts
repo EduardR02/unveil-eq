@@ -1,7 +1,7 @@
 import { refinementLimit, replay } from './balance'
 import { refinementPlan } from './balanceRefine'
 import type { Curve } from './grid'
-import { preference, propose, roundLimit, type Choice } from './inference'
+import { guidedCount, guidedEnd, preference, propose, roundLimit, type Choice } from './inference'
 import type { Session, Stage } from './session'
 
 export type BalanceFlow = {
@@ -14,7 +14,7 @@ export type BalanceFlow = {
 
 const normal: BalanceFlow = { phase: 'normal', completed: 0, limit: 0 }
 
-// Later Fine tune sliders still belong to both sounds.
+// Fine tune sliders on either side still belong to both sounds.
 function withoutRefinement(choices: Choice[], start: number, end: number) {
   return [...choices.slice(0, start), ...choices.slice(end)]
 }
@@ -23,18 +23,19 @@ export function balanceFlow({ choices, seed, upperHz, refining, finishedEarly }:
   const start = choices.findIndex(c => c.balance?.refine)
   const end = start < 0 ? 0 : choices.findIndex(c => c.balance?.refine === 'end') + 1
   if (end) {
-    return { phase: 'refined', completed: end - start, limit: Math.min(refinementLimit, roundLimit - start),
+    return { phase: 'refined', completed: end - start, limit: Math.min(refinementLimit, roundLimit - guidedCount(choices.slice(0, start))),
       before: withoutRefinement(choices, start, end) }
   }
+  const rounds = guidedCount(choices)
   // Neither early finish nor pausing for Fine tune opts into a second pass.
-  // Old additive edits lack the measurements needed for a joint fit.
-  if (finishedEarly || choices.length < 4 || choices.length >= roundLimit || choices.some(c => !c.balance || c.value === null)
+  // Old untagged answers lack the measurements needed for a joint fit.
+  if (finishedEarly || rounds < 4 || rounds >= roundLimit || choices.some(c => !c.fineTune && (!c.balance || c.value === null))
     || !refining && !(done ?? propose(choices, seed, upperHz).done)) return normal
   const plan = refinementPlan(choices, seed, upperHz)
   if (!plan) return normal
   const completed = start < 0 ? 0 : choices.length - start
   return { phase: refining ? 'refining' : 'offer', plan, completed,
-    limit: Math.min(refinementLimit, roundLimit - choices.length + completed) }
+    limit: Math.min(refinementLimit, roundLimit - rounds + completed) }
 }
 
 // During the extra comparisons Balance plays the sequential estimates that each
@@ -50,7 +51,7 @@ export function startRefining({ choices }: Session): Partial<Session> {
 // Marks where the comparisons end, so later edits apply on top of their fit.
 export function finishRefining({ choices }: Session): Partial<Session> {
   const last = choices.at(-1)
-  if (last?.balance?.refine !== 'step') return { refining: undefined, balanceEnd: choices.length }
+  if (last?.balance?.refine !== 'step') return { refining: undefined, balanceEnd: guidedEnd(choices) }
   const next = choices.slice()
   next[next.length - 1] = { ...last, balance: { ...last.balance, refine: 'end' } }
   return { choices: next, refining: undefined, balanceEnd: next.length }
@@ -73,5 +74,5 @@ export function revertRefinement(session: Session): Partial<Session> {
   const choices = withoutRefinement(session.choices, start, end)
   // Reviews use absolute choice indices, including checks made after refinement.
   const reviews = session.reviews?.map(r => r.after <= start ? r : { ...r, after: Math.max(start, r.after - (end - start)) })
-  return { choices, reviews, refining: undefined, balanceEnd: start }
+  return { choices, reviews, refining: undefined, balanceEnd: guidedEnd(choices) }
 }

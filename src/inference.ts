@@ -128,8 +128,8 @@ export function audition(current: Curve, direction: number[], value: number): Cu
 export function preference(history: Choice[]): Curve {
   const end = history.findLastIndex(c => c.balance?.refine)
   if (end < 0) return replay(history).curve.slice()
-  // The fit uses the raw, pre-refit slider centers. Edits heard after the
-  // final comparison apply on top and must not enter the fit as evidence.
+  // The fit uses the raw, pre-refit slider centers and keeps earlier edits.
+  // Those heard after the final comparison apply on top.
   const curve = refinedCurve(end + 1 === history.length ? history : history.slice(0, end + 1))
   for (let i = end + 1; i < history.length; i++) {
     const { direction, value } = history[i]
@@ -145,6 +145,11 @@ export function guidedCount(history: Choice[]) {
   let count = 0
   for (const choice of history) if (!choice.fineTune) count++
   return count
+}
+
+// History length right after the last guided answer.
+export function guidedEnd(history: Choice[]) {
+  return history.findLastIndex(choice => !choice.fineTune) + 1
 }
 
 export type Focus = 'low' | 'mid' | 'high'

@@ -1,5 +1,5 @@
 import { at, clamp, flat, index, N, type Curve } from './grid'
-import { correct, legacyCompleted, type Choice, type Mark } from './inference'
+import { correct, guidedCount, legacyCompleted, type Choice, type Mark } from './inference'
 import { balanceLimit, refinementLimit } from './balance'
 import { Player } from './audio'
 import { applyInverse, validUndo, type SweepUndo } from './sweep-history'
@@ -152,20 +152,20 @@ function decodeBalance({ balance, fineTune, range }: Choice): Balance {
   }
   return clean
 }
-// Refinement is a contiguous suffix of guided measurements. Only Fine tune
-// can follow a final fit. Bound the observed history before running inference.
+// Refinement is a contiguous suffix of guided measurements. Fine tune can come
+// before it or follow a final fit. Bound the observed history before running inference.
 function validateRefinement(choices: Choice[], active: boolean) {
   const first = choices.findIndex(c => c.balance?.refine)
   const start = first < 0 ? choices.length : first
   const end = choices.findIndex(c => c.balance?.refine === 'end')
-  const count = (end < 0 ? choices.length : end + 1) - start
-  if (start < 4 || start + count > balanceLimit || count > refinementLimit
-    || active !== (end < 0) || active && (count === refinementLimit || choices.length === balanceLimit)) {
+  const count = (end < 0 ? choices.length : end + 1) - start, rounds = guidedCount(choices.slice(0, start))
+  if (rounds < 4 || rounds + count > balanceLimit || count > refinementLimit
+    || active !== (end < 0) || active && (count === refinementLimit || rounds + count === balanceLimit)) {
     throw new Error('Invalid refinement history')
   }
   for (const [i, choice] of choices.entries()) {
-    if (end >= 0 && i > end ? !choice.fineTune
-      : !choice.balance || choice.value === null || i >= start && !choice.balance.refine) throw new Error('Invalid refinement history')
+    if (choice.fineTune && (i < start || end >= 0 && i > end)) continue
+    if (end >= 0 && i > end || !choice.balance || choice.value === null || i >= start && !choice.balance.refine) throw new Error('Invalid refinement history')
   }
 }
 

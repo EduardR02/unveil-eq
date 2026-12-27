@@ -133,7 +133,78 @@ test('revert preserves later manual decisions and keeps review indices valid on 
   expect(reverted.reviews?.[0].strength).toBe(0.25)
   expect(preference(reverted.choices)).toEqual(audition(preference(base.choices), adjustment.direction, 0.4))
   expect(preference(balanceFlow(edited).before!)).toEqual(preference(reverted.choices))
-  expect(balanceFlow(reverted).phase).toBe('normal')
+  expect(reverted.balanceEnd).toBe(base.choices.length)
+  expect(balanceFlow(reverted).phase).toBe('offer')
+})
+
+const range: Choice = { fineTune: true, direction: rangeDirection(1650, 2150, 0), value: 0.5, range: { lowHz: 1650, highHz: 2150 } }
+function edited() {
+  const base = completed()
+  return edit(base, { choices: [...base.choices, range], balanceEnd: base.choices.length, resume: 'Fine tune' })
+}
+
+test('Fine tune edits leave the offer and stay in the sound through the comparisons, undo and revert', () => {
+  const base = edited(), rounds = base.choices.length - 1, original = preference(base.choices)
+  const offer = balanceFlow(base)
+  expect(offer.phase).toBe('offer')
+  expect(offer.limit).toBe(balanceFlow({ ...base, choices: base.choices.slice(0, -1) }).limit)
+  let current = reopen(edit(start(base), { resume: 'Balance' }))
+  expect(current.refining).toBe(true)
+  expect(current.version).toBe(3)
+  const trail = [current]
+  while (current.refining) {
+    expect(balanceFlow(current).completed).toBe(trail.length - 1)
+    expect(stagePreference(current, 'Export')).toEqual(preference(current.choices))
+    current = reopen(answer(current, trail.length % 2 ? 0.3 : -0.2))
+    trail.push(current)
+  }
+  expect(current.version).toBe(4)
+  const flow = balanceFlow(current)
+  expect(flow.phase).toBe('refined')
+  expect(flow.completed).toBe(trail.length - 1)
+  expect(preference(flow.before!)).toEqual(original)
+  // A later edit applies in full, on top of both.
+  const later = reopen(edit(current, { choices: [...current.choices, range], resume: 'Fine tune' }))
+  expect(preference(later.choices)).toEqual(audition(preference(current.choices), range.direction, 0.5))
+  expect(balanceFlow(later).phase).toBe('refined')
+
+  const reverted = reopen(edit(current, revertRefinement(current)))
+  expect(reverted.choices).toEqual(base.choices)
+  expect(reverted.balanceEnd).toBe(rounds)
+  for (let i = trail.length - 2; i >= 0; i--) {
+    current = reopen(edit(current, undoRefinement(current)))
+    expect(current.choices).toEqual(trail[i].choices)
+    expect(stagePreference(current, 'Balance')).toEqual(stagePreference(trail[i], 'Balance'))
+    expect(preference(current.choices)).toEqual(preference(trail[i].choices))
+  }
+  // Back in Fine tune, its own edit is the next to undo.
+  const fine = reopen(edit(current, { resume: 'Fine tune' }))
+  expect(fine.refining).toBeUndefined()
+  expect(fine.balanceEnd).toBe(rounds)
+  expect(preference(fine.choices)).toEqual(original)
+  expect(fine.choices.at(-1)!.fineTune).toBe(true)
+})
+
+test('an edit never makes up for a round, an early finish or an old answer', () => {
+  const base = edited(), guided = base.choices.slice(0, -1)
+  const phase = (choices: Session['choices'], rest: Partial<Session> = {}) => balanceFlow({ ...base, choices, ...rest }).phase
+  expect(phase(base.choices, { finishedEarly: true })).toBe('normal')
+  expect(phase([...guided.slice(0, 3), range, range])).toBe('normal')
+  expect(phase([...guided.map(({ direction, value }) => ({ direction, value })), range])).toBe('normal')
+  expect(phase([...guided.slice(0, -1), { ...guided.at(-1)!, value: null }, range])).toBe('normal')
+  expect(phase([...Array(roundLimit).fill(guided[0]), range])).toBe('normal')
+})
+
+test('moves reviews back past the comparisons only', () => {
+  const base = edited()
+  base.marks = [{ lo: 1200, hi: 1300, db: -2, pass: 1, excluded: false }]
+  const before = base.choices.length
+  const review = (after: number, strength: number) => ({ indices: [0], strength, local: 'set' as const, after, guided: false as const })
+  base.reviews = [review(before, 0.5)]
+  const first = answer(edit(start(base), { resume: 'Balance' }), 0.4), finished = edit(first, finishRefining(first))
+  const more = reopen(edit(finished, { reviews: [...finished.reviews!, review(finished.choices.length, 0.25)] }))
+  const reverted = reopen(edit(more, revertRefinement(more)))
+  expect(reverted.reviews?.map(r => [r.after, r.strength])).toEqual([[before, 0.5], [before, 0.25]])
 })
 
 test('bad refinement blocks cannot silently replay as ordinary answers', () => {
@@ -145,6 +216,14 @@ test('bad refinement blocks cannot silently replay as ordinary answers', () => {
   expect(() => load({ ...saved, choices: [...saved.choices, saved.choices.at(-1)] })).toThrow()
   expect(() => load({ ...saved, choices: saved.choices.slice(0, -1) })).toThrow()
   expect(() => load({ ...saved, refining: true, balanceEnd: undefined })).toThrow()
+  const block = saved.choices.length - 1, withChoices = (choices: unknown[]) => load({ ...saved, choices, balanceEnd: choices.length })
+  expect(() => withChoices([...saved.choices.slice(0, block), range, saved.choices[block]])).not.toThrow()
+  const two = [...saved.choices.slice(0, block), { ...saved.choices[block], balance: { ...saved.choices[block].balance, refine: 'step' } }]
+  expect(() => withChoices([...two, saved.choices[block]])).not.toThrow()
+  expect(() => withChoices([...two, range, saved.choices[block]])).toThrow()
+  const { balance: _, ...untagged } = saved.choices[0]
+  expect(() => withChoices([untagged, ...saved.choices.slice(1, block), range, saved.choices[block]])).toThrow()
+  expect(() => withChoices([...saved.choices.slice(0, 3), range, saved.choices[block]])).toThrow()
   saved.choices.at(-1).balance.refine = 'unknown'
   expect(() => load(saved)).toThrow()
 })

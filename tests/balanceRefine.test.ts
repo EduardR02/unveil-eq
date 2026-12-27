@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { refinedCurve, refinementPlan } from '../src/balanceRefine'
 import { dot, peak } from '../src/directions'
 import { at, hz, N, type Curve } from '../src/grid'
-import { audition, focusDirection, preference, type Choice } from '../src/inference'
+import { audition, focusDirection, preference, rangeDirection, type Choice } from '../src/inference'
 
 const balance = { version: 3 } as const
 const low = focusDirection('low', 0), high = focusDirection('high', 0), mid = focusDirection('mid', 1)
@@ -64,10 +64,54 @@ describe('planning extra comparisons', () => {
   test('cannot infer a comparison from volume alone, missing measurements or old edits', () => {
     expect(refinementPlan([], 1)).toBeUndefined()
     for (const bad of [{ direction: Array(N).fill(3), value: 1, balance }, { direction: high, value: null, balance },
-      { direction: high, value: 1 }, { direction: low, value: 0.2, fineTune: true }]) {
+      { direction: high, value: 1 }]) {
       expect(refinementPlan([...survey, bad], 1)).toBeUndefined()
     }
     expect(peak(refinedCurve([{ direction: Array(N).fill(3), value: 1, balance }]))).toBe(0)
+  })
+})
+
+describe('Fine tune edits before the extra comparisons', () => {
+  const edit = (lo: number, hi: number, value: number): Choice => ({ direction: rangeDirection(lo, hi, 0), value, fineTune: true })
+  // Only the comparison itself is new information. It confirms the sound playing.
+  const keep = (history: Choice[]) => [...history, { direction: mid, value: 0, balance: { ...balance, refine: 'end' as const } }]
+  const rise = (x: Curve, f: number) => at(x, f) - (at(x, f / 1.6) + at(x, f * 1.6)) / 2
+
+  test('are not counted as rounds', () => {
+    const edits = [edit(1500, 2100, 0.5), edit(300, 600, -0.3)]
+    const long = [...survey, ...survey, ...survey.slice(0, 3)]
+    expect(refinementPlan([...survey, ...edits], 1)!.remaining).toBeGreaterThan(1)
+    expect(refinementPlan([...long, ...edits], 1)?.remaining).toBe(1)
+    expect(refinementPlan([...long, ...edits, survey[3]], 1)).toBeUndefined()
+    expect(refinementPlan([...survey.slice(0, 3), ...edits, { direction: low, value: null, balance }], 1)).toBeUndefined()
+  })
+
+  test('survive the fit without counting twice', () => {
+    const narrow = [...survey, edit(1650, 2150, 0.6)]
+    const own = rise(preference(narrow), 1880) - rise(preference(survey), 1880)
+    const kept = rise(refinedCurve(keep(narrow)), 1880) - rise(refinedCurve(keep(survey)), 1880)
+    expect(own).toBeGreaterThan(2.5)
+    expect(kept).toBeGreaterThan(0.7 * own)
+    expect(kept).toBeLessThan(1.05 * own)
+    // A broad edit repeats what the later answers say. The sound stays put.
+    const broad = [...survey, { direction: low, value: 0.4, fineTune: true }]
+    const again = { direction: low, value: 0, balance: { ...balance, refine: 'step' as const } }
+    const span = (x: Curve) => at(x, 50) - at(x, 1000)
+    const heard = span(preference(broad)), fitted = span(refinedCurve([...broad, again, again, { ...again, balance: { ...balance, refine: 'end' } }]))
+    expect(Math.abs(fitted - heard)).toBeLessThan(0.15 * Math.abs(heard))
+  })
+
+  test('that were taken back stay taken back', () => {
+    const back = [...survey, edit(1650, 2150, 0.6), edit(1650, 2150, -0.6)]
+    expect(Math.abs(rise(refinedCurve(keep(back)), 1880) - rise(refinedCurve(keep(survey)), 1880))).toBeLessThan(0.5)
+  })
+
+  test('above the upper limit are kept whole', () => {
+    const last: Choice = { direction: mid, value: 0, balance: { ...balance, upperHz: 8000, refine: 'end' } }
+    const air = edit(11000, 15000, 0.5)
+    const without = refinedCurve([...survey, last]), withAir = refinedCurve([...survey, air, last])
+    expect(withAir.every(Number.isFinite)).toBe(true)
+    expect(rise(withAir, 12800) - rise(without, 12800)).toBeGreaterThan(1.5)
   })
 })
 

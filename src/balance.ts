@@ -109,6 +109,9 @@ export type Heard = {
   h: Curve; travel: number; y: number; choice: Choice; tracks?: NonNullable<Choice['balance']>['tracks']
 }
 
+// A hand edit and the sound right after it.
+export type Edit = { choice: Choice; after: Curve }
+
 // Saving an answer needs the same replay for the sound, the next question and
 // its ranking by song. Keep the latest one. Treat it as read-only.
 let latest: { history: Choice[]; result: ReturnType<typeof replayAll> } | undefined
@@ -124,7 +127,7 @@ function replayAll(history: Choice[]) {
   const curve = flat(), next = flat(), line = vector(), k = vector()
   // Each mean is the change still wanted from the current curve.
   let models = priors.map(({ K, weight, floor }) => ({ K: K.slice(), mean: vector(), weight, floor, ignored: 0 }))
-  const heard: Heard[] = []
+  const heard: Heard[] = [], edits: Edit[] = []
   let beforeLast: Curve | undefined
   for (const choice of history) {
     const { direction, value, balance, fineTune } = choice
@@ -132,6 +135,7 @@ function replayAll(history: Choice[]) {
     // heard. They shift the curve, and are never evidence for the model.
     if (fineTune || !balance || value === null) {
       if (value) move(curve, direction, value)
+      if (fineTune && value) edits.push({ choice, after: curve.slice() })
       continue
     }
     const w = audibility(balance.upperHz), h = vector()
@@ -210,7 +214,7 @@ function replayAll(history: Choice[]) {
     for (let i = 0; i < N; i++) limit = Math.max(limit, Math.abs(next[i] - curve[i]))
     for (let i = 0; i < N; i++) curve[i] = limit === 7 ? next[i] : curve[i] + (next[i] - curve[i]) * (7 / limit)
   }
-  return { curve, models, heard, beforeLast }
+  return { curve, models, heard, edits, beforeLast }
 }
 
 // Questions a person can name: one shelf or one bump, in octaves above 20 Hz.

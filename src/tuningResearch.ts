@@ -1,5 +1,5 @@
 import { OCT, type Curve } from './grid'
-import { preference, propose } from './inference'
+import { guidedEnd, preference, propose } from './inference'
 import { catalogFingerprint } from './measurementCatalog'
 import { codes, fingerprint } from './measurementIndex'
 import { maxManualFilters } from './manual'
@@ -102,7 +102,7 @@ export function tuningPayload(
 
   // A listener can resume Balance after fine-tuning. Replay the actual prefix
   // through the last guided choice, including edits already heard at that point.
-  const end = choices.findLastIndex(c => !c.fineTune) + 1
+  const end = guidedEnd(choices)
   const guidedHistory = end === choices.length ? choices : choices.slice(0, end)
   const balanceComplete = end > 0 && (session.finishedEarly === true || propose(guidedHistory, session.seed, upperHz).done)
   const preferred = sample(tonal, curveBins, 100)

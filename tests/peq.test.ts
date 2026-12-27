@@ -438,9 +438,8 @@ for (const sweepMode of ['full', 'partial'] as const) test(`a blended ${sweepMod
     choices: [{ direction: focusDirection('high', 0), value: 0.3 }],
   }
   const raw = preference(session.choices)
-  const round = { indices: [0], guided: false, flip: sweepMode === 'full', restore: sweepMode === 'full' }
-  const heard = reviewCurve(reviewPair(session, round, raw, null), 0.55)
-  const saved = withReview(session, round, strengthAt(round, 0.55))
+  const heard = reviewCurve(reviewPair(session, [0], raw, null), 0.55)
+  const saved = withReview(session, [0], strengthAt(0.55))
   const layers = reviewedLayers(load({ getItem: () => JSON.stringify(saved) }))
   const p = add(raw, layers.compensation)
   expect(p).toEqual(raw)

@@ -5,7 +5,8 @@ import { changeModel, changeStartingEQ, deleteActive, duplicate, editSession, ha
 import { coalesceSave, openSessions, stale, writeFailed, writer } from '../src/sessionStore'
 import { modelPreset, replaceStartingEQ } from '../src/startingEQ'
 import { remember, undo } from '../src/sweep-history'
-import { reviewedLayers } from '../src/sweepReview'
+import { withReview } from '../src/reviewRound'
+import { reviewedLayers, reviewStrengths } from '../src/sweepReview'
 import { add, N } from '../src/grid'
 import { limitEQ, previewEQ } from '../src/upperEQ'
 
@@ -85,7 +86,7 @@ test('session files and independent duplicates keep manual filters, but Retry Ba
 
 test('reviewed correction and balance survive downloads and duplicates; Retry restores the original Sweep', () => {
   const source: Session = { ...tuned(), upperHz: 9000, reviews: [
-    { indices: [0], strength: 0.5, after: 1, guided: true },
+    { indices: [0], strength: 0.5, after: 1, guided: false },
     { indices: [0], strength: 0, after: 2, guided: false },
     { indices: [0], strength: null, after: 2, guided: false },
   ] }
@@ -114,8 +115,35 @@ test('reviewed correction and balance survive downloads and duplicates; Retry re
   expect(retry.others[0].session).toEqual(restored.active.session)
 })
 
+test('a check made after Balance by an older version is an ordinary review that keeps its sound', () => {
+  const base: Session = { ...tuned(), sweepUndo: [] }
+  for (const sweepMode of ['full', 'partial'] as const) for (const strength of [0, 1, 0.35, null]) {
+    const from = sweepMode === 'partial' ? { from: [0.6] } : {}
+    const review = { indices: [0], strength, after: base.choices.length, local: 'scale' as const, ...from }
+    const old = { ...base, sweepMode, reviews: [{ ...review, guided: true }], resume: 'Balance' as const }
+    const heard = strength === null ? reviewStrengths({ ...base, sweepMode })[0] : (sweepMode === 'partial' ? 0.6 : 1) * strength
+    const opened = decodeSession(JSON.parse(JSON.stringify(old)))
+    expect(opened.reviews).toStrictEqual([{ ...review, guided: false }])
+    expect(reviewStrengths(opened)).toEqual([heard])
+    expect(reviewedLayers(opened)).toEqual(reviewedLayers(old as unknown as Session))
+    expect(opened.resume).toBe('Balance')
+    const library = initialLibrary(opened)
+    const reopened = importSession(library, sessionJSON(library.active)).active.session
+    expect({ ...reopened, researchId: undefined }).toEqual({ ...opened, researchId: undefined })
+    const undone = editSession(library, { reviews: undefined }).active.session
+    expect(reviewedLayers(undone)).toEqual(reviewedLayers({ ...base, sweepMode }))
+    // A later edit replaces the strength like any other.
+    expect(reviewStrengths(withReview(reopened, [0], 0.8))).toEqual([0.8])
+
+    // Deleting the mark puts the old check into the Sweep's own undo history.
+    const removed = { ...old, ...remember(opened, 0, []) }
+    const restore = removed.sweepUndo.map(a => a.kind === 'add' ? a : { ...a, restore: a.restore?.map(r => ({ ...r, review: { ...r.review, guided: true } })) })
+    expect(undo(decodeSession(JSON.parse(JSON.stringify({ ...removed, sweepUndo: restore })))).reviews).toStrictEqual(opened.reviews)
+  }
+})
+
 test('only changing the raw Sweep or starting EQ invalidates music reviews', () => {
-  const source: Session = { ...tuned(), reviews: [{ indices: [0], strength: 0, after: 1, guided: true }] }
+  const source: Session = { ...tuned(), reviews: [{ indices: [0], strength: 0, after: 1, guided: false }] }
   const library = initialLibrary(source)
   const unchanged = editSession(library, remember(source, 0, [{ ...source.marks[0] }]))
   expect(editSession(unchanged, { upperHz: 12000, pass: 3 }).active.session.reviews).toEqual(source.reviews)
@@ -133,7 +161,7 @@ test('only changing the raw Sweep or starting EQ invalidates music reviews', () 
 test('deleting an identical observation remaps each group and promotes a surviving second axis across reload and undo', () => {
   const mark = tuned().marks[0]
   const source: Session = { ...tuned(), marks: [mark, { ...mark }, { ...mark }], sweepUndo: [], reviews: [
-    { indices: [2, 0, 1], strength: 0.7, after: 0, guided: true },
+    { indices: [2, 0, 1], strength: 0.7, after: 0, guided: false },
     { indices: [0], strength: null, after: 1, guided: false },
     { indices: [0], strength: 0, second: { indices: [2, 1], strength: 0.4 }, after: 2, guided: false, local: 'set' },
     { indices: [1], strength: 0.9, second: { indices: [0, 2], strength: 0.1 }, after: 2, guided: false, local: 'set' },
@@ -141,7 +169,7 @@ test('deleting an identical observation remaps each group and promotes a survivi
   const library = initialLibrary(source)
   const removed = editSession(library, remember(source, 0, source.marks.slice(1)))
   const expected = [
-    { indices: [1, 0], strength: 0.7, after: 0, guided: true },
+    { indices: [1, 0], strength: 0.7, after: 0, guided: false },
     { indices: [1, 0], strength: 0.4, after: 2, guided: false, local: 'set' },
     { indices: [0], strength: 0.9, second: { indices: [1], strength: 0.1 }, after: 2, guided: false, local: 'set' },
   ]
@@ -182,7 +210,7 @@ test('inserting, protecting and unprotecting equal marks do not transfer decisio
 test('undo restores the old mark checks without replacing later music decisions or keeping checks on its replacement', () => {
   const mark = tuned().marks[0]
   const source: Session = { ...tuned(), marks: [mark, { ...mark }], sweepUndo: [], reviews: [
-    { indices: [1], strength: 0.2, after: 1, guided: true },
+    { indices: [1], strength: 0.2, after: 1, guided: false },
     { indices: [0, 1], strength: 0.6, after: 2, guided: false, local: 'scale' },
   ] }
   const revised = editSession(initialLibrary(source), remember(source, 1, [mark, { ...mark, db: -2 }]))
@@ -213,17 +241,17 @@ test('music undo keeps earlier recoverable groups but cannot rejoin a replacemen
   expect(undo(checked.active.session).reviews).toStrictEqual([replacement])
 })
 
-test('undoing nested edits preserves a later guided check without duplicating guided status', () => {
+test('undoing nested edits keeps a later check beside the restored one', () => {
   const mark = tuned().marks[0]
   const source: Session = { ...tuned(), marks: [mark, { ...mark }, { ...mark }], sweepUndo: [],
-    reviews: [{ indices: [0, 1], strength: 0, after: 1, guided: true }] }
+    reviews: [{ indices: [0, 1], strength: 0, after: 1, guided: false }] }
   const first = remember(source, 0, source.marks.slice(1))
   const second = remember(first, 0, first.marks.slice(1))
-  const checked = { ...source, ...second, reviews: [{ indices: [0], strength: 0.4, after: 2, guided: true }] }
+  const checked: Session = { ...source, ...second, reviews: [{ indices: [0], strength: 0.4, after: 2, guided: false }] }
   const restored = undo(undo(checked))
   expect(restored.reviews).toStrictEqual([
     { indices: [0, 1], strength: 0, after: 1, guided: false },
-    { indices: [2], strength: 0.4, after: 2, guided: true },
+    { indices: [2], strength: 0.4, after: 2, guided: false },
   ])
 })
 

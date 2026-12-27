@@ -150,7 +150,7 @@
 .mu-track input:focus-visible::-moz-range-thumb { outline: 2px solid var(--side-line, var(--step-line)); outline-offset: 3px }
 
 /* Laid out like the slider before it: words, actions and one quiet line on the same axis.
-   Anything optional is a row below them, so any number of rows leaves the rest in place. */
+   Anything optional is a row below them, so it leaves the rest in place. */
 .mu .mu-complete { margin-top: clamp(28px, 7svh, 72px) }
 .mu-history { justify-content: center; margin-top: 16px; gap: 4px 16px }
 .mu-history:empty { display: none }
@@ -158,7 +158,6 @@
 .mu-option { min-height: 80px; padding-block: 14px; gap: 12px 24px; border-top: 1px solid var(--line) }
 .mu-option p { margin-top: 2px; font-size: 14px }
 .mu-option > button { flex: none; margin-right: -10px; padding-inline: 10px; color: var(--step) }
-.mu-check { --step: var(--mint); --step-line: var(--mint-line) }
 /* Revert stays by the words, away from the two buttons that only listen. */
 .mu-refined .row { justify-content: flex-start; gap: 8px }
 .mu-refined .ghost { min-height: 36px; margin-block: -8px; padding: 0 10px; font-size: 14px }
@@ -178,7 +177,6 @@
 @media (max-width: 359px) {
   .mu [data-refining] .mu-round { flex-basis: 100%; justify-content: space-between }
 }
-.mu-check-play { margin-block: 24px }
 
 .mu-extras { display: grid; align-items: start; grid-template-columns: minmax(0, 1fr) auto; text-align: center }
 .mu-extras .mu-more { grid-area: 1 / 1 / 2 / -1 }
@@ -243,7 +241,6 @@
 .mu-listen > .mu-question > p { margin: 0; line-height: 28px }
 .mu-listen > .mu-question > p > strong { color: var(--fg); font-size: 20px; font-weight: 660; letter-spacing: -.02em; font-variant-numeric: tabular-nums }
 .mu-listen > .mu-keys { justify-self: center }
-.mu-switch { display: flex; justify-content: center; gap: clamp(20px, 4vw, 56px); margin-block: 12px; --node: clamp(92px, 15svh, 172px) }
 /* A blind test. The space below the circles fits two lines of a name and the score, or the note before an answer. */
 .mu-blind {
   --node: clamp(92px, 15svh, 172px); display: grid; grid-template: auto auto 1fr / repeat(2, minmax(0, 260px)); justify-content: center;

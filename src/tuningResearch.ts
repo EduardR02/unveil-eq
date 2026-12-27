@@ -50,15 +50,16 @@ const hundredths = (n: number) => Math.round(n * 100) / 100
 
 const reviewMode = { rebalanced: 0, scale: 1, set: 2, direct: 3, estimatedScale: 4 } as const
 type ReviewData = {
-  indices: number[]; strength: number | null; after: number; guided: 0 | 1; mode: typeof reviewMode[keyof typeof reviewMode]
+  indices: number[]; strength: number | null; after: number; mode: typeof reviewMode[keyof typeof reviewMode]
   second: { indices: number[]; strength: number } | null
   from?: number[]
+  guided: 0 | 1 // 1 was a check after Balance. The app no longer has it, but stored data does.
 }
 
-function reviewData({ indices, strength, after, guided, local, second, direct, from }: SweepReview): ReviewData {
+function reviewData({ indices, strength, after, local, second, direct, from }: SweepReview): ReviewData {
   return {
     indices, strength: strength === null ? null : hundredths(strength), after,
-    guided: guided ? 1 : 0, mode: direct ? reviewMode.direct : from ? reviewMode.estimatedScale : reviewMode[local ?? 'rebalanced'],
+    guided: 0, mode: direct ? reviewMode.direct : from ? reviewMode.estimatedScale : reviewMode[local ?? 'rebalanced'],
     ...(!direct && from && { from: from.map(hundredths) }),
     second: second ? { indices: second.indices, strength: hundredths(second.strength) } : null,
   }

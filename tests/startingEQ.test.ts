@@ -23,7 +23,7 @@ test('Protect and the upper limit leave an imported EQ intact during Sweep, revi
   const base = new Float64Array(session.base)
   const sweep = sweepCurve(session, base, session.marks)
   const music = reviewedLayers(session, base, session.upperHz).correction
-  const pair = reviewPair(session, { indices: [0], guided: false, flip: false }, flat(), null)
+  const pair = reviewPair(session, [0], flat(), null)
   const balance = previewEQ(music, flat(), Array.from(base), 1, session.upperHz)
   for (const curve of [sweep, music, pair.a.curve, pair.b.curve]) {
     expect(at(curve, 6400)).toBe(at(base, 6400))
@@ -33,7 +33,7 @@ test('Protect and the upper limit leave an imported EQ intact during Sweep, revi
   expect(at(music, 320)).toBeGreaterThan(at(sweep, 320))
   expect(at(music, 320)).toBeLessThan(-1)
   expect(at(pair.a.curve, 320)).toBe(0)
-  expect(at(pair.b.curve, 320)).toBeCloseTo(at(music, 320))
+  expect(at(pair.b.curve, 320)).toBeCloseTo(at(reviewedLayers({ ...session, sweepMode: 'full' }, base, session.upperHz).correction, 320))
 })
 
 test('fixed channel differences survive shared edits, session restore and changing preset', () => {

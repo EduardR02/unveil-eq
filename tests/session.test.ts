@@ -144,17 +144,17 @@ test('sweep reviews keep their order and resolve only to the original unprotecte
   const mark = { lo: 7400, hi: 7600, db: -3, pass: 1, excluded: false }
   const session = { ...fresh(), marks: [mark, { ...mark, pass: 2 }, { ...mark, excluded: true }],
     choices: [{ direction: focusDirection('low', 1), value: -0.5 }] }
-  const first = { indices: [1, 0], strength: 0, after: 0, guided: true }
+  const first = { indices: [1, 0], strength: 0, after: 0, guided: false }
   const last = { indices: [1], strength: 1, after: 1, guided: false }
   const reviews = [first, last, { ...last, strength: null }]
   const restored = decodeSession({ ...session, reviews })
   expect(restored.reviews).toStrictEqual(reviews)
   first.indices.reverse()
   expect(restored.reviews![0].indices).toEqual([1, 0])
-  for (const invalid of [null, first, [null], [first, first], [last, first],
+  for (const invalid of [null, first, [null], [last, first],
     ...[[], [2], [-1], [3], [0.1], [0, 0], ['1']].map(indices => [{ ...last, indices }]),
     ...[-0.1, 1.1, NaN, '0', undefined].map(strength => [{ ...last, strength }]),
-    ...[-1, 0.1, 2, '0'].map(after => [{ ...last, after }]), [{ ...last, guided: 1 }]]) {
+    ...[-1, 0.1, 2, '0'].map(after => [{ ...last, after }])]) {
     expect(() => decodeSession({ ...session, reviews: invalid })).toThrow()
   }
 })
@@ -171,7 +171,7 @@ test('a two-axis check is one absolute, disjoint decision on unprotected marks',
   expect(restored.reviews![0].second).toStrictEqual({ indices: [2, 1], strength: 1 })
 
   for (const invalid of [
-    { guided: true }, { local: 'scale' }, { local: undefined }, { strength: null }, { second: null },
+    { local: 'scale' }, { local: undefined }, { strength: null }, { second: null },
     { indices: [] }, { indices: [0, 0] }, { indices: [0, 2] },
     ...[[], [2, 2], [0], [1, 3], [4], [-1], [1.1], ['2'], null].map(indices => ({ second: { ...second, indices } })),
     ...[null, undefined, -0.01, 1.01, NaN, Infinity, '0.5'].map(strength => ({ second: { ...second, strength } })),

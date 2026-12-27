@@ -42,7 +42,7 @@ test('estimated strengths are not listening votes, even if a later switch restor
   for (const invalid of [[0.5, 0.75], [0.5, 0.75, 1], [0.5, 'private', null]]) {
     expect(validTuning({ ...data, estimatedStrengths: invalid })).toBe(false)
   }
-  const switched = payload({ ...session, reviews: [{ guided: true, after: 1, strength: 1, indices: [1], local: 'scale', from: [0.75] }] })
+  const switched = payload({ ...session, reviews: [{ guided: false, after: 1, strength: 1, indices: [1], local: 'scale', from: [0.75] }] })
   expect(validTuning(switched)).toBe(true)
   if (switched?.version !== 4) throw new Error('Missing v4 payload')
   expect(switched).toMatchObject({ sweepMode: 'full', reviews: [{ mode: 4, from: [0.75] }] })
@@ -53,7 +53,7 @@ test('estimated strengths are not listening votes, even if a later switch restor
 
 test('automatic rebalancing stays separate from guided and fine-tuned choices, even after a local review', () => {
   const source: Session = { ...session, reviews: [
-    { indices: [0], strength: 0, after: 1, guided: true },
+    { indices: [0], strength: 0, after: 1, guided: false },
     { indices: [1], strength: 0.5, after: 2, guided: false, local: 'scale' },
   ] }
   const data = contribution(source)
@@ -77,7 +77,7 @@ test('automatic rebalancing stays separate from guided and fine-tuned choices, e
   expect(validTuning({ ...privateData, correction: data.correction })).toBe(false)
 })
 
-const tie: SweepReview = { indices: [0, 1], strength: null, after: 1, guided: true, local: 'scale' }
+const tie: SweepReview = { indices: [0, 1], strength: null, after: 1, guided: false, local: 'scale' }
 const pair: SweepReview = { indices: [0], strength: 0.234, after: 2, guided: false, local: 'set', second: { indices: [1], strength: 1 } }
 
 test('a tied check followed by a paired edit sends only rounded review data, not session metadata', () => {
@@ -85,7 +85,7 @@ test('a tied check followed by a paired edit sends only rounded review data, not
   const data = contribution({ ...session, reviews: [tie, extra] })
   expect(validTuning(data)).toBe(true)
   expect(data.reviews).toEqual([
-    { indices: [0, 1], strength: null, after: 1, guided: 1, mode: 1, second: null },
+    { indices: [0, 1], strength: null, after: 1, guided: 0, mode: 1, second: null },
     { indices: [0], strength: 0.23, after: 2, guided: 0, mode: 2, second: { indices: [1], strength: 1 } },
   ])
   expect(data.compensation).toBeNull()
@@ -114,7 +114,10 @@ test('disabling a mark without auditioning is not a listening vote or proof of B
 
 test('reject invalid, overlapping or excluded groups, impossible histories and nested free text', () => {
   const data = contribution({ ...session, reviews: [tie, pair] })
-  const [first, last] = data.reviews
+  const last = data.reviews[1]
+  // Stored data and older versions still have one check after Balance.
+  const first = { ...data.reviews[0], guided: 1 }
+  expect(validTuning({ ...data, reviews: [first, last] })).toBe(true)
   for (const invalid of [
     { indices: [] }, { indices: [0, 0] }, { indices: [1] }, { indices: [2] }, { indices: [3] }, { indices: ['0'] },
     { after: 0 }, { after: 3 }, { guided: 1 }, { mode: 1 }, { mode: 'set' }, { strength: null }, { strength: 0.123 },

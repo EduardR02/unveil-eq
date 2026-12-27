@@ -18,7 +18,8 @@ export type Settings = { low: number; high: number; pace: number; delay: number;
 // levels when restoring disabled marks. Earlier rebalanced judgments include
 // their Balance projection, which must stay frozen under subsequent edits.
 export type SweepReview = {
-  indices: number[]; strength: number | null; after: number; guided: boolean; local?: 'scale' | 'set'
+  indices: number[]; strength: number | null; after: number; local?: 'scale' | 'set'
+  guided: false // Nothing reads this, but older versions can't open a session without it.
   from?: number[] // Strength heard for each index before scaling or switching off.
   direct?: true // Disable/restore without a listening comparison.
   // Two absolute settings from one gesture share one place in the history.
@@ -179,28 +180,26 @@ function reviewIndices(indices: number[], marks: Mark[], used?: Set<number>) {
 function decodeReviews(reviews: SweepReview[], marks: Mark[], choices: number) {
   if (!Array.isArray(reviews)) throw new Error('Invalid sweep reviews')
   const clean: SweepReview[] = []
-  let previous = 0, hadGuided = false
+  let previous = 0
   for (const review of reviews) {
     if (!review) throw new Error('Invalid sweep review')
-    const { indices, strength, after, guided, local, second, direct, from } = review
+    const { indices, strength, after, local, second, direct, from } = review
     if (!Number.isInteger(after) || after < previous || after > choices
       || (local !== undefined && local !== 'scale' && local !== 'set')
       || from !== undefined && (local !== 'scale' && !(direct && strength === 0) || !Array.isArray(from) || from.length !== indices?.length
         || !from.every(value => validStrength(value, false)))
-      || typeof guided !== 'boolean' || guided && hadGuided
-      || direct !== undefined && (direct !== true || guided || local !== 'set' || second || strength !== 0 && strength !== 1)
+      || direct !== undefined && (direct !== true || local !== 'set' || second || strength !== 0 && strength !== 1)
       || !validStrength(strength, second === undefined)
-      || second !== undefined && (!second || guided || local !== 'set' || !validStrength(second.strength, false))) {
+      || second !== undefined && (!second || local !== 'set' || !validStrength(second.strength, false))) {
       throw new Error('Invalid sweep review')
     }
     const used = second || indices?.length > 1 ? new Set<number>() : undefined
-    const entry: SweepReview = { indices: reviewIndices(indices, marks, used), strength, after, guided, ...(local && { local }) }
+    const entry: SweepReview = { indices: reviewIndices(indices, marks, used), strength, after, guided: false, ...(local && { local }) }
     if (second) entry.second = { indices: reviewIndices(second.indices, marks, used), strength: second.strength }
     if (direct) entry.direct = true
     if (from) entry.from = [...from]
     clean.push(entry)
     previous = after
-    hadGuided ||= guided
   }
   return clean
 }
@@ -354,9 +353,8 @@ export function decodeSession(value: unknown): Session {
   if (original !== undefined && typeof original?.name === 'string' && original.name.length <= 200 && validBase(original.base)) {
     clean.originalEQ = decodeStartingEQ(original)
   }
-  const lastReview = clean.reviews?.at(-1)
   clean.resume = stages.some(step => step !== 'Start' && step === resume) ? resume
-    : lastReview?.after === choices.length ? lastReview.guided ? 'Balance' : 'Fine tune'
+    : clean.reviews?.at(-1)?.after === choices.length ? 'Fine tune'
     : clean.manual?.length || choices.at(-1)?.fineTune ? 'Fine tune' : choices.length || balanceEnd !== undefined ? 'Balance'
       : marks.length || sweepUndo.length || clean.pass > 1 ? 'Sweep' : undefined
   return clean

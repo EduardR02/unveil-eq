@@ -387,12 +387,12 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   const reviewA = reviewing ? comparison.a : null, reviewB = reviewing ? comparison.b : null
   const { center, a, b } = comparison
   const balance = useMemo(() => {
-    if (!active || !activeTrack || stage !== 'Balance' || reviewing || focus === idCurve) return
+    if (!active || !activeTrack || stage !== 'Balance' || focus === idCurve) return
     // "Loop last …" is an explicit choice of the whole captured clip.
     const pin = manual ?? (frozen && { start: 0, end: activeTrack.buffer.duration })
     return balanceSelector(activeTrack.review, focus, { center, a, b }, pin, activeTrack.buffer.duration,
       () => excerpt(activeTrack, [], balanceSeconds), source && passages.get(source))
-  }, [active, activeTrack, stage, reviewing, focus, manual, frozen, center, a, b, source, passages])
+  }, [active, activeTrack, stage, focus, manual, frozen, center, a, b, source, passages])
   const balanceLoop = balance?.loop
   useLayoutEffect(() => {
     if (source && balanceLoop && !manual) passages.set(source, balanceLoop)

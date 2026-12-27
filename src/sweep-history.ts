@@ -145,15 +145,13 @@ function restoreReviews(current: SweepReview[] = [], { index, restore }: Revisio
     if (merged.length !== at) break
     const survivor = moveReview(review, omit)
     const live = current[cursor]
-    // A later guided check may have filled the vacancy. Keep its status.
-    const guided = review.guided && !current.some(r => r.guided && (!survivor || r !== live))
     if (survivor) {
       // Never replace a different decision, even with a stale imported inverse.
-      if (!live || survivor.after !== live.after || guided !== live.guided || survivor.local !== live.local || survivor.direct !== live.direct
+      if (!live || survivor.after !== live.after || survivor.local !== live.local || survivor.direct !== live.direct
         || !sameAxis(survivor, live) || !sameAxis(survivor.second, live.second)) break
       cursor++
     } else if (review.after < (merged.at(-1)?.after ?? 0) || live && review.after > live.after) break
-    merged.push(review.guided === guided ? review : { ...review, guided })
+    merged.push(review)
   }
   while (cursor < current.length) merged.push(current[cursor++])
   return merged.length ? merged : undefined

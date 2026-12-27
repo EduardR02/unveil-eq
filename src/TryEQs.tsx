@@ -136,7 +136,7 @@ function List({ eqs, more, load, row }: { eqs: SharedSummary[]; more: boolean; l
   </>
 }
 
-// Mounted once opened, so nothing is requested before that.
+// Only mounted while open, so nothing is requested when it's closed.
 function Others({ model, own, linked, text, setText, row }: {
   model: string; own: SharedSummary[]; linked?: string; text: string; setText: (text: string) => void; row: (eq: SharedSummary) => ReactNode
 }) {
@@ -182,7 +182,7 @@ export function TryEQs({ model, own, linked, tried, sweep, headphone, setHeadpho
   const [linkFailed, setLinkFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [search, setSearch] = useState('')
-  const [showOthers, setShowOthers] = useState<boolean | null>(null) // null until you open or close it
+  const [showOthers, setShowOthers] = useState(true)
   const [folded, setFolded] = useState(false)
   const [early, setEarly] = useState<string | null>(null) // the EQ you tried to like before hearing it
   const [loading, setLoading] = useState<string | null>(null)
@@ -350,7 +350,6 @@ export function TryEQs({ model, own, linked, tried, sweep, headphone, setHeadpho
   const yours = mine.filter(other), elsewhere = yours.filter(eq => eq.model !== model)
   const { pages } = shownList, eqs = pages ? pages.eqs.filter(other) : []
   const same = sorted(eqs, yours.filter(eq => eq.model === model), sort && shownList !== sortedEQs ? 'popular' : order, own, !pages?.next)
-  const open = showOthers ?? (!same.length && !link)
   const choices = own ? orderNames : orderNames.slice(0, 2)
   const chosen = headphone && headphone.model === model ? headphone.detail : null
   const another = wanted ? { id: '', name: wanted, by: '', model: wanted, published: 0, tries: 0, likes: 0, graph: noCurve } : chosen
@@ -392,10 +391,10 @@ export function TryEQs({ model, own, linked, tried, sweep, headphone, setHeadpho
         </div>}
         {!!model && list.others! > 0 && measured?.model === model && (!measured.is
           ? <p className="te-note">We can’t show EQs for other headphones because we have no measurement of yours.</p> : <>
-          <button className="te-others" aria-expanded={open} onClick={() => setShowOthers(!open)}>
+          <button className="te-others" aria-expanded={showOthers} onClick={() => setShowOthers(!showOthers)}>
             Other headphones<Icon name="chevron" size={16} />
           </button>
-          {open && <>
+          {showOthers && <>
             <p className="te-note">We use measurements to adjust these to your headphones. It’s not exact.</p>
             <Others key={model} {...{ model, row }} own={elsewhere} linked={link?.id} text={search} setText={setSearch} />
           </>}

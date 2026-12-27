@@ -101,9 +101,35 @@ describe('Fine tune edits before the extra comparisons', () => {
     expect(Math.abs(fitted - heard)).toBeLessThan(0.15 * Math.abs(heard))
   })
 
-  test('that were taken back stay taken back', () => {
-    const back = [...survey, edit(1650, 2150, 0.6), edit(1650, 2150, -0.6)]
-    expect(Math.abs(rise(refinedCurve(keep(back)), 1880) - rise(refinedCurve(keep(survey)), 1880))).toBeLessThan(0.5)
+  test('opposite changes cancel around an independent edit, even when a later answer moves that band', () => {
+    const first = edit(1650, 2150, 0.6), other = edit(5000, 6000, -0.3)
+    const back = { ...first, direction: first.direction.map(x => -x), value: 0.6 }
+    const evidence = { direction: first.direction, value: 0.45, balance: { ...balance, refine: 'end' as const } }
+    const alone = [...survey, other], withPair = [...survey, first, other, back]
+    expect(difference(preference(withPair), preference(alone))).toBeLessThan(1e-8)
+    expect(difference(preference([...withPair, evidence]), preference([...alone, evidence]))).toBeLessThan(1e-8)
+    expect(refinementPlan(withPair, 7)?.remaining).toEqual(refinementPlan(alone, 7)?.remaining)
+  })
+
+  test('a new answer can reverse a mistaken boost without undoing an independent cut', () => {
+    const flat = survey.map(x => ({ ...x, value: 0 }))
+    const cut = edit(1650, 2150, -0.5)
+    const history = [...flat, { direction: low, value: 0.5, fineTune: true }, cut]
+    const finish = (value: number) => preference([...history, { direction: low, value, balance: { ...balance, refine: 'end' } }])
+    const bass = (x: Curve) => at(x, 50) - at(x, 1000)
+    const keep = finish(0), correct = finish(-0.5)
+    expect(bass(keep)).toBeGreaterThan(2.5)
+    expect(Math.abs(bass(correct))).toBeLessThan(0.7)
+    expect(rise(correct, 1880)).toBeLessThan(-2)
+  })
+
+  test('that later rounds already corrected do not come back', () => {
+    const treble = (x: Curve) => at(x, 7000) - at(x, 1000)
+    const history: Choice[] = [...survey.slice(0, 2), { direction: high, value: -1, fineTune: true },
+      { direction: high, value: 0.9, balance }, { direction: high, value: 0.5, balance }]
+    const before = treble(preference(history)), edited = treble(preference(history.slice(0, 3)))
+    expect(before - edited).toBeGreaterThan(3)
+    expect(treble(preference(keep(history))) - before).toBeGreaterThan(-0.25 * (before - edited))
   })
 
   test('above the upper limit are kept whole', () => {

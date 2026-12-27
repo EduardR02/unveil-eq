@@ -21,8 +21,8 @@ export function useRefinementPreview(before: Choice[] | undefined, total: Curve,
     const b = { curve: total }
     return { a: { curve: prior }, b, center: b }
   }, [before, total, correction, compensation, manual, upperHz])
-  // An old preview can't follow the listener into another stage, a sweep
-  // check, or a new result, even on the first frame after the switch.
+  // An old preview can't follow the listener into another stage
+  // or a new result, even on the first frame after the switch.
   const [picked, setPicked] = useState<Curve>()
   const preview = picked === pair?.a.curve ? picked : undefined
   function select(side: Side) { setPicked(side === 0 ? pair?.a.curve : undefined) }
@@ -37,6 +37,7 @@ export function RefinementOffer({ plan, start }: { plan: Plan; start: () => void
   return <div className="row mu-option">
     <div id="mu-refinement-offer">
       <h3>{plan.remaining === 1 ? 'Likely one more guided comparison' : `About ${plan.remaining} more guided comparisons`}</h3>
+      <p>Focus on the parts of your sound we’re least sure about.</p>
     </div>
     <button className="ghost" aria-describedby="mu-refinement-offer" onClick={start}>Keep going <Icon name="next" size={16} /></button>
   </div>

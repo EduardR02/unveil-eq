@@ -404,7 +404,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   let suggestion = auto
   if (!target) suggestion = null
   else if (active && target !== auto?.target) {
-    // Carry the passage, not a manual pin. A fresh question, sweep check or
+    // Carry the passage, not a manual pin. A fresh question, mark review or
     // change of pair within Compare can still choose a more revealing clip.
     const carry = auto?.target.track === target.track && !reviewing &&
       (focus === idCurve || stage === 'Compare' && auto.target.stage !== stage)

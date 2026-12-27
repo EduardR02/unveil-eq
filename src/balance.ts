@@ -109,9 +109,6 @@ export type Heard = {
   h: Curve; travel: number; y: number; choice: Choice; tracks?: NonNullable<Choice['balance']>['tracks']
 }
 
-// A hand edit and the sound right after it.
-export type Edit = { choice: Choice; after: Curve }
-
 // Saving an answer needs the same replay for the sound, the next question and
 // its ranking by song. Keep the latest one. Treat it as read-only.
 let latest: { history: Choice[]; result: ReturnType<typeof replayAll> } | undefined
@@ -127,21 +124,33 @@ function replayAll(history: Choice[]) {
   const curve = flat(), next = flat(), line = vector(), k = vector()
   // Each mean is the change still wanted from the current curve.
   let models = priors.map(({ K, weight, floor }) => ({ K: K.slice(), mean: vector(), weight, floor, ignored: 0 }))
-  const heard: Heard[] = [], edits: Edit[] = []
-  let beforeLast: Curve | undefined
+  const heard: Heard[] = []
+  // Each run starts with the sound before Fine tune. Keep the actual changes
+  // (including the soft knee), and never merge across a listening answer.
+  const editRuns: Curve[][] = []
+  let run: Curve[] | undefined, beforeLast: Curve | undefined
+  // Rounds after an edit already had their say about it. Count those runs, and
+  // keep the sound they led to before the first extra comparison.
+  let settled = 0, beforeRefine: Curve | undefined
   for (const choice of history) {
     const { direction, value, balance, fineTune } = choice
     // Untagged answers and hand edits mean exactly the movement that was
     // heard. They shift the curve, and are never evidence for the model.
     if (fineTune || !balance || value === null) {
-      if (value) move(curve, direction, value)
-      if (fineTune && value) edits.push({ choice, after: curve.slice() })
+      if (fineTune && value) {
+        if (!run) editRuns.push(run = [curve.slice()])
+        move(curve, direction, value)
+        run.push(curve.slice())
+      } else if (value) move(curve, direction, value)
       continue
     }
+    run = undefined
     const w = audibility(balance.upperHz), h = vector()
     for (let i = 0; i < size; i++) line[i] = direction[i * stride]
     const travel = projection(w, line, h)
     if (travel < 1e-8) continue
+    if (balance.refine) beforeRefine ??= curve.slice()
+    else settled = editRuns.length
     // Repeats on the same music are correlated, not independent votes.
     let shared = 0
     for (const earlier of heard) {
@@ -214,7 +223,7 @@ function replayAll(history: Choice[]) {
     for (let i = 0; i < N; i++) limit = Math.max(limit, Math.abs(next[i] - curve[i]))
     for (let i = 0; i < N; i++) curve[i] = limit === 7 ? next[i] : curve[i] + (next[i] - curve[i]) * (7 / limit)
   }
-  return { curve, models, heard, edits, beforeLast }
+  return { curve, models, heard, editRuns, settled, beforeRefine: beforeRefine ?? curve, beforeLast }
 }
 
 // Questions a person can name: one shelf or one bump, in octaves above 20 Hz.

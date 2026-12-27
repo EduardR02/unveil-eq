@@ -45,17 +45,17 @@ export function RefinementOffer({ plan, start }: { plan: Plan; start: () => void
 export function RefinementResult({ completed, before, ready, listen, revert }: {
   completed: number; before: boolean; ready: boolean; listen: (side: Side) => void; revert: () => void
 }) {
-  return <div className="row mu-option">
+  return <div className="row mu-option mu-refined">
     <div>
-      <h3>Refinement saved</h3>
+      <div className="row">
+        <h3>Refinement saved</h3>
+        <button className="ghost" aria-label="Revert refinement" title="Remove only the extra comparisons" onClick={revert}>Revert</button>
+      </div>
       <p role="status">{before ? 'Before is a preview only.' : `${comparisons(completed)} added`}</p>
     </div>
-    <div className="row mu-audition">
-      <div className="seg" role="group" aria-label="Listen to your refinement">
-        <button disabled={!ready} aria-pressed={before} aria-keyshortcuts="A" onClick={() => listen(0)}>A · Before</button>
-        <button disabled={!ready} aria-pressed={!before} aria-keyshortcuts="B" onClick={() => listen(1)}>B · Refined</button>
-      </div>
-      <button className="ghost" aria-label="Revert refinement" title="Remove only the extra comparisons" onClick={revert}>Revert</button>
+    <div className="seg" role="group" aria-label="Listen to your refinement">
+      <button disabled={!ready} aria-pressed={before} aria-keyshortcuts="A" onClick={() => listen(0)}>A · Before</button>
+      <button disabled={!ready} aria-pressed={!before} aria-keyshortcuts="B" onClick={() => listen(1)}>B · Refined</button>
     </div>
   </div>
 }

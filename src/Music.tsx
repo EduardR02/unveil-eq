@@ -969,7 +969,7 @@ export function Music({ session, update, correction, rawPreference, compensation
           onSet: setStrength }}
         presets={<BroadPresets onChoose={tryPair} />} />
     </> : complete ? <section className="mu-complete">
-      <div className="row mu-finish">
+      <div className="row mu-decide">
         <div>
           <h2 ref={question} tabIndex={-1}>{unchanged ? 'Your tuning matches the original' : !rounds ? 'Your current tuning' : 'Balance complete'}</h2>
           {lastReview?.guided ? <p role="status">{lastReview.strength === null ? 'No preference. Your tuning hasn’t changed.'
@@ -977,9 +977,14 @@ export function Music({ session, update, correction, rawPreference, compensation
             : !suggested && !unchanged && audibleMarks.some(Boolean) && <p>If a sweep correction sounds unnatural in music, you can turn it down in Fine tune.</p>}
         </div>
         <div className="row mu-actions">
-          <button className="ghost" onClick={compareSaved}>Compare</button>
+          <button onClick={compareSaved}>Compare</button>
           <button className="primary" onClick={() => go('Fine tune')}>Fine tune <Icon name="next" /></button>
         </div>
+      </div>
+      <div className="row wrap mu-history">
+        {offerCheck && fixed && !suggested && <small>Try another passage or song to hear a sweep adjustment more clearly.</small>}
+        {!refined && !proposal?.done && rounds < roundLimit ? <button className="ghost" onClick={() => update({ balanceEnd: undefined })}>Resume guided rounds</button>
+          : !lastReview && proposal?.reason === 'ties' && <small>Balance stopped after two ties.</small>}
       </div>
       {(offer || refined || suggested) && <div className="mu-options" role="group" aria-label="Optional listening checks">
         {offer && <RefinementOffer plan={offer} start={() => { preview(null); update(startRefining(session)) }} />}
@@ -995,11 +1000,6 @@ export function Music({ session, update, correction, rawPreference, compensation
           </button>
         </div>}
       </div>}
-      <div className="row wrap mu-history">
-        {offerCheck && fixed && !suggested && <small>Try another passage or song to hear a sweep adjustment more clearly.</small>}
-        {!refined && !proposal?.done && rounds < roundLimit ? <button className="ghost" onClick={() => update({ balanceEnd: undefined })}>Resume guided rounds</button>
-          : !lastReview && proposal?.reason === 'ties' && <small>Balance stopped after two ties.</small>}
-      </div>
     </section> : review ? <section className="mu-balance">
       <div className="row mu-question">
         <div>

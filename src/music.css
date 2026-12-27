@@ -66,20 +66,20 @@
 .mu-areas svg { color: var(--muted) }
 
 /* The question, the answer and the button that keeps it share one axis. */
-.mu-balance { text-align: center }
+.mu-balance, .mu-complete { text-align: center }
 .mu .mu-balance { margin-top: clamp(16px, 3.4svh, 48px) }
 .mu-question { display: flex; align-items: center; justify-content: space-between; gap: 16px 24px }
 .mu-balance .mu-question { justify-content: center }
 .mu-question h2, .mu-complete h2 { font-size: clamp(24px, 2.7vw, 36px); font-weight: 640; letter-spacing: -.035em }
 .mu-question p, .mu-decide p { margin-top: 4px; font-size: 16px }
 .mu-decide { gap: 14px 24px }
-.mu-balance .mu-decide { flex-direction: column }
+.mu-balance .mu-decide, .mu-complete .mu-decide { flex-direction: column }
 .mu-decide small, .mu-settings small { display: block; margin-top: 2px; font-size: 14px }
 .mu-actions { flex-shrink: 0 }
-.mu-balance .mu-actions, .mu-vote .mu-actions, .rp .mu-actions {
+.mu-balance .mu-actions, .mu-complete .mu-actions, .mu-vote .mu-actions, .rp .mu-actions {
   gap: 6px; padding: 8px; border-radius: 99px; background: var(--panel); box-shadow: var(--shade);
 }
-.mu-balance .mu-actions button, .mu-vote .mu-actions button, .rp .mu-actions button { min-height: 52px; padding-inline: 26px; font-size: 15.5px }
+.mu-balance .mu-actions button, .mu-complete .mu-actions button, .mu-vote .mu-actions button, .rp .mu-actions button { min-height: 52px; padding-inline: 26px; font-size: 15.5px }
 .mu-balance .mu-actions .primary { min-width: 178px }
 .mu-playing { font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap }
 /* Room for 100%, so the words beside it hold still. */
@@ -149,44 +149,34 @@
 .mu-track input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--side-line, var(--step-line)); outline-offset: 3px }
 .mu-track input:focus-visible::-moz-range-thumb { outline: 2px solid var(--side-line, var(--step-line)); outline-offset: 3px }
 
-/* One open column from the saved result through the optional checks. */
-.mu .mu-complete { width: min(100%, 780px); margin: clamp(28px, 5svh, 56px) auto 0 }
-.mu-finish { gap: 16px 32px }
-.mu-finish p { margin-top: 6px; font-size: 15px }
-.mu-finish .mu-actions { gap: 8px }
-.mu-finish .mu-actions button { min-height: 48px; font-size: 15px }
-.mu-finish .mu-actions .primary { padding-inline: 24px }
-.mu-finish .mu-actions .ghost { color: var(--soft) }
-.mu-history { justify-content: flex-start; margin-top: 12px; gap: 4px 16px }
+/* Laid out like the slider before it: words, actions and one quiet line on the same axis.
+   Anything optional is a row below them, so any number of rows leaves the rest in place. */
+.mu .mu-complete { margin-top: clamp(28px, 7svh, 72px) }
+.mu-history { justify-content: center; margin-top: 16px; gap: 4px 16px }
 .mu-history:empty { display: none }
-.mu-options { margin-top: clamp(18px, 3svh, 28px) }
-.mu-option { padding-block: 18px; gap: 12px 20px; border-top: 1px solid var(--line) }
-.mu-option p { margin-top: 4px; font-size: 14px }
-.mu-option > button { flex: none; margin-right: -12px; padding-inline: 12px; color: var(--step) }
+.mu-options { width: min(100%, 680px); margin: clamp(28px, 4.6svh, 44px) auto 0; text-align: left }
+.mu-option { min-height: 80px; padding-block: 14px; gap: 12px 24px; border-top: 1px solid var(--line) }
+.mu-option p { margin-top: 2px; font-size: 14px }
+.mu-option > button { flex: none; margin-right: -10px; padding-inline: 10px; color: var(--step) }
 .mu-check { --step: var(--mint); --step-line: var(--mint-line) }
-.mu-audition { flex: none; gap: 6px }
-.mu-audition .seg button:first-child { --step: var(--mint); --step-line: var(--mint-line) }
-.mu-audition .seg button:last-child { --step: var(--pink); --step-line: var(--pink-line) }
-.mu-audition .ghost { padding-inline: 10px; margin-right: -10px }
+/* Revert stays by the words, away from the two buttons that only listen. */
+.mu-refined .row { justify-content: flex-start; gap: 8px }
+.mu-refined .ghost { min-height: 36px; margin-block: -8px; padding: 0 10px; font-size: 14px }
+.mu-refined .seg { flex: none }
+.mu-refined .seg button:first-child { --step: var(--mint); --step-line: var(--mint-line) }
+.mu-refined .seg button:last-child { --step: var(--pink); --step-line: var(--pink-line) }
 /* Make room for Undo from the first comparison so the player stays put. */
 @media (max-width: 700px) {
   .mu [data-refining] .mu-title { flex-basis: 100% }
   .mu [data-refining] .mu-exits { flex: 1 1 100%; justify-content: space-between; margin-left: -14px }
 }
 @media (max-width: 620px) {
-  .mu-finish { flex-direction: column; align-items: stretch }
-  .mu-finish .mu-actions button { flex: 1 }
-  .mu-finish .mu-actions .ghost { background: var(--raise); color: var(--fg) }
-  .mu-option { flex-direction: column; align-items: flex-start; gap: 2px; padding-block: 16px }
-  .mu-option > button { margin: 0 0 -6px -12px }
-  .mu-option:has(.mu-audition) { align-items: stretch; gap: 10px }
-  .mu-audition .seg { flex: 1 }
-  .mu-audition .seg button { padding-inline: 8px }
+  .mu-refined { flex-direction: column; align-items: stretch }
+  .mu-refined .row { justify-content: space-between }
+  .mu-refined .ghost { margin-right: -10px }
 }
 @media (max-width: 359px) {
   .mu [data-refining] .mu-round { flex-basis: 100%; justify-content: space-between }
-  .mu-audition { flex-direction: column; align-items: stretch }
-  .mu-audition .ghost { margin: 0 }
 }
 .mu-check-play { margin-block: 24px }
 
@@ -330,7 +320,7 @@
   .mu-pair button[data-side]::after { border-radius: 26px }
   .mu-pair select { width: 100%; font-size: 16px }
   .mu-actions button { flex: 1 1 auto }
-  .mu-balance .mu-actions button, .mu-vote .mu-actions button, .rp .mu-actions button { padding-inline: 14px }
+  .mu-balance .mu-actions button, .mu-complete .mu-actions button, .mu-vote .mu-actions button, .rp .mu-actions button { padding-inline: 14px }
   .mu-balance .mu-actions .primary { min-width: 0 }
   .mu-vote .mu-actions { width: 100% }
   .mu-blind { column-gap: 12px }

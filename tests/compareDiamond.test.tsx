@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { useMemo, useState } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { unrefined } from '../src/balanceFlow'
 import { useComparison, type Comparison } from '../src/CompareEQ'
 import { add, flat, hz, type Curve } from '../src/grid'
 import { preference, type Choice } from '../src/inference'
@@ -22,9 +23,13 @@ function compare(steps: Step[], { correction = idCurve, baseline, upperHz, manua
     const [i, advance] = useState(0)
     const { choices, trying, diamond, next } = steps[i]
     const preferred = useMemo(() => limitEQ(preference(choices), upperHz), [choices])
+    const before = useMemo(() => {
+      const answers = unrefined(choices)
+      return answers ? limitEQ(preference(answers), upperHz) : null
+    }, [choices])
     const state = useComparison(correction, preferred, manual ?? null, null, baseline ?? null,
       () => { if (trying) throw Error('Adding an EQ in Try EQs must not navigate') }, 'both', false, true, stereo,
-      trying ? null : undefined, diamond)
+      trying ? null : undefined, diamond, before)
     states.push(state)
     next?.(state)
     if (i + 1 < steps.length) advance(i + 1)
@@ -74,4 +79,20 @@ test('a model alone can be heard against Original and a file can be paired with 
   expect(selected(model)).toEqual(['Original', 'PEQdB Diamond'])
   expect(selected(added)).toEqual(['Other', 'Original'])
   expect(selected(paired)).toEqual(['Other', 'PEQdB Diamond'])
+})
+
+test('extra Balance comparisons can be left out, with everything else as it is now', () => {
+  const extra = (refine: 'step' | 'end', value: number): Choice => ({ ...rounds[4], value, balance: { version: 3, refine } })
+  const hand: Choice = { direction: Array.from(bell(1900, 4)), value: 0.5, fineTune: true }
+  const layers = { correction: bell(5000, -3), manual: bell(90, 2), upperHz: 12000 }
+  const kept = [...rounds, hand, extra('step', 0.5), extra('end', 0.4), hand]
+  const open = [...rounds, extra('step', 0.7)]
+  const [plain, finished, inRounds] = compare([{ choices: rounds }, { choices: kept }, { choices: open }], layers)
+  expect(available(plain)).not.toContain('Without Balance refinement')
+  const without = (state: Comparison) => state.profiles.find(p => p.name === 'Without Balance refinement')!.curve
+  // The same sound as after Revert.
+  const [reverted, untouched] = compare([{ choices: [...rounds, hand, hand] }, { choices: rounds }], layers)
+  expect(without(finished)).toEqual(reverted.total)
+  expect(without(finished)).not.toEqual(finished.total)
+  expect(without(inRounds)).toEqual(untouched.total)
 })

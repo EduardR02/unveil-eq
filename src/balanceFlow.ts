@@ -19,6 +19,12 @@ function withoutRefinement(choices: Choice[], start: number, end: number) {
   return [...choices.slice(0, start), ...choices.slice(end)]
 }
 
+// The answers without the extra comparisons, if there are any. They may still be open.
+export function unrefined(choices: Choice[]) {
+  const start = choices.findIndex(c => c.balance?.refine)
+  return start < 0 ? undefined : withoutRefinement(choices, start, choices.findLastIndex(c => c.balance?.refine) + 1)
+}
+
 export function balanceFlow({ choices, seed, upperHz, refining, finishedEarly }: Session, done?: boolean): BalanceFlow {
   const start = choices.findIndex(c => c.balance?.refine)
   const end = start < 0 ? 0 : choices.findIndex(c => c.balance?.refine === 'end') + 1

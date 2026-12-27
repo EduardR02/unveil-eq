@@ -22,7 +22,8 @@ import { Sessions } from './SessionManager'
 import { add as addSession, changeModel, changeStartingEQ, editSession, hasWork, newSession, type Library } from './sessions'
 import { sameBase, type StartingPreset } from './startingEQ'
 import { coalesceSave, openSessions, stale, writeFailed, type SaveMode, type SessionStore } from './sessionStore'
-import { stagePreference } from './balanceFlow'
+import { stagePreference, unrefined } from './balanceFlow'
+import { preference } from './inference'
 import { limitEQ } from './upperEQ'
 import { initialVolume } from './audio'
 import { add, clamp } from './grid'
@@ -157,8 +158,14 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
     }
   }, [tried, sweep, session.marks, session.reviews, session.sweepMode, fit, upperHz])
   const diamond = useDiamondReference(session, baseline, compare && !trying, upperHz)
+  const beforeRefinement = useMemo(() => {
+    const before = compare && unrefined(choices)
+    if (!before) return null
+    const raw = preference(before)
+    return limitEQ(compensation === idCurve ? raw : add(raw, compensation), upperHz)
+  }, [compare, choices, compensation, upperHz])
   const comparison = useComparison(corrected, preferred, manual.gain, compiled, baseline, shown ? go : null, scope, !!session.reviews?.length, compare, imported?.stereo,
-    trying ? shared : undefined, diamond)
+    trying ? shared : undefined, diamond, beforeRefinement)
   useEffect(() => {
     if (!compare && !exporting) setScope('both')
   }, [compare, exporting])

@@ -33,7 +33,7 @@ function distinct(curve: Curve | null, stereo: Curve | undefined, ...others: (Cu
 // Keep comparison files and the selected pair in the studio, not in the saved tuning.
 export function useComparison(correction: Curve, preference: Curve, manual: Curve | null, compiled: Compiled | null, baseline: Curve | null,
   go: ((stage: Stage) => void) | null, scope: Scope, reviewed: boolean, compare = true, stereo?: Curve,
-  shared?: SharedProfile | null, diamond: Curve | null = null): Comparison {
+  shared?: SharedProfile | null, diamond: Curve | null = null, unrefined: Curve | null = null): Comparison {
   // `shared` is undefined outside Try EQs, null before an EQ is picked.
   const trying = shared !== undefined, key = shared?.key ?? null
   const [imports, setImports] = useState<(Imported & { file: string; description: string })[]>([])
@@ -50,6 +50,12 @@ export function useComparison(correction: Curve, preference: Curve, manual: Curv
     [compare, manual, withoutManual, total, before, headphones, stereo])
   const withoutSweep = useMemo(() => compare ? distinct(withoutSweepGain(correction, preference, baseline, manual),
     stereo, total, headphones, before, automatic) : null, [compare, correction, preference, baseline, manual, total, headphones, before, automatic, stereo])
+  // The same sound without the extra Balance comparisons.
+  const withoutRefinement = useMemo(() => {
+    if (!compare || !unrefined) return null
+    const rest = add(correction, unrefined)
+    return distinct(manual ? add(rest, manual) : rest, stereo, total, headphones, before, automatic, withoutSweep)
+  }, [compare, unrefined, correction, manual, total, headphones, before, automatic, withoutSweep, stereo])
   const fitted = compare ? compiled?.[scope].gain ?? null : null
   const builtIn = useMemo(() => {
     const list: Profile[] = [
@@ -60,6 +66,7 @@ export function useComparison(correction: Curve, preference: Curve, manual: Curv
         : reviewed ? 'Reviewed Sweep only' : 'Sweep only', curve: before },
       { name: 'Starting EQ', description: 'Before Sweep and Balance', curve: headphones },
       { name: 'Without manual filters', description: 'Correction and listening choices', curve: automatic },
+      { name: 'Without Balance refinement', description: 'Keeps all other adjustments', curve: withoutRefinement },
     ]
     if (compare && stereo) {
       for (let i = 1; i < list.length; i++) {
@@ -68,7 +75,7 @@ export function useComparison(correction: Curve, preference: Curve, manual: Curv
       }
     }
     return list
-  }, [compare, stereo, tuning, baseline, !!manual, withoutSweep, reviewed, before, headphones, automatic])
+  }, [compare, stereo, tuning, baseline, !!manual, withoutSweep, reviewed, before, headphones, automatic, withoutRefinement])
   // A background fit finishing must not restart a blind test of two saved curves.
   const exported = useMemo(() => ({
     name: `Export · ${scopes[scope]}`, description: 'Exported filters',

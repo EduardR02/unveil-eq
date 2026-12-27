@@ -1,9 +1,9 @@
 import { FFT } from './fft'
 
-const edge = 2 ** (1 / 6)
-const q = 1 / (edge - 1 / edge)
-// Leave room for the shoulders while still reaching 20 kHz at 48 kHz.
-const limit = 1.2
+// Half power at ±1/12 octave. End the shoulders before Nyquist even
+// at a 20 kHz center on 44.1 kHz outputs.
+const halfWidth = 1 / 12
+const limit = 2 ** (1.5 * halfWidth)
 const stride = 32
 const cycles = 16384
 
@@ -16,13 +16,11 @@ export function pinkTable() {
   const low = Math.ceil(cycles / limit), high = Math.floor(cycles * limit)
   let seed = 0x37a36b19
   for (let k = low; k <= high; k++) {
-    // Two cascaded third-octave bandpasses would divide pink power by
-    // (1 + offset²)². Keep the center curvature but omit the fourth-order
-    // term to put some of the truncated tails back into the shoulders.
-    const r = k / cycles, offset = q * (r - 1 / r)
-    // Taper the outer edges symmetrically in log frequency before Nyquist.
-    const t = Math.min(1, (limit - Math.max(r, 1 / r)) / 0.015)
-    const amplitude = t * t * (3 - 2 * t) / Math.sqrt(k * (1 + 2 * offset * offset))
+    // A cosine on 1/k pink power gives half the energy per octave at
+    // either edge. Smoothly taper only the shoulders beyond those edges.
+    const offset = Math.abs(Math.log2(k / cycles)) / halfWidth
+    const t = Math.min(1, 2 * (1.5 - offset))
+    const amplitude = Math.cos(Math.PI / 4 * offset) * t * t * (3 - 2 * t) / Math.sqrt(k)
     seed ^= seed << 13
     seed ^= seed >>> 17
     seed ^= seed << 5

@@ -699,7 +699,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
         <SweepControls settings={settings} change={configure} />
         <div className="seg sw-signal" role="group" aria-label="Sweep sound">
           <button type="button" aria-pressed={!pink} onClick={() => changeSignal('sine')} title="A single tone at the cursor frequency">Tone</button>
-          <button type="button" aria-pressed={pink} onClick={() => changeSignal('pink')} title="Pink noise in a one-third-octave band around the cursor frequency">Pink noise</button>
+          <button type="button" aria-pressed={pink} onClick={() => changeSignal('pink')} title="A narrow band of pink noise, roughly matching the frequency resolution of human hearing.">Pink noise 1/6 oct</button>
         </div>
       </fieldset>
       <ol className="sw-history" id="sw-marks" hidden={!historyOpen || !marks.length}>

@@ -109,12 +109,10 @@ export function renderSweep(out: Float32Array, rate: number, from: number, to: n
   }
 }
 
-// Render only short reviews. The table phase is independent of gain, so
-// aligned Before/Preview edits compare identical noise, even on wrap. Use
-// the cursor's EQ (as in the guide), not a new random average for each band.
-export function renderPink(out: Float32Array, table: Float32Array, rate: number, from: number, to: number,
-  curve: Curve, ceilingPeak?: number, linear = false, right?: SweepChannel) {
-  const n = out.length, level = sweepLevel(curve, ceilingPeak, right?.curve), knee = pinkKnee(rate)
+// Only short reviews need PCM. Keep it dry and mono: the same EQ filters
+// this loop and the live carrier, even across a drag-to-loop handoff.
+export function renderPink(out: Float32Array, table: Float32Array, rate: number, from: number, to: number, linear = false) {
+  const n = out.length, knee = pinkKnee(rate)
   const fade = Math.max(1, Math.min(n / 2, rate * sweepFade))
   const step = (to - from) / n, ratio = linear ? 1 : (to / from) ** (1 / n)
   let phase = 0, hz = from
@@ -122,7 +120,7 @@ export function renderPink(out: Float32Array, table: Float32Array, rate: number,
     const j = phase | 0, next = j + 1 === table.length ? 0 : j + 1
     const sample = table[j] + (phase - j) * (table[next] - table[j])
     const envelope = Math.min(1, i / fade, (n - 1 - i) / fade)
-    sweepSample(out, curve, right, i, index(hz), sample * level * envelope)
+    out[i] = sample * envelope
     const end = linear ? hz + step : hz * ratio
     phase += pinkRate((hz + end) / 2, rate, knee)
     if (phase >= table.length) phase -= table.length
@@ -269,9 +267,9 @@ export function commonPeak(curve: Curve, right?: Curve) {
 // Share one output grid across songs, both channels and standalone rematches.
 let lastGrid: { binHz: number; positions: Float64Array } | undefined
 
-function spectrumGrid({ binHz, leftPower }: Spectrum) {
-  if (lastGrid?.binHz === binHz && lastGrid.positions.length === leftPower.length) return lastGrid.positions
-  const positions = new Float64Array(leftPower.length)
+function spectrumGrid(binHz: number, length: number) {
+  if (lastGrid?.binHz === binHz && lastGrid.positions.length === length) return lastGrid.positions
+  const positions = new Float64Array(length)
   for (let i = 0; i < positions.length; i++) positions[i] = clamp(index(i * binHz), 0, N - 1)
   lastGrid = { binHz, positions }
   return positions
@@ -288,7 +286,7 @@ function logGain(curve: Curve, i: number, grid: Float64Array | undefined, peak: 
 function trimForPeak(power: Spectrum | LoopPower, curve: Curve, right: Curve | undefined, peak: number, rendered?: FFT) {
   const { leftPower, rightPower, reference } = power
   if (!reference) return 0
-  const grid = !rendered && 'binHz' in power ? spectrumGrid(power) : undefined
+  const grid = !rendered && 'binHz' in power ? spectrumGrid(power.binHz, leftPower.length) : undefined
   let equalized = 0
   for (let i = 0; i < leftPower.length; i++) {
     const l = rendered ? rendered.real[i] : logGain(curve, i, grid, peak)
@@ -305,6 +303,51 @@ function trimForPeak(power: Spectrum | LoopPower, curve: Curve, right: Curve | u
 // Gain above the peak-normalized EQ, excluding the fixed song master.
 export function musicTrimDb(power: Spectrum | LoopPower, curve: Curve, right?: Curve) {
   return trimForPeak(power, curve, right, commonPeak(curve, right))
+}
+
+// A causal cepstrum keeps the carrier aligned to the playback clock instead
+// of delaying it by half a linear-phase kernel. Input is log magnitude.
+function minimumPhase(fft: FFT, out: Float32Array, scale: number) {
+  const { real, imag } = fft, half = real.length / 2
+  imag.fill(0, 0, half + 1)
+  fft.inverseReal()
+  for (let i = 1; i < half; i++) real[i] *= 2
+  real.fill(0, half + 1)
+  fft.transformReal()
+  for (let i = 0; i <= half; i++) {
+    const gain = scale * Math.exp(real[i])
+    const phase = imag[i]
+    real[i] = gain * Math.cos(phase)
+    imag[i] = gain * Math.sin(phase)
+  }
+  fft.inverseReal()
+  out.set(real)
+}
+
+// Filter the frequencies in the noise, not the cursor. No music matching:
+// the same sweep level preserves stereo balance and Before/Preview headroom.
+export class PinkFilter {
+  readonly size: number
+  private readonly fft: FFT
+  private readonly grid: Float64Array
+
+  constructor(rate: number) {
+    this.size = 2 ** Math.ceil(Math.log2(rate / 1.5))
+    this.fft = new FFT(this.size)
+    this.grid = spectrumGrid(rate / this.size, this.size / 2 + 1)
+  }
+
+  impulse(curve: Curve, out: Float32Array, ceilingPeak = 0, right?: SweepChannel) {
+    const level = sweepLevel(curve, ceilingPeak, right?.curve)
+    this.channel(curve, out, level)
+    if (right) this.channel(right.curve, right.out, level)
+  }
+
+  private channel(curve: Curve, out: Float32Array, level: number) {
+    const { grid, fft } = this
+    for (let i = 0; i < grid.length; i++) fft.real[i] = logGain(curve, i, grid, 0)
+    minimumPhase(fft, out, level)
+  }
 }
 
 export class MusicFilter {
@@ -330,25 +373,12 @@ export class MusicFilter {
     const { real, imag } = fft
     const half = size / 2
     const peak = commonPeak(curve, right?.curve)
-    const grid = spectrumGrid(this.power)
+    const grid = spectrumGrid(binHz, half + 1)
     const rendered = passage && 'binHz' in passage && passage.binHz === binHz ? fft : undefined
     if (!right) {
       for (let i = 0; i <= half; i++) real[i] = logGain(curve, i, grid, peak)
       const trim = passage ? trimForPeak(passage, curve, undefined, peak, rendered) : 0
-      imag.fill(0, 0, half + 1)
-      fft.inverseReal()
-      for (let i = 1; i < half; i++) real[i] *= 2
-      real.fill(0, half + 1)
-      fft.transformReal()
-      const scale = this.master * Math.exp(DB * trim)
-      for (let i = 0; i <= half; i++) {
-        const gain = scale * Math.exp(real[i])
-        const phase = imag[i]
-        real[i] = gain * Math.cos(phase)
-        imag[i] = gain * Math.sin(phase)
-      }
-      fft.inverseReal()
-      out.set(real)
+      minimumPhase(fft, out, this.master * Math.exp(DB * trim))
       return trim
     }
 

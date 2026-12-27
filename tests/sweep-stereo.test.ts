@@ -2,8 +2,7 @@ import { expect, test } from 'bun:test'
 import { SweepBuffers } from '../src/audio'
 import { at, flat, hz } from '../src/grid'
 import { channels } from '../src/musicProfile'
-import { pinkTable } from '../src/pink'
-import { commonPeak, sweepEnvelope, sweepLevel, toneGain } from '../src/playback-dsp'
+import { commonPeak, PinkFilter, sweepEnvelope, sweepLevel, toneGain } from '../src/playback-dsp'
 
 const rate = 48000
 
@@ -12,7 +11,7 @@ function allocate(length: number, sampleRate: number, channels: number) {
   return { length, sampleRate, getChannelData: (channel: number) => data[channel] }
 }
 
-test('tone and pink previews follow the imported balance at each pitch, with one gain change on both sides', () => {
+test('tone previews follow the imported balance at each pitch, with one gain change on both sides', () => {
   const buffers = new SweepBuffers(allocate)
   const stereo = flat().map((_, i) => 8 * Math.sin(i / 17))
   const mid = flat().fill(6)
@@ -20,10 +19,10 @@ test('tone and pink previews follow the imported balance at each pitch, with one
   const before = channels(mid, stereo), preview = channels(mid.map((db, i) => db + mark[i]), stereo)
   const peak = Math.max(commonPeak(before.curve, before.right), commonPeak(preview.curve, preview.right))
   const length = 12000
-  for (const noise of [undefined, pinkTable()]) for (const linear of [false, true]) {
+  for (const linear of [false, true]) {
     const from = linear ? 3200 : 500, to = linear ? 500 : 3200
-    const a = buffers.render(length, rate, from, to, before.curve, true, peak, linear, noise, before.right)
-    const b = buffers.render(length, rate, from, to, preview.curve, true, peak, linear, noise, preview.right)
+    const a = buffers.render(length, rate, from, to, before.curve, true, peak, linear, undefined, before.right)
+    const b = buffers.render(length, rate, from, to, preview.curve, true, peak, linear, undefined, preview.right)
     const left = a.getChannelData(0), right = a.getChannelData(1)
     const afterLeft = b.getChannelData(0), afterRight = b.getChannelData(1)
     let error = 0, loudest = 0
@@ -38,6 +37,43 @@ test('tone and pink previews follow the imported balance at each pitch, with one
     expect(loudest).toBeGreaterThan(0.01)
     expect(loudest).toBeLessThanOrEqual(0.130001)
   }
+})
+
+test('pink filters the center and both shoulders independently, preserving imported balance and shared headroom', () => {
+  const eq = new PinkFilter(rate)
+  const left = new Float32Array(eq.size), right = new Float32Array(eq.size)
+  // Three frequencies inside the same sixth-octave band. Only the upper
+  // shoulder has imported channel EQ; the new mark cuts just the center.
+  const center = hz(640), upper = hz(646), lower = hz(634)
+  const stereo = flat().map((_, i) => Math.abs(i - 646) <= 1 ? -10 : 0)
+  const mid = flat().fill(4)
+  const mark = flat().map((_, i) => Math.abs(i - 640) <= 1 ? -12 : 0)
+  const before = channels(mid, stereo), preview = channels(mid.map((db, i) => db + mark[i]), stereo)
+  const level = 0.13 * 10 ** (-14 / 20)
+
+  // Measure the impulse sent to Web Audio independently of its FFT synthesis.
+  function gain(out: Float32Array, frequency: number) {
+    const step = 2 * Math.PI * frequency / rate
+    let x = 0, y = 0
+    for (let i = 0; i < out.length; i++) {
+      x += out[i] * Math.cos(step * i)
+      y += out[i] * Math.sin(step * i)
+    }
+    return 20 * Math.log10(Math.hypot(x, y) / level)
+  }
+
+  for (const profile of [before, preview]) {
+    eq.impulse(profile.curve, left, 0, { curve: profile.right!, out: right })
+    for (const f of [lower, center, upper]) {
+      expect(gain(left, f)).toBeCloseTo(at(profile.curve, f), 1)
+      expect(gain(right, f)).toBeCloseTo(at(profile.right!, f), 1)
+    }
+  }
+
+  // Removing the imported EQ must not make the remaining mark louder.
+  eq.impulse(mark, left, 14)
+  expect(gain(left, center)).toBeCloseTo(-12, 1)
+  expect(gain(left, upper)).toBeCloseTo(0, 1)
 })
 
 test('a peak only on the right sets headroom for both the held tone and its resumed sweep', () => {

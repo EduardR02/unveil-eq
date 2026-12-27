@@ -37,9 +37,6 @@ export function RefinementOffer({ plan, start }: { plan: Plan; start: () => void
   return <div className="row mu-option">
     <div id="mu-refinement-offer">
       <h3>{plan.remaining === 1 ? 'Likely one more guided comparison' : `About ${plan.remaining} more guided comparisons`}</h3>
-      <p className="mu-room" data-room={plan.room}>Room for refinement
-        <span aria-hidden="true"><i /><i /><i /></span>{plan.room}
-      </p>
     </div>
     <button className="ghost" aria-describedby="mu-refinement-offer" onClick={start}>Keep going <Icon name="next" size={16} /></button>
   </div>

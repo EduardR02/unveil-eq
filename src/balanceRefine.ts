@@ -5,7 +5,7 @@ import { center, move, normalize, peak } from './directions'
 import { clamp, type Curve } from './grid'
 import type { Choice } from './inference'
 
-type Plan = { direction: number[]; remaining: number; room: 'Low' | 'Moderate' | 'High' }
+type Plan = { direction: number[]; remaining: number }
 const gate = 0.10
 
 // Cache against replay's immutable result, not a possibly appended history.
@@ -55,8 +55,8 @@ export function refinementPlan(history: Choice[], seed: number, upperHz?: number
     const refit = fit(answers, true, K)
     const next = contrastQuestion(K, current, refit, used, seed + (extra + i) * 65537, { upperHz, gate })
     if (!next) break
-    const { direction, benefit } = next
-    if (!plan) plan = { direction, remaining: 1, room: benefit < 0.15 ? 'Low' : benefit < 0.20 ? 'Moderate' : 'High' }
+    const { direction } = next
+    if (!plan) plan = { direction, remaining: 1 }
     else plan.remaining++
     if (i + 1 < budget) {
       // Project shrinkage, not a fixed number of rounds. After the first

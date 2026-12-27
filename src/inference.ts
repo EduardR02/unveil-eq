@@ -123,8 +123,10 @@ export function audition(current: Curve, direction: number[], value: number): Cu
   return curve
 }
 
+// The listener's EQ for the answers so far. Extra comparisons are fitted
+// together, whether or not the listener has finished them.
 export function preference(history: Choice[]): Curve {
-  const end = history.findIndex(c => c.balance?.refine === 'end')
+  const end = history.findLastIndex(c => c.balance?.refine)
   if (end < 0) return replay(history).curve.slice()
   // The fit uses the raw, pre-refit slider centers. Edits heard after the
   // final comparison apply on top and must not enter the fit as evidence.

@@ -1,7 +1,8 @@
-import { refinementLimit } from './balance'
+import { refinementLimit, replay } from './balance'
 import { refinementPlan } from './balanceRefine'
-import { propose, roundLimit, type Choice } from './inference'
-import type { Session } from './session'
+import type { Curve } from './grid'
+import { preference, propose, roundLimit, type Choice } from './inference'
+import type { Session, Stage } from './session'
 
 export type BalanceFlow = {
   phase: 'normal' | 'offer' | 'refining' | 'refined'
@@ -36,12 +37,17 @@ export function balanceFlow({ choices, seed, upperHz, refining, finishedEarly }:
     limit: Math.min(refinementLimit, roundLimit - choices.length + completed) }
 }
 
+// During the extra comparisons Balance plays the sequential estimates that each
+// slider is centered on. Every other stage gets the same EQ as finishing now.
+export function stagePreference({ choices, refining }: Pick<Session, 'choices' | 'refining'>, stage: Stage): Curve {
+  return refining && stage === 'Balance' ? replay(choices).curve.slice() : preference(choices)
+}
+
 export function startRefining({ choices }: Session): Partial<Session> {
   return { refining: true, balanceEnd: undefined, finishedEarly: undefined, choices }
 }
 
-// Only the terminal answer changes the estimator. While listening, centers are
-// the exact sequential estimates that were used to present each comparison.
+// Marks where the comparisons end, so later edits apply on top of their fit.
 export function finishRefining({ choices }: Session): Partial<Session> {
   const last = choices.at(-1)
   if (last?.balance?.refine !== 'step') return { refining: undefined, balanceEnd: choices.length }

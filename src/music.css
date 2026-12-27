@@ -164,10 +164,6 @@
 .mu-option p { margin-top: 4px; font-size: 14px }
 .mu-option > button { flex: none; margin-right: -12px; padding-inline: 12px; color: var(--step) }
 .mu-check { --step: var(--mint); --step-line: var(--mint-line) }
-.mu-room { display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px }
-.mu-room > span { display: flex; gap: 2px; margin-left: 4px }
-.mu-room i { width: 8px; height: 5px; background: var(--step-line); border-radius: 2px }
-.mu-room[data-room=Low] i ~ i, .mu-room[data-room=Moderate] i:last-child { background: var(--lift) }
 .mu-audition { flex: none; gap: 6px }
 .mu-audition .seg button:first-child { --step: var(--mint); --step-line: var(--mint-line) }
 .mu-audition .seg button:last-child { --step: var(--pink); --step-line: var(--pink-line) }

@@ -22,7 +22,7 @@ import { Sessions } from './SessionManager'
 import { add as addSession, changeModel, changeStartingEQ, editSession, hasWork, newSession, type Library } from './sessions'
 import { sameBase, type StartingPreset } from './startingEQ'
 import { coalesceSave, openSessions, stale, writeFailed, type SaveMode, type SessionStore } from './sessionStore'
-import { preference } from './inference'
+import { stagePreference } from './balanceFlow'
 import { limitEQ } from './upperEQ'
 import { initialVolume } from './audio'
 import { add, clamp } from './grid'
@@ -109,7 +109,8 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   const { correction: corrected, compensation } = useMemo(() => sweeping || !session.marks.length
     ? { correction: baseline ?? idCurve, compensation: idCurve } : reviewedLayers(session, base, upperHz),
     [baseline, base, session.startingTarget, sweeping, session.marks, session.sweepMode, session.reviews, session.reviews?.length ? session.choices : null, upperHz])
-  const rawPreference = useMemo(() => preference(session.choices), [session.choices])
+  const { choices, refining } = session, inRounds = refining && stage === 'Balance'
+  const rawPreference = useMemo(() => stagePreference({ choices, refining }, stage), [choices, inRounds])
   const preferred = useMemo(() => limitEQ(compensation === idCurve ? rawPreference : add(rawPreference, compensation), upperHz),
     [rawPreference, compensation, upperHz])
   // Drag previews share the normal listening path, never the fit workers,

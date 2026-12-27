@@ -1,9 +1,12 @@
 import { expect, test } from 'bun:test'
-import { balanceFlow, finishRefining, revertRefinement, saveRefinement, startRefining, undoRefinement } from '../src/balanceFlow'
+import { replay } from '../src/balance'
+import { balanceFlow, finishRefining, revertRefinement, saveRefinement, stagePreference, startRefining, undoRefinement } from '../src/balanceFlow'
 import { audition, preference, propose, rangeDirection, roundLimit, type Choice } from '../src/inference'
 import { flat, hz } from '../src/grid'
-import { fresh, type Session } from '../src/session'
+import { fresh, stages, type Session } from '../src/session'
 import { duplicate, editSession, importSession, initialLibrary, sessionJSON } from '../src/sessions'
+import { ownGraph, toSharedEQ } from '../src/sharedSession'
+import { tuningPayload } from '../src/tuningResearch'
 
 function completed() {
   const session: Session = { ...fresh(), resume: 'Balance', seed: 33 }
@@ -83,10 +86,34 @@ test('finishing without an answer keeps the exact EQ; finishing with one commits
   expect(preference(newLimit.choices)).toEqual(preference(finished.choices))
   expect(balanceFlow(finished).phase).toBe('refined')
   expect(preference(next.choices)).toEqual(preference(finished.choices))
-  expect(preference(next.choices)).not.toEqual(preference(first.choices))
   const restored = reopen(edit(next, revertRefinement(next)))
   expect(restored.choices).toEqual(base.choices)
   expect(preference(restored.choices)).toEqual(preference(base.choices))
+})
+
+test('an EQ handed out between extra comparisons is the finished one, while Balance keeps the center that was heard', () => {
+  const first = answer(start(completed()), 0.4)
+  const paused = reopen(edit(first, { resume: 'Export' }))
+  const finished = edit(first, finishRefining(first)), final = preference(finished.choices)
+  for (const stage of stages) if (stage !== 'Balance') expect(stagePreference(paused, stage)).toEqual(final)
+  expect(toSharedEQ(paused)).toEqual(toSharedEQ(finished))
+  expect(ownGraph(paused)).toEqual(ownGraph(finished))
+  const ref = '123e4567-e89b-42d3-a456-426614174000'
+  const [sent, expected] = [paused, finished].map(s => tuningPayload(s, flat(), stagePreference(s, 'Export'), [], ref, undefined, ref)!)
+  expect({ ...sent, balanceEnd: null }).toEqual({ ...expected, balanceEnd: null })
+
+  // Going back continues the same comparison around the same sound.
+  const back = reopen(edit(paused, { resume: 'Balance' }))
+  expect(balanceFlow(back)).toEqual(balanceFlow(first))
+  expect(balanceFlow(back).phase).toBe('refining')
+  const heard = stagePreference(back, 'Balance')
+  expect(heard).toEqual(replay(first.choices).curve)
+  expect(heard).not.toEqual(final)
+  const second = answer(back, -0.2)
+  expect(second.choices).toHaveLength(first.choices.length + 1)
+  const both = edit(second, finishRefining(second))
+  expect(stagePreference(second, 'Export')).toEqual(preference(both.choices))
+  expect(stagePreference(both, 'Balance')).toEqual(preference(both.choices))
 })
 
 test('revert preserves later manual decisions and keeps review indices valid on disk', () => {

@@ -55,7 +55,7 @@ export function ResearchSetting({ checked, defaultOpen = false }: { checked: boo
         <li>Listening choices, fine adjustments and whether you finished Balance early</li>
         <li>Upper EQ limit, export mode, filter limit and EQ curves</li>
       </ul>
-      <p>If you review sweep marks, we include which marks you checked together, the type and order of each check, how much you kept or whether you heard a tie, and any automatic rebalancing.</p>
+      <p>If you review sweep marks, we include which marks you checked together, the type and order of each check, how much you kept, and any automatic rebalancing.</p>
       <p>For saved comparisons, we include how many different local files you played, whether you used tab audio and how many rounds these counts cover. We can’t identify songs in a shared tab.</p>
       <p>Ratings and comments are only sent through Give feedback. A random code and the preset ID let us match feedback to this tuning if sharing is on when you send it.</p>
       <p>If you start with your own EQ, we note that it was imported and whether it had separate left/right channels, but leave out the headphone model, starting EQ and correction curve. We include how many manual filters are enabled, never their settings. Manual filter settings, music, file names and session names stay on your device. We don’t attach a location or user ID.</p>

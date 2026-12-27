@@ -1,5 +1,6 @@
 import { at, clamp, flat, index, N, type Curve } from './grid'
 import { correct, legacyCompleted, type Choice, type Mark } from './inference'
+import { balanceLimit, refinementLimit } from './balance'
 import { Player } from './audio'
 import { applyInverse, validUndo, type SweepUndo } from './sweep-history'
 import { shift } from './sweep-time'
@@ -28,7 +29,8 @@ export type SweepReview = {
 // Imported channels share the same edits. Store their mean and half-difference in dB.
 type StartingEQ = { name: string; base: number[]; stereo?: number[]; startingTarget?: 'AutoEq' | 'Diamond' | 'Imported' | 'Shared' }
 export type Session = StartingEQ & {
-  version: 2 | 3
+  version: 2 | 3 | 4
+  refining?: true
   researchId?: string
   marks: Mark[]; choices: (Choice & { music?: TrackKey[] })[]; pass: number; seed: number; settings: Settings
   balanceEnd?: number // History length at finish; each choice records its own stage.
@@ -43,9 +45,10 @@ export type Session = StartingEQ & {
   sweepUndo?: SweepUndo[]
   resume?: Exclude<Stage, 'Start'>
 }
-// Older readers silently replay tagged measurements as additive edits in v2.
-// Keep untagged histories readable there, including after undoing the last tag.
+// Older readers must reject a fit they would silently replay as ordinary
+// guided answers. Undo and Retry only need the version of the remaining edits.
 export function sessionVersion(choices: Session['choices']): Session['version'] {
+  if (choices.some(choice => choice.balance?.refine)) return 4
   return choices.some(choice => choice.balance !== undefined) ? 3 : 2
 }
 const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
@@ -113,7 +116,7 @@ function validSession({ version, name, base, marks, choices, pass, seed, setting
     && validBase(base)
     && Array.isArray(marks) && marks.length <= markLimit && marks.every(m => m && Number.isInteger(m.pass) && typeof m.excluded === 'boolean'
       && Number.isFinite(m.lo) && Number.isFinite(m.hi) && m.lo >= 20 - 1e-6 && m.hi <= 20000 + 1e-6
-      && (m.hi > m.lo || (version === 2 || version === 3) && m.hi === m.lo && (m.lo >= high || m.hi <= low)) && bounded(m.db, 36))
+      && (m.hi > m.lo || (version === 2 || version === 3 || version === 4) && m.hi === m.lo && (m.lo >= high || m.hi <= low)) && bounded(m.db, 36))
 }
 function validStrength(value: number | null, nullable: boolean) {
   if (value === null) return nullable
@@ -136,6 +139,10 @@ function decodeBalance({ balance, fineTune, range }: Choice): Balance {
     || tracks !== undefined && (!Array.isArray(tracks) || tracks.length > 32)) throw new Error('Invalid Balance answer')
 
   const clean: Balance = { version: 3 }
+  if (balance.refine !== undefined) {
+    if (balance.refine !== 'step' && balance.refine !== 'end') throw new Error('Invalid refinement answer')
+    clean.refine = balance.refine
+  }
   if (upperHz !== undefined) clean.upperHz = upperHz
   if (support !== undefined) clean.support = support
   if (tracks) {
@@ -144,6 +151,23 @@ function decodeBalance({ balance, fineTune, range }: Choice): Balance {
   }
   return clean
 }
+// Refinement is a contiguous suffix of guided measurements. Only Fine tune
+// can follow a final fit. Bound the observed history before running inference.
+function validateRefinement(choices: Choice[], active: boolean) {
+  const first = choices.findIndex(c => c.balance?.refine)
+  const start = first < 0 ? choices.length : first
+  const end = choices.findIndex(c => c.balance?.refine === 'end')
+  const count = (end < 0 ? choices.length : end + 1) - start
+  if (start < 4 || start + count > balanceLimit || count > refinementLimit
+    || active !== (end < 0) || active && (count === refinementLimit || choices.length === balanceLimit)) {
+    throw new Error('Invalid refinement history')
+  }
+  for (const [i, choice] of choices.entries()) {
+    if (end >= 0 && i > end ? !choice.fineTune
+      : !choice.balance || choice.value === null || i >= start && !choice.balance.refine) throw new Error('Invalid refinement history')
+  }
+}
+
 function reviewIndices(indices: number[], marks: Mark[], used?: Set<number>) {
   if (!Array.isArray(indices) || !indices.length || indices.length > marks.length) throw new Error('Invalid sweep review')
   for (const index of indices) {
@@ -245,7 +269,7 @@ export function decodeSession(value: unknown): Session {
   const session = value as Session
   const version: unknown = session?.version
   const legacy = version === undefined || version === 1
-  if (!session || typeof session !== 'object' || (!legacy && version !== 2 && version !== 3) || !validSession(session)) {
+  if (!session || typeof session !== 'object' || (!legacy && version !== 2 && version !== 3 && version !== 4) || !validSession(session)) {
     throw new Error('Invalid or unsupported session')
   }
   const upperHz = validUpperHz(session.upperHz) ? session.upperHz : undefined
@@ -285,7 +309,12 @@ export function decodeSession(value: unknown): Session {
   // Early tagged sessions were written as v2. Read them without re-running
   // the v1 migration, but never silently downgrade a v3 missing its tags.
   const currentVersion = sessionVersion(choices)
-  if (version === 3 && currentVersion !== 3) throw new Error('Invalid Balance history')
+  if (version === 3 && currentVersion !== 3 || (version === 4) !== (currentVersion === 4)) throw new Error('Invalid Balance history')
+  const refining = session.refining === true
+  if (refining || currentVersion === 4) {
+    if (refining && balanceEnd !== undefined) throw new Error('Invalid refinement history')
+    validateRefinement(choices, refining)
+  }
   let resume = session.resume
   if (legacy) {
     // Manual adjustments used to share Balance. Migrate the finish point
@@ -300,6 +329,7 @@ export function decodeSession(value: unknown): Session {
   const start = decodeStartingEQ(session)
   const clean: Session = {
     version: currentVersion,
+    ...(refining && { refining: true as const }),
     ...start,
     marks,
     choices,

@@ -2,16 +2,18 @@ import { clamp, flat, index, N, OCT, type Curve } from './grid'
 import type { Choice } from './inference'
 import { bassOnly, center, move, peak, present, scramble } from './directions'
 
+export const balanceLimit = 12, refinementLimit = 4
+
 // Work in dB at quarter-octave knots. This is a quadrature grid, not a
 // list of questions. Every measurement is invariant to common gain.
-const stride = OCT / 4, size = (N - 1) / stride + 1
-const vector = () => new Float64Array(size)
+export const stride = OCT / 4, size = (N - 1) / stride + 1
+export const vector = () => new Float64Array(size)
 
 // Prior covariances. A listener can like the broad balance and still have a
 // bad seal or a pair of opposed resonances, so broad and local power vary
 // independently. Large moves can be due to a bad start OR imprecise judgments:
 // pair each prior with precise and imprecise answers, and let the session tell.
-const priors = [0.22, 1.8].flatMap(scale => [[0.42, 0.3], [1.8, 0.2]].flatMap(([local, weight]) => {
+export const priors = [0.22, 1.8].flatMap(scale => [[0.42, 0.3], [1.8, 0.2]].flatMap(([local, weight]) => {
   const bass = (x: number) => 2.7 / (1 + 2 ** (3.2 * (x - 2.8)))
   const high = (x: number) => 2.7 / (1 + 2 ** (4 * (7.6 - x)))
   const seal = (x: number) => 1.6 / (1 + 2 ** (5 * (x - 1.5)))
@@ -27,7 +29,7 @@ const priors = [0.22, 1.8].flatMap(scale => [[0.42, 0.3], [1.8, 0.2]].flatMap(([
 }))
 
 // How much each knot counts: less at the ends of hearing, not at all above the limit.
-function audibility(upperHz?: number) {
+export function audibility(upperHz?: number) {
   const end = upperHz === undefined ? size - 1 : index(upperHz) / stride
   const w = vector()
   let total = 0
@@ -55,7 +57,7 @@ function expand(knots: Curve, upperHz?: number) {
   return out
 }
 
-function dot(a: Curve, b: Curve) {
+export function dot(a: Curve, b: Curve) {
   let sum = 0
   for (let i = 0; i < size; i++) sum += a[i] * b[i]
   return sum
@@ -69,13 +71,13 @@ function variance(w: Curve, a: Curve) {
 }
 
 // A line normalized to unit RMS measures h' target, with h = w (line - weighted mean).
-function projection(w: Curve, line: Curve, h: Curve) {
+export function projection(w: Curve, line: Curve, h: Curve) {
   const mean = dot(w, line), rms = Math.sqrt(variance(w, line))
   if (rms > 1e-8) for (let i = 0; i < size; i++) h[i] = w[i] * (line[i] - mean) / rms
   return rms
 }
 
-function product(K: Curve, h: Curve, out: Curve) {
+export function product(K: Curve, h: Curve, out: Curve) {
   for (let i = 0, k = 0; i < size; i++) {
     let sum = 0
     for (let j = 0; j < size; j++) sum += K[k++] * h[j]
@@ -103,7 +105,9 @@ function doubt(answer: number, value: number) {
   return (answer === 1 ? 0.3 : answer <= 3 ? 0.15 : 0.05) * (value ? 1 : 2)
 }
 
-type Heard = { h: Curve; tracks?: NonNullable<Choice['balance']>['tracks'] }
+export type Heard = {
+  h: Curve; travel: number; y: number; choice: Choice; tracks?: NonNullable<Choice['balance']>['tracks']
+}
 
 // Saving an answer needs the same replay for the sound, the next question and
 // its ranking by song. Keep the latest one. Treat it as read-only.
@@ -121,7 +125,9 @@ function replayAll(history: Choice[]) {
   // Each mean is the change still wanted from the current curve.
   let models = priors.map(({ K, weight, floor }) => ({ K: K.slice(), mean: vector(), weight, floor, ignored: 0 }))
   const heard: Heard[] = []
-  for (const { direction, value, balance, fineTune } of history) {
+  let beforeLast: Curve | undefined
+  for (const choice of history) {
+    const { direction, value, balance, fineTune } = choice
     // Untagged answers and hand edits mean exactly the movement that was
     // heard. They shift the curve, and are never evidence for the model.
     if (fineTune || !balance || value === null) {
@@ -137,7 +143,6 @@ function replayAll(history: Choice[]) {
     for (const earlier of heard) {
       if (earlier.tracks?.some(t => balance.tracks?.includes(t))) shared += (dot(line, earlier.h) / travel) ** 2
     }
-    heard.push({ h, tracks: balance.tracks })
 
     let chosen = 0
     if (value) {
@@ -145,6 +150,13 @@ function replayAll(history: Choice[]) {
       move(next, direction, value)
       for (let i = 0; i < size; i++) chosen += h[i] * (next[i * stride] - curve[i * stride])
     }
+    // Capture the absolute projection while the actual slider center is still
+    // available. A later refit must not replay answers around its own estimates.
+    const selected = value ? next : curve
+    let y = 0
+    for (let i = 0; i < size; i++) y += h[i] * selected[i * stride]
+    heard.push({ h, travel, y, choice, tracks: balance.tracks })
+    if (balance.refine && choice === history[history.length - 1]) beforeLast = curve.slice()
     const edge = Math.abs(value) === 1
     // Listeners stop slightly short of their optimum.
     const level = chosen * (edge ? 1 : 1.06)
@@ -198,7 +210,7 @@ function replayAll(history: Choice[]) {
     for (let i = 0; i < N; i++) limit = Math.max(limit, Math.abs(next[i] - curve[i]))
     for (let i = 0; i < N; i++) curve[i] = limit === 7 ? next[i] : curve[i] + (next[i] - curve[i]) * (7 / limit)
   }
-  return { curve, models, heard }
+  return { curve, models, heard, beforeLast }
 }
 
 // Questions a person can name: one shelf or one bump, in octaves above 20 Hz.

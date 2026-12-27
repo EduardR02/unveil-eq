@@ -1,0 +1,71 @@
+import { refinementLimit } from './balance'
+import { refinementPlan } from './balanceRefine'
+import { propose, roundLimit, type Choice } from './inference'
+import type { Session } from './session'
+
+export type BalanceFlow = {
+  phase: 'normal' | 'offer' | 'refining' | 'refined'
+  plan?: ReturnType<typeof refinementPlan>
+  completed: number
+  limit: number
+  before?: Choice[]
+}
+
+const normal: BalanceFlow = { phase: 'normal', completed: 0, limit: 0 }
+
+// Later Fine tune sliders still belong to both sounds.
+function withoutRefinement(choices: Choice[], start: number, end: number) {
+  return [...choices.slice(0, start), ...choices.slice(end)]
+}
+
+export function balanceFlow({ choices, seed, upperHz, refining, finishedEarly }: Session, done?: boolean): BalanceFlow {
+  const start = choices.findIndex(c => c.balance?.refine)
+  const end = start < 0 ? 0 : choices.findIndex(c => c.balance?.refine === 'end') + 1
+  if (end) {
+    return { phase: 'refined', completed: end - start, limit: Math.min(refinementLimit, roundLimit - start),
+      before: withoutRefinement(choices, start, end) }
+  }
+  // Neither early finish nor pausing for Fine tune opts into a second pass.
+  // Old additive edits lack the measurements needed for a joint fit.
+  if (finishedEarly || choices.length < 4 || choices.length >= roundLimit || choices.some(c => !c.balance || c.value === null)
+    || !refining && !(done ?? propose(choices, seed, upperHz).done)) return normal
+  const plan = refinementPlan(choices, seed, upperHz)
+  if (!plan) return normal
+  const completed = start < 0 ? 0 : choices.length - start
+  return { phase: refining ? 'refining' : 'offer', plan, completed,
+    limit: Math.min(refinementLimit, roundLimit - choices.length + completed) }
+}
+
+export function startRefining({ choices }: Session): Partial<Session> {
+  return { refining: true, balanceEnd: undefined, finishedEarly: undefined, choices }
+}
+
+// Only the terminal answer changes the estimator. While listening, centers are
+// the exact sequential estimates that were used to present each comparison.
+export function finishRefining({ choices }: Session): Partial<Session> {
+  const last = choices.at(-1)
+  if (last?.balance?.refine !== 'step') return { refining: undefined, balanceEnd: choices.length }
+  const next = choices.slice()
+  next[next.length - 1] = { ...last, balance: { ...last.balance, refine: 'end' } }
+  return { choices: next, refining: undefined, balanceEnd: next.length }
+}
+
+export function saveRefinement(session: Session, choice: Choice): Partial<Session> {
+  const next: Choice = { ...choice, balance: { ...choice.balance!, refine: 'step' } }
+  const choices = [...session.choices, next]
+  if (!refinementPlan(choices, session.seed, session.upperHz)) return finishRefining({ ...session, choices })
+  return { choices, refining: true, balanceEnd: undefined }
+}
+
+export function undoRefinement(session: Session): Partial<Session> {
+  return startRefining({ ...session, choices: session.choices.slice(0, -1) })
+}
+
+export function revertRefinement(session: Session): Partial<Session> {
+  const start = session.choices.findIndex(c => c.balance?.refine)
+  const end = session.choices.findIndex(c => c.balance?.refine === 'end') + 1
+  const choices = withoutRefinement(session.choices, start, end)
+  // Reviews use absolute choice indices, including checks made after refinement.
+  const reviews = session.reviews?.map(r => r.after <= start ? r : { ...r, after: Math.max(start, r.after - (end - start)) })
+  return { choices, reviews, refining: undefined, balanceEnd: start }
+}

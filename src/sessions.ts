@@ -1,6 +1,7 @@
 import { decodeSession, defaultSweepMode, fresh, newResearchId, sessionVersion, startingFit, type Session } from './session'
 import { modelPreset, sameBase, startingLabel, type StartingPreset } from './startingEQ'
 import { retainedReviews, trimReviewUndo } from './sweep-history'
+import { finishRefining } from './balanceFlow'
 
 export type Entry = { id: number; title: string; session: Session; legacyModel?: string }
 export type Library = { active: Entry; others: Entry[] }
@@ -95,6 +96,11 @@ export function editSession(library: Library, changes: Partial<Session>): Librar
   const { active } = library
   const before = active.session
   const session = { ...before, ...changes }
+  const baseChanged = !sameBase(session, before)
+  // Entering another editor commits the comparisons already heard. Previewing
+  // Compare or Export, switching sessions and reloading can all resume in place.
+  if (before.refining && session.refining && (changes.resume === 'Fine tune' || changes.resume === 'Sweep'
+    || session.upperHz !== before.upperHz || baseChanged)) Object.assign(session, finishRefining(before))
   if (session.choices !== before.choices || session.version !== before.version) session.version = sessionVersion(session.choices)
   if (session.balanceEnd === undefined) delete session.finishedEarly
   if (session.marks !== before.marks) {
@@ -105,7 +111,6 @@ export function editSession(library: Library, changes: Partial<Session>): Librar
     }
     if (session.sweepUndo === before.sweepUndo) session.sweepUndo = []
   }
-  const baseChanged = !sameBase(session, before)
   if (baseChanged) {
     session.fit = startingFit(session.fit, session.startingTarget)
     if (!hasWork(before)) session.sweepMode = defaultSweepMode(session.base)
@@ -129,7 +134,7 @@ export function editSession(library: Library, changes: Partial<Session>): Librar
 export function duplicate(library: Library, retry = false) {
   const { session, title, legacyModel } = library.active
   const copy = retry ? { ...session, choices: [], reviews: undefined, sweepUndo: trimReviewUndo(session.sweepUndo),
-    manual: undefined, balanceEnd: undefined, finishedEarly: undefined, resume: 'Balance' as const } : session
+    manual: undefined, balanceEnd: undefined, finishedEarly: undefined, refining: undefined, resume: 'Balance' as const } : session
   return add(library, { ...structuredClone(copy), researchId: newResearchId() }, `${title} · ${retry ? 'Balance' : 'Copy'}`, legacyModel)
 }
 

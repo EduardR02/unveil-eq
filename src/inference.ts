@@ -1,7 +1,8 @@
 import { clamp, flat, hz, index, N, OCT } from './grid'
 import type { Curve } from './grid'
 import { center, contour, dot, move, normalize, peak, present, scramble } from './directions'
-import { nextQuestion, replay } from './balance'
+import { balanceLimit, nextQuestion, replay } from './balance'
+import { refinedCurve } from './balanceRefine'
 
 export type Stimulus = 'tone' | 'noise'
 export type Mark = { lo: number; hi: number; db: number; excluded: boolean; pass: number; stimulus?: Stimulus
@@ -12,7 +13,7 @@ export type Choice = {
   direction: number[]; value: number | null; range?: ChoiceRange; fineTune?: boolean
   // How the question was heard. Without it, the answer is exactly the movement that was played.
   // Versions 1 and 2 were never released.
-  balance?: { version: 3; upperHz?: number; support?: number; tracks?: (number | 'tab')[] }
+  balance?: { version: 3; upperHz?: number; support?: number; tracks?: (number | 'tab')[]; refine?: 'step' | 'end' }
 }
 
 // Solve (diag(precision) + stiffness D'D) x = rhs for first differences D.
@@ -123,11 +124,20 @@ export function audition(current: Curve, direction: number[], value: number): Cu
 }
 
 export function preference(history: Choice[]): Curve {
-  return replay(history).curve.slice()
+  const end = history.findIndex(c => c.balance?.refine === 'end')
+  if (end < 0) return replay(history).curve.slice()
+  // The fit uses the raw, pre-refit slider centers. Edits heard after the
+  // final comparison apply on top and must not enter the fit as evidence.
+  const curve = refinedCurve(end + 1 === history.length ? history : history.slice(0, end + 1))
+  for (let i = end + 1; i < history.length; i++) {
+    const { direction, value } = history[i]
+    if (value) move(curve, direction, value)
+  }
+  return curve
 }
 
 // A fatigue ceiling, not the expected number of questions.
-export const roundLimit = 12
+export const roundLimit = balanceLimit
 
 export function guidedCount(history: Choice[]) {
   let count = 0
@@ -454,6 +464,7 @@ function resumeOld(history: Choice[], state: number, upperHz?: number): Proposal
 export function propose(history: Choice[], seed: number, upperHz?: number, coverage?: (direction: number[]) => number): Proposal {
   const guided = history.filter(choice => !choice.fineTune), rounds = guided.length
   if (rounds >= roundLimit) return { direction: [], done: true, reason: 'limit' }
+  if (guided.at(-1)?.balance?.refine) return { direction: [], done: true, reason: 'stable' }
   const old = rounds && !guided.some(choice => choice.balance) ? resumeOld(guided, scramble(seed + rounds), upperHz) : undefined
   return old ?? nextQuestion(guided, seed, upperHz, coverage)
 }

@@ -52,7 +52,7 @@
   display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px 18px;
 }
 .song-prompt small { display: block }
-.song-prompt ~ .song-search { margin-top: 14px }
+.dk-player > .song-search { margin-top: 14px }
 .song-prompt .song-previews { min-height: 42px; padding-inline: 10px; font-size: 14px }
 .song-prompt .song-playlist {
   display: inline-flex; align-items: center; gap: 4px; min-height: 36px;
@@ -69,6 +69,8 @@
 }
 .song-aside .eyebrow, .song-hint strong { color: var(--mint) }
 .song-aside.is-previews .eyebrow { color: var(--step) }
+.song-sources { width: fit-content; margin-bottom: 18px; background: var(--bg) }
+.song-sources button:first-child { --step: var(--mint); --step-line: var(--mint-line) }
 .song-aside h2 { margin-top: 8px; font-size: clamp(24px, 2.5vw, 30px); letter-spacing: -.035em }
 .song-hint { margin: 8px 0 14px; font-size: 14px; text-wrap: balance }
 .song-hint strong { white-space: nowrap }

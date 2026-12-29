@@ -33,14 +33,21 @@ function PlaylistLink({ compact = false }: { compact?: boolean }) {
   </a>
 }
 
-function Recommendations({ tabCapture, previews, addPreview }: { tabCapture: boolean; previews: boolean; addPreview: AddPreview }) {
+function Recommendations({ tabCapture, previews, show, addPreview }: {
+  tabCapture: boolean; previews: boolean; show: (previews: boolean) => void; addPreview: AddPreview
+}) {
+  // Where both work, both stay in sight.
+  const sources = tabCapture && songSearchOn && <div className="seg song-sources" role="group" aria-label="Our top picks">
+    <button aria-pressed={!previews} onClick={() => show(false)}>YouTube</button>
+    <button aria-pressed={previews} onClick={() => show(true)}>30-second previews</button>
+  </div>
   if (previews) return <aside className="song-aside is-previews">
-    <p className="eyebrow">30-second previews</p>
+    {sources || <p className="eyebrow">30-second previews</p>}
     <SongSearch add={addPreview} autoFocus={tabCapture} titled />
     {!tabCapture && <PlaylistLink />}
   </aside>
   return <aside className="song-aside">
-    <p className="eyebrow">YouTube</p>
+    {sources || <p className="eyebrow">YouTube</p>}
     <h2>Our top picks</h2>
     <p className="song-hint">{tabCapture
       ? <>Play a track on YouTube, then come back here and choose <strong>Listen from a tab</strong>.</>
@@ -123,8 +130,8 @@ function SongMethods({ add, captureTab, resumeFiles, intro = false, children }: 
 }
 
 // Your own music comes first where a whole song can play. Elsewhere the search is always open.
-function PreviewLink({ open, toggle, compact }: { open: boolean; toggle: () => void; compact?: boolean }) {
-  return <button className="ghost song-previews" aria-expanded={open} onClick={toggle}>
+function PreviewLink({ open, onClick, compact }: { open: boolean; onClick: () => void; compact?: boolean }) {
+  return <button className="ghost song-previews" aria-expanded={open} onClick={onClick}>
     <Icon name="search" size={compact ? 16 : 17} /> {compact ? 'Search songs' : 'Or search 30-second previews'}
   </button>
 }
@@ -142,7 +149,7 @@ export function MusicPrompt({ add, addPreview, captureTab, resumeFiles, ended, l
       </div>
       <PlaylistLink compact />
       <SongMethods add={add} captureTab={tabCapture} resumeFiles={resumeFiles}>
-        {songSearchOn && tabCapture && <PreviewLink compact open={searching} toggle={() => setSearching(!searching)} />}
+        {songSearchOn && tabCapture && <PreviewLink compact open={searching} onClick={() => setSearching(!searching)} />}
       </SongMethods>
     </div>
     {songSearchOn && (searching || !tabCapture) && <SongSearch add={addPreview} autoFocus={searching} />}
@@ -173,10 +180,10 @@ export function SongChoice({ add, addPreview, previewing = false, back, captureT
       <div className="song-actions">
         <SongMethods add={add} captureTab={tabCapture} intro />
         {!tabCapture ? <p className="song-note">{tabGuidance}</p>
-          : songSearchOn && <PreviewLink open={searching} toggle={() => setSearching(!searching)} />}
+          : songSearchOn && <PreviewLink open={searching} onClick={() => setSearching(true)} />}
         {liveError && <p className="song-alert" role="alert">{liveError}</p>}
       </div>
     </div>
-    <Recommendations tabCapture={!!tabCapture} previews={songSearchOn && (searching || !tabCapture)} addPreview={addPreview} />
+    <Recommendations tabCapture={!!tabCapture} previews={songSearchOn && (searching || !tabCapture)} show={setSearching} addPreview={addPreview} />
   </SongArea>
 }

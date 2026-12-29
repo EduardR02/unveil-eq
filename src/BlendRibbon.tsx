@@ -41,14 +41,13 @@ function ribbon({ ctx, width, height, left, axis, token }: Sheet, lines: Float32
   ctx.strokeStyle = token(`--${name}-line`)
   const middle = height / 2, tall = height * (least + (1 - least) * share)
   const first = Math.max(0, Math.floor((-left / axis - from) / step)), end = Math.min(samples - 1, Math.ceil(((width - left) / axis - from) / step))
-  for (let i = 0; i <= count >> 1; i++) {
-    // A strand and its opposite look alike, so draw them as one path.
+  // Stroke every strand on its own. Two strands in one path don't add up where they cross, and as
+  // opposite strands all cross at nearly the same place, that left a dark vertical line in every waist.
+  for (const [i, line] of lines.entries()) {
     ctx.beginPath()
-    for (const line of new Set([lines[i], lines[count - 1 - i]])) {
-      ctx.moveTo(left + axis * (from + first * step), middle + tall * line[first])
-      for (let n = first + 1; n <= end; n++) ctx.lineTo(left + axis * (from + n * step), middle + tall * line[n])
-    }
-    ctx.lineWidth = i ? 1.1 : 1.6
+    ctx.moveTo(left + axis * (from + first * step), middle + tall * line[first])
+    for (let n = first + 1; n <= end; n++) ctx.lineTo(left + axis * (from + n * step), middle + tall * line[n])
+    ctx.lineWidth = i % (count - 1) ? 1.1 : 1.6
     ctx.globalAlpha = weight * strength(share) * (0.5 + 0.45 * Math.abs(2 * i / (count - 1) - 1))
     ctx.stroke()
   }

@@ -53,8 +53,11 @@
 }
 .song-prompt small { display: block }
 .dk-player > .song-search { margin-top: 14px }
-/* Three sources in one shape. Color alone says which come first. */
-.song-prompt .song-previews { flex: none; min-height: 42px; padding-inline: 12px; font-size: 14px; font-weight: 720; background: var(--raise); color: var(--fg) }
+/* Three sources of one size. Color alone says which come first. */
+@media (min-width: 541px) {
+  .song-prompt .song-methods { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr) }
+}
+.song-prompt .song-previews { justify-self: stretch; min-height: 42px; padding-inline: 12px; font-size: 14px; font-weight: 720; background: var(--raise); color: var(--fg) }
 @media (hover: hover) {
   .song-prompt .song-previews:hover { background: var(--lift) }
 }

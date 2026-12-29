@@ -730,8 +730,8 @@ export function Music({ session, update, correction, rawPreference, compensation
     deck.replay()
   }
   const settled = !value || applied?.profile === playing && applied.match === match
-  // Only keeping the center takes a listen to both sides first. Any other setting is heard before it is saved.
-  const canChoose = deck.ready && !atCapacity && (value ? settled || deck.audible : heard === 3 && !fine)
+  // A round compares two sounds, so any answer takes a listen to both. Fine tune changes a sound you already know.
+  const canChoose = deck.ready && !atCapacity && (fine ? !!value : heard === 3) && (settled || deck.audible)
   // The sound follows the slider by a moment. Keep a click made in between and save
   // once that setting is heard, instead of graying out the button on every move.
   const [queued, setQueued] = useState<{ profile: MusicProfile; match: MatchComparison }>()

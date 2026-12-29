@@ -629,6 +629,7 @@ function spectrumTap(voice: Music | Live, fftSize: number): SpectrumTap {
 export class Player {
   private audio?: AudioContext
   private idleTimer?: number
+  private awake = false
   private suspending?: Promise<void>
   private output!: WaveShaperNode
   private master!: GainNode // Sweep and scrub volume only.
@@ -685,7 +686,7 @@ export class Player {
     window.clearTimeout(this.idleTimer)
     this.idleTimer = window.setTimeout(() => {
       const ctx = this.audio
-      if (this.current || ctx?.state !== 'running') return
+      if (this.current || this.awake || ctx?.state !== 'running') return
       this.suspending = ctx.suspend().finally(() => { this.suspending = undefined })
     }, 2000)
   }
@@ -711,6 +712,12 @@ export class Player {
     const fading = this.retiring.get(stream)
     if (fading) fading.release = true
     else for (const track of stream.getTracks()) track.stop()
+  }
+
+  /** A phone takes about half a second to wake its output, too long for the start of a drag. */
+  keepAwake(awake: boolean) {
+    this.awake = awake
+    if (!awake && this.audio) this.sleepWhenIdle()
   }
 
   async unlock(): Promise<void> {

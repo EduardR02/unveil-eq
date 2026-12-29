@@ -97,7 +97,7 @@
 .song-search li { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: center }
 .song-search li button {
   display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 12px; justify-content: stretch;
-  padding: 11px 14px; border-radius: 18px; color: var(--fg); text-align: left; overflow-wrap: anywhere;
+  padding: 13px 14px; border-radius: 18px; color: var(--fg); text-align: left; overflow-wrap: anywhere;
 }
 .song-search li button > svg { justify-self: center; color: var(--step) }
 .song-search [aria-busy] > svg { animation: song-busy .7s ease-in-out infinite alternate }
@@ -109,13 +109,20 @@
 .song-search .song-list { margin-inline: -14px }
 .song-search input { width: 100% }
 .song-search h2 { margin-bottom: 4px }
-.song-aside .song-search:last-child { padding-bottom: 14px }
+/* YouTube and the previews trade places, so their songs and edges stay where they are. */
+@media (min-width: 541px) {
+  .song-list li > a:not([aria-label]) .song-genre { margin-right: 16px }
+}
+.song-sources ~ .song-hint { max-width: 36ch; min-height: 45px }
+.song-sources + .song-search h2 { margin-bottom: -4px }
+.song-sources + .song-search .song-list { margin-top: 3px }
+.song-sources + .song-search > small:last-child { display: flex; align-items: center; min-height: 58px; margin-top: -12px }
 .song-previews { justify-self: center; font-size: 15px; color: var(--soft) }
 .song-previews[aria-expanded='true'] { color: var(--step) }
 
 /* Beside the other choices, longer results scroll in the space of the picks so the page holds still. */
 @media (min-width: 921px) {
-  .song-aside .song-search .song-list { max-height: 258px; overflow-y: auto; scrollbar-gutter: stable; margin-right: -29px }
+  .song-aside .song-search .is-results { max-height: 270px; overflow-y: auto; margin-right: -29px }
 }
 @media (max-width: 920px) {
   .song-choice { grid-template-columns: minmax(0, 1fr); margin: 0 auto; max-width: 640px; padding-top: 0; gap: 26px }

@@ -124,7 +124,7 @@ function SongMethods({ add, captureTab, resumeFiles, intro = false, children }: 
       {resumeFiles ? <button className="button primary" onClick={resumeFiles}>
         <Icon name="music" /> Return to files
       </button> : <SongPicker add={add} primary />}
-      {intro && captureTab && <small>You can also drag files here.</small>}
+      {intro && captureTab && <small>Drag and drop works too.</small>}
     </div>
   </div>
 }
@@ -149,10 +149,10 @@ export function MusicPrompt({ add, addPreview, captureTab, resumeFiles, ended, l
       </div>
       <PlaylistLink compact />
       <SongMethods add={add} captureTab={tabCapture} resumeFiles={resumeFiles}>
-        {songSearchOn && tabCapture && <PreviewLink compact open={searching} onClick={() => setSearching(!searching)} />}
+        {songSearchOn && <PreviewLink compact open={searching} onClick={() => setSearching(!searching)} />}
       </SongMethods>
     </div>
-    {songSearchOn && (searching || !tabCapture) && <SongSearch add={addPreview} autoFocus={searching} />}
+    {searching && <SongSearch add={addPreview} autoFocus />}
     {liveError && <p className="dk-error" role="alert">{liveError}</p>}
   </SongArea>
 }

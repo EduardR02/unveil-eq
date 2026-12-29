@@ -168,7 +168,7 @@ export function SongSearch({ add, autoFocus, titled }: { add: AddPreview; autoFo
     </form>
     {found === 'failed' ? <small role="alert">Couldn’t search. Try again in a minute.</small>
       : found && !found.length && <small role="status">No songs found.</small>}
-    <ol className="song-list" key={results ? 'results' : 'picks'}>{results ? results.map(song => row(song)) : songs.map(song => row(song, song.genre))}</ol>
+    <ol className={results ? 'song-list is-results' : 'song-list'} key={results ? 'results' : 'picks'}>{results ? results.map(song => row(song)) : songs.map(song => row(song, song.genre))}</ol>
     <small>Previews provided courtesy of iTunes</small>
   </div>
 }

@@ -117,7 +117,7 @@ function SongMethods({ add, captureTab, resumeFiles, intro = false }: {
       {resumeFiles ? <button className="button primary" onClick={resumeFiles}>
         <Icon name="music" /> Return to files
       </button> : <SongPicker add={add} primary />}
-      {intro && <small><span>Drop files here to </span><span className="song-touch">You can </span>loop the same passage for a closer comparison.</small>}
+      {intro && <small className="song-drop">Drop files here to loop the same passage for a closer comparison.</small>}
     </div>
   </div>
 }

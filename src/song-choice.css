@@ -124,8 +124,6 @@
   .song-aside a { gap: 8px }
   .song-genre { max-width: 84px; text-align: right }
 }
-.song-touch { display: none }
 @media (pointer: coarse) {
-  .is-files small span:first-child { display: none }
-  .song-touch { display: inline }
+  .song-method .song-drop { display: none }
 }

@@ -54,7 +54,7 @@
 .song-prompt small { display: block }
 .dk-player > .song-search { margin-top: 14px }
 /* Three sources of one size. Color alone says which come first. */
-@media (min-width: 541px) {
+@media (min-width: 641px) {
   .song-prompt .song-methods { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr) }
 }
 .song-prompt .song-previews { justify-self: stretch; min-height: 42px; padding-inline: 12px; font-size: 14px; font-weight: 720; background: var(--raise); color: var(--fg) }

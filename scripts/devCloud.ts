@@ -92,7 +92,7 @@ async function file(request: Request) {
     : new Response(null, { status: 404 })
 }
 const server = Bun.serve({
-  hostname: 'localhost', port: Number(Bun.env.PORT || 8791),
+  hostname: Bun.env.HOST || 'localhost', port: Number(Bun.env.PORT || 8791),
   fetch: request => /^\/(?:api|eq)\//.test(new URL(request.url).pathname) ? worker.fetch(request, env) : file(request),
 })
 console.log(`Hosted build: ${server.url}`)

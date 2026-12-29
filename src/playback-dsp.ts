@@ -373,13 +373,12 @@ function minimumPhase(fft: FFT, out: Float32Array, scale: number) {
 // the same sweep level preserves stereo balance and Before/Preview headroom.
 export class PinkFilter {
   readonly size: number
-  private readonly fft: FFT
-  private readonly grid: Float64Array
+  // Set up for the first impulse made here. A worker usually makes them.
+  private fft?: FFT
+  private grid?: Float64Array
 
-  constructor(rate: number) {
+  constructor(readonly rate: number) {
     this.size = 2 ** Math.ceil(Math.log2(rate / 1.5))
-    this.fft = new FFT(this.size)
-    this.grid = spectrumGrid(rate / this.size, this.size / 2 + 1)
   }
 
   impulse(curve: Curve, out: Float32Array, ceilingPeak = 0, right?: SweepChannel) {
@@ -389,7 +388,8 @@ export class PinkFilter {
   }
 
   private channel(curve: Curve, out: Float32Array, level: number) {
-    const { grid, fft } = this
+    const fft = this.fft ??= new FFT(this.size)
+    const grid = this.grid ??= spectrumGrid(this.rate / this.size, this.size / 2 + 1)
     for (let i = 0; i < grid.length; i++) fft.real[i] = logGain(curve, i, grid, 0)
     minimumPhase(fft, out, level)
   }

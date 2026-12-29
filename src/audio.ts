@@ -7,7 +7,7 @@ import { passagePower, type PassageIndex } from './passage'
 import { linearPeak, matchLoop, playbackTrim, usesMusicMatch, volumeLimit, type Comparison, type Match, type Setting } from './loudness'
 import { LiveSpectrum, type LiveState } from './liveMatch'
 import { LIVE_SILENCE_RMS, LiveRecorder } from './liveRing'
-import { flatResponse, type Impulse } from './eqImpulse'
+import { flatResponse, renderPinkImpulse, type Impulse, type PinkSetting } from './eqImpulse'
 import { ImpulseWorker } from './eqWorker'
 
 const FADE = 0.009
@@ -228,11 +228,26 @@ export class SweepBuffers<T extends Pick<AudioBuffer, 'sampleRate' | 'length' | 
 
 // Feed a single noise source to both ears. An EQ edit crossfades filters,
 // never the carrier, including during the first partial loop after a drag.
+// Every drag and pass starts a new filter, usually for an EQ that was just used.
+class PinkImpulses {
+  private recent: { setting: PinkSetting; impulse: Impulse }[] = []
+
+  take({ curve, right, ceilingPeak }: PinkSetting) {
+    return this.recent.find(({ setting }) => setting.ceilingPeak === ceilingPeak &&
+      sameCurve(setting.curve, curve) && sameCurve(setting.right, right))?.impulse
+  }
+
+  keep({ curve, right, ceilingPeak }: PinkSetting, impulse: Impulse) {
+    this.recent = [{ setting: { curve: curve.slice(), right: right?.slice(), ceilingPeak }, impulse }, ...this.recent.slice(0, 2)]
+    return impulse
+  }
+}
+
 class PinkEQ {
   readonly input: GainNode
   private active?: Setting & { ceilingPeak: number; filter: ConvolverNode; mix: GainNode }
 
-  constructor(private readonly eq: PinkFilter, readonly output: GainNode) {
+  constructor(private readonly eq: PinkFilter, readonly output: GainNode, private readonly impulses: PinkImpulses) {
     this.input = output.context.createGain()
   }
 
@@ -242,7 +257,9 @@ class PinkEQ {
         sameCurve(active.curve, curve) && sameCurve(active.right, right)) return
 
     const impulse = ctx.createBuffer(right ? 2 : 1, eq.size, ctx.sampleRate)
-    eq.impulse(curve, impulse.getChannelData(0), ceilingPeak, right && { curve: right, out: impulse.getChannelData(1) })
+    const made = this.impulses.take({ curve, right, ceilingPeak }) ?? this.impulses.keep({ curve, right, ceilingPeak }, renderPinkImpulse(eq, { curve, right, ceilingPeak }))
+    impulse.copyToChannel(made.left, 0)
+    if (made.right) impulse.copyToChannel(made.right, 1)
     const filter = ctx.createConvolver(), mix = ctx.createGain()
     filter.normalize = false
     filter.buffer = impulse
@@ -641,6 +658,7 @@ export class Player {
   private pink?: Float32Array<ArrayBuffer>
   private carrier?: AudioBuffer
   private pinkFilter?: PinkFilter
+  private readonly pinkImpulses = new PinkImpulses()
   private excerpts = new WeakMap<Recording, Excerpt>()
   private readonly impulses = new ImpulseWorker()
   private solo: Solo | null = null
@@ -1012,8 +1030,28 @@ export class Player {
     this.current = this.startScrub(hz, curve, ceilingPeak, signal, right, previous)
   }
 
+  private pinkCarrier() {
+    if (!this.carrier) {
+      const table = this.pink ??= pinkTable()
+      this.carrier = this.context.createBuffer(1, table.length, this.context.sampleRate)
+      this.carrier.copyToChannel(table, 0)
+    }
+    return this.carrier
+  }
+
+  /** Pink noise and its filter take a slow phone up to half a second. Have both ready before the first drag. */
+  async preparePink(curve: Curve, ceilingPeak: number, right?: Curve) {
+    const setting = { curve, right, ceilingPeak }
+    if (!this.audio || this.carrier && this.pinkImpulses.take(setting)) return
+    const result = await this.impulses.pink({ rate: this.audio.sampleRate, table: !this.pink, pink: setting })
+    if (!result) return
+    if (result.table) this.pink ??= result.table
+    if (this.pink) this.pinkCarrier()
+    if (!this.pinkImpulses.take(setting)) this.pinkImpulses.keep(setting, result.impulses[0])
+  }
+
   private pinkEQ(output: GainNode, curve: Curve, ceilingPeak: number, right?: Curve) {
-    const eq = new PinkEQ(this.pinkFilter ??= new PinkFilter(output.context.sampleRate), output)
+    const eq = new PinkEQ(this.pinkFilter ??= new PinkFilter(output.context.sampleRate), output, this.pinkImpulses)
     eq.set(curve, ceilingPeak, right)
     return eq
   }
@@ -1023,13 +1061,8 @@ export class Player {
     const ctx = this.context
     let source: AudioScheduledSourceNode, frequency: AudioParam
     if (signal === 'pink') {
-      if (!this.carrier) {
-        const table = this.pink ??= pinkTable()
-        this.carrier = ctx.createBuffer(1, table.length, ctx.sampleRate)
-        this.carrier.copyToChannel(table, 0)
-      }
       const noise = ctx.createBufferSource()
-      noise.buffer = this.carrier
+      noise.buffer = this.pinkCarrier()
       noise.loop = true
       noise.playbackRate.value = pinkRate(hz, ctx.sampleRate)
       source = noise

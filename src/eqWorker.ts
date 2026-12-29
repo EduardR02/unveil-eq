@@ -1,4 +1,4 @@
-import type { Impulse, ImpulseRequest, ImpulseResult } from './eqImpulse'
+import type { Impulse, ImpulseRequest, ImpulseResult, PinkRequest } from './eqImpulse'
 import type { Setting } from './loudness'
 import type { MusicFilter } from './playback-dsp'
 
@@ -11,7 +11,7 @@ export class ImpulseWorker {
   private last = 0
   private ready = false
   private late = false
-  private waiting = new Map<number, (impulses: Impulse[] | null) => void>()
+  private waiting = new Map<number, (result: ImpulseResult | null) => void>()
 
   private fail = () => {
     this.worker?.terminate()
@@ -27,23 +27,30 @@ export class ImpulseWorker {
 
   /** Resolve to null if loading or rendering fails, including a silent stall. */
   request({ power }: MusicFilter, settings: Setting[]): Promise<Impulse[] | null> {
+    return this.send({
+      binHz: power.binHz, bins: power.leftPower.length, reference: power.reference,
+      settings: settings.map(({ curve, right }) => ({ curve, right: right === curve ? undefined : right })),
+    }).then(result => result && result.impulses)
+  }
+
+  /** One pink filter and, if asked for, the noise itself. */
+  pink(request: Omit<PinkRequest, 'id'>) { return this.send(request) }
+
+  private send(message: Omit<ImpulseRequest, 'id'> | Omit<PinkRequest, 'id'>): Promise<ImpulseResult | null> {
     try {
       if (this.worker === undefined) {
         const worker = this.worker = new Worker(url, { type: 'module' })
         worker.onerror = worker.onmessageerror = this.fail
         worker.onmessage = ({ data }: MessageEvent<ImpulseResult>) => {
           this.ready = true
-          this.waiting.get(data.id)?.(data.impulses)
+          this.waiting.get(data.id)?.(data)
           this.waiting.delete(data.id)
         }
       }
       // Don't hold up the sound for a slow download. The worker takes over once it answers.
       if (!this.worker || this.late && !this.ready) return Promise.resolve(null)
       const id = ++this.last
-      this.worker.postMessage({
-        id, binHz: power.binHz, bins: power.leftPower.length, reference: power.reference,
-        settings: settings.map(({ curve, right }) => ({ curve, right: right === curve ? undefined : right })),
-      } satisfies ImpulseRequest)
+      this.worker.postMessage({ id, ...message })
       return new Promise(resolve => {
         const timer = setTimeout(() => {
           if (this.ready) return this.fail()
@@ -51,9 +58,9 @@ export class ImpulseWorker {
           for (const answer of this.waiting.values()) answer(null)
           this.waiting.clear()
         }, 1500)
-        this.waiting.set(id, impulses => {
+        this.waiting.set(id, result => {
           clearTimeout(timer)
-          resolve(impulses)
+          resolve(result)
         })
       })
     } catch {

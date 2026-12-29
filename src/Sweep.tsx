@@ -399,10 +399,16 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
     }
     wasReviewing.current = loop
   }, [active, playing, loop, sign, fine, protectedSpot])
+  const preparePink = useEffectEvent(() => { if (signal === 'pink') void player.preparePink(curve, sweepPeak, right) })
+  useEffect(() => {
+    if (!active) return
+    const timer = setTimeout(preparePink, 150) // Not on every step of an edit.
+    return () => clearTimeout(timer)
+  }, [active, signal, curve, right, sweepPeak])
   // Opening Sweep wakes a phone's audio. After a reload, the first tap here does. It stays awake for the first drag.
   useLayoutEffect(() => {
     if (!active || !navigator.maxTouchPoints) return
-    const wake = () => void player.unlock().then(stop, () => {})
+    const wake = () => void player.unlock().then(() => { stop(); preparePink() }, () => {})
     const stop = () => { for (const type of ['click', 'touchend']) document.removeEventListener(type, wake) }
     for (const type of ['click', 'touchend']) document.addEventListener(type, wake)
     player.keepAwake(true)

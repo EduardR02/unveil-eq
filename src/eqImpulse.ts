@@ -1,13 +1,27 @@
 import type { Curve } from './grid'
-import { MusicFilter } from './playback-dsp'
+import { pinkTable } from './pink'
+import { MusicFilter, PinkFilter } from './playback-dsp'
 
 type Setting = { curve: Curve; right?: Curve }
 export type Impulse = { left: Float32Array<ArrayBuffer>; right?: Float32Array<ArrayBuffer> }
 /** Everything an impulse depends on besides the EQ. The loudness trim is applied after the filter. */
 export type ImpulseRequest = { id: number; binHz: number; bins: number; reference: number; settings: Setting[] }
-export type ImpulseResult = { id: number; impulses: Impulse[] }
+export type PinkSetting = Setting & { ceilingPeak: number }
+export type PinkRequest = { id: number; rate: number; table: boolean; pink: PinkSetting }
+export type ImpulseResult = { id: number; impulses: Impulse[]; table?: Float32Array<ArrayBuffer> }
 
-let filter: MusicFilter | undefined
+let filter: MusicFilter | undefined, noise: PinkFilter | undefined
+
+export function renderPinkImpulse(eq: PinkFilter, { curve, right, ceilingPeak }: PinkSetting): Impulse {
+  const left = new Float32Array(eq.size), other = right && new Float32Array(eq.size)
+  eq.impulse(curve, left, ceilingPeak, right && { curve: right, out: other! })
+  return { left, right: other }
+}
+
+export function preparePink({ rate, table, pink }: Omit<PinkRequest, 'id'>): Omit<ImpulseResult, 'id'> {
+  if (noise?.rate !== rate) noise = new PinkFilter(rate)
+  return { impulses: [renderPinkImpulse(noise, pink)], table: table ? pinkTable() : undefined }
+}
 
 function constant(curve: Curve) {
   for (let i = 1; i < curve.length; i++) if (curve[i] !== curve[0]) return false

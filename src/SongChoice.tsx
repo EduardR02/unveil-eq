@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { canCaptureTab } from './liveMatch'
 import { picks } from './listening'
+import { canSearchSongs, SongSearch } from './SongSearch'
 import { countMusic } from './traffic'
 import { Icon } from './ui'
 import './song-choice.css'
@@ -32,7 +33,12 @@ function PlaylistLink({ compact = false }: { compact?: boolean }) {
   </a>
 }
 
-function Recommendations({ tabCapture }: { tabCapture: boolean }) {
+function Recommendations({ tabCapture, addPreview }: { tabCapture: boolean; addPreview: AddPreview }) {
+  if (canSearchSongs()) return <aside className="song-aside">
+    <h2>Our top picks</h2>
+    <SongSearch add={addPreview} />
+    <PlaylistLink />
+  </aside>
   return <aside className="song-aside">
     <p className="eyebrow">YouTube</p>
     <h2>Our top picks</h2>
@@ -54,6 +60,7 @@ function Recommendations({ tabCapture }: { tabCapture: boolean }) {
 }
 
 type AddSongs = (files: File[]) => void
+type AddPreview = (preview: File) => void
 const formats = 'audio/*,.wav,.mp3,.flac,.m4a,.aac,.ogg,.opus'
 
 export function SongPicker({ add, primary = false, compact = false, label }: {
@@ -94,7 +101,7 @@ export function SongArea({ add, children, intro = false }: {
   </section>
 }
 
-const tabGuidance = 'To listen from a tab, use Chrome or Edge on a computer.'
+const tabGuidance = 'In Chrome or Edge on a computer, you can listen to full songs from YouTube.'
 
 function SongMethods({ add, captureTab, resumeFiles, intro = false }: {
   add: AddSongs; captureTab?: () => void; resumeFiles?: () => void; intro?: boolean
@@ -115,8 +122,8 @@ function SongMethods({ add, captureTab, resumeFiles, intro = false }: {
   </div>
 }
 
-export function MusicPrompt({ add, captureTab, resumeFiles, ended, liveError }: {
-  add: AddSongs; captureTab: () => void; resumeFiles?: () => void; ended: boolean; liveError: string
+export function MusicPrompt({ add, addPreview, captureTab, resumeFiles, ended, liveError }: {
+  add: AddSongs; addPreview: AddPreview; captureTab: () => void; resumeFiles?: () => void; ended: boolean; liveError: string
 }) {
   const tabCapture = canCaptureTab() ? captureTab : undefined
   return <SongArea add={add}>
@@ -128,12 +135,13 @@ export function MusicPrompt({ add, captureTab, resumeFiles, ended, liveError }: 
       <PlaylistLink compact />
       <SongMethods add={add} captureTab={tabCapture} resumeFiles={resumeFiles} />
     </div>
+    {canSearchSongs() && <SongSearch add={addPreview} />}
     {liveError && <p className="dk-error" role="alert">{liveError}</p>}
   </SongArea>
 }
 
-export function SongChoice({ add, back, captureTab, liveError }: {
-  add: AddSongs; back?: () => void; captureTab?: () => void; liveError?: string
+export function SongChoice({ add, addPreview, back, captureTab, liveError }: {
+  add: AddSongs; addPreview: AddPreview; back?: () => void; captureTab?: () => void; liveError?: string
 }) {
   const tabCapture = captureTab && canCaptureTab() ? captureTab : undefined
   return <SongArea add={add} intro>
@@ -157,6 +165,6 @@ export function SongChoice({ add, back, captureTab, liveError }: {
         {liveError && <p className="song-alert" role="alert">{liveError}</p>}
       </div>
     </div>
-    <Recommendations tabCapture={!!tabCapture} />
+    <Recommendations tabCapture={!!tabCapture} addPreview={addPreview} />
   </SongArea>
 }

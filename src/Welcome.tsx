@@ -12,6 +12,7 @@ import { hd800 } from './HD800'
 import { Ribbon } from './Ribbon'
 import { Icon } from './ui'
 import { canCaptureTab } from './liveMatch'
+import { canSearchSongs } from './SongSearch'
 import { cloud } from './traffic'
 import './Welcome.css'
 
@@ -54,7 +55,7 @@ export function Welcome({ session, title, go, choose, startOver, privacy, openEQ
           <dt data-step="Sweep">Sweep</dt>
           <dd>Mark sudden jumps or dips. Unveil EQ works out the corrections.</dd>
           <dt data-step="Balance">Balance</dt>
-          <dd>Play {canCaptureTab() ? 'a song' : 'a music file'} you know and move the slider until it sounds right.</dd>
+          <dd>Play {canCaptureTab() || canSearchSongs() ? 'a song' : 'a music file'} you know and move the slider until it sounds right.</dd>
           <dt data-step="Fine tune">Fine tune</dt>
           <dd>Adjust specific ranges by ear, then compare before you export.</dd>
         </dl>

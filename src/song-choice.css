@@ -88,9 +88,30 @@
 .song-playlist:is(:hover, :focus-visible) strong { color: var(--fg) }
 .song-choice > [role=alert] { grid-column: 1 / -1; margin: 0 }
 
+.song-search { display: grid; gap: 12px }
+.song-search li { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: center }
+.song-search li button {
+  display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 12px; justify-content: stretch;
+  padding: 11px 14px; border-radius: 18px; color: var(--fg); text-align: left; overflow-wrap: anywhere;
+}
+.song-search li button > svg { justify-self: center; color: var(--step) }
+.song-search [aria-busy] > svg { animation: song-busy .7s ease-in-out infinite alternate }
+@keyframes song-busy { to { opacity: .25 } }
+.song-search li a {
+  display: grid; place-items: center; min-height: 44px; margin: 0; padding: 0; border-radius: 18px; color: var(--muted);
+}
+.song-search li a svg { transform: rotate(-45deg) }
+.song-search .song-list { margin-inline: -14px }
+.song-search input { width: 100% }
+.song-aside h2 + .song-search { margin-top: 10px }
+
 @media (max-width: 920px) {
   .song-choice { grid-template-columns: minmax(0, 1fr); margin: 0 auto; max-width: 640px; padding-top: 0; gap: 26px }
   .song-start { gap: 16px }
+  /* The songs come before the files, like a shared tab does. */
+  .song-choice:has(.song-search) { gap: 16px }
+  .song-choice:has(.song-search) .song-start { display: contents }
+  .song-choice:has(.song-search) .song-actions { order: 1 }
 }
 @media (max-width: 760px) {
   .song-prompt { grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px }

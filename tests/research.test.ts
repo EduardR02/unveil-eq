@@ -180,7 +180,7 @@ test('reject free text, invalid ranges, unwanted properties, cross-site and over
 test('music actions accumulate separately from plays, rejecting unlisted videos, URLs and personal data', async () => {
   const { db, send } = setup()
   try {
-    const actions = ['add:files', 'connect:tab', 'click:playlist', ...picks.map(p => `click:${p.id}`)]
+    const actions = ['add:files', 'add:preview', 'connect:tab', 'click:playlist', ...picks.map(p => `click:${p.id}`)]
     for (const action of actions) expect(await send('telemetry', { music: [[action, 1]] })).toBe(204)
     expect(db.query("SELECT count(*) AS n FROM music_usage WHERE event LIKE 'play:%'").get()).toEqual({ n: 0 })
     const plays = ['play:file', 'play:tab']

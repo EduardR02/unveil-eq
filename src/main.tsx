@@ -12,6 +12,7 @@ import { useComparison, type SharedProfile } from './CompareEQ'
 import { useDiamondReference } from './useDiamondReference'
 import { ModelPicker, useKnownModel } from './ModelPicker'
 import { TryEQs } from './TryEQs'
+import { canSearchSongs } from './SongSearch'
 import { ownGraph, sharedSession, triedCurve, tryEQs, type TriedEQ } from './sharedSession'
 import { hear, linkedEQ } from './sharedAPI'
 import { Guide, Icon, Modal, SettingsForm } from './ui'
@@ -467,8 +468,9 @@ function App({ store }: { store: SessionStore }) {
           <p>We count visits, steps opened and time on screen by day and country, along with coarse device type (desktop or mobile), whether tab audio capture is available, and the referring site’s domain (without page paths).</p>
           <p>We also count which starting sound you use (no EQ, PEQdB Diamond, imported or saved EQ), feature actions (such as pink noise sweeps, manual filters, blind tests or export mode) and technical errors (such as audio or file decode failures). These counts are batched periodically and don’t include your EQ, even when research sharing is on.</p>
           <p>To avoid counting you twice, this browser remembers the last day you used each feature. Turning statistics off clears those dates and discards any unsent counts. We don’t store user IDs or IP addresses in the statistics.</p>
-          <p>Music counts cover files, tab playback, captured loops and clicks on featured tracks and the playlist. We don’t collect file names, tab titles or browsing history.</p>
+          <p>Music counts cover files, {canSearchSongs() && 'song previews, '}tab playback, captured loops and clicks on featured tracks and the playlist. We don’t collect file names, tab titles or browsing history.</p>
           <p>Loading a headphone measurement requests it from GitHub.</p>
+          {canSearchSongs() && <p>Song searches and previews are requested from Apple, which sees your search and IP address.</p>}
           <p>If you publish an EQ, everyone can see it with its name, your nickname and your headphone model. A cookie with a random ID lets you edit or delete it from this browser. With the same cookie, we store which published EQs this browser played, liked or reported, so each counts once.</p>
         </div>
       </details>}

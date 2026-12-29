@@ -18,7 +18,7 @@ export const pageHeaders = {
   'Referrer-Policy': 'same-origin',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
   'X-Content-Type-Options': 'nosniff',
-  'Content-Security-Policy': "default-src 'self'; font-src 'self' data:; connect-src 'self' https://raw.githubusercontent.com; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+  'Content-Security-Policy': "default-src 'self'; font-src 'self' data:; connect-src 'self' https://raw.githubusercontent.com https://itunes.apple.com https://audio-ssl.itunes.apple.com; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
 }
 
 // The app itself, with a title and description for link previews. It loads the EQ on its own.

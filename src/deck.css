@@ -27,7 +27,7 @@
 .dk-picker select { opacity: 0; position: absolute; inset: -4px 0 0; width: 100%; height: calc(100% + 4px); padding: 0 }
 .dk-picker:has(:focus-visible) { outline: 2px solid var(--step-line); outline-offset: 3px }
 .dk-picker > svg { color: var(--muted) }
-.dk-picker:has(select):hover, .dk-info[aria-expanded='true'] { color: var(--step) }
+.dk-picker:has(select):hover, :is(.dk-info, .dk-live-btn)[aria-expanded='true'] { color: var(--step) }
 .dk-loop { display: flex; align-items: center; gap: 6px }
 .dk-tools .seg { background: transparent; padding: 0 }
 .dk-tools .seg button { min-height: 36px; padding-inline: 13px; font-size: 13px }

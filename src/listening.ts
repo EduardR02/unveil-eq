@@ -8,7 +8,7 @@ export const picks = [
 ]
 
 export const musicEvents = new Set([
-  'add:files', 'connect:tab', 'click:playlist', ...picks.map(p => `click:${p.id}`),
+  'add:files', 'add:preview', 'connect:tab', 'click:playlist', ...picks.map(p => `click:${p.id}`),
   'play:file', 'play:tab',
 ])
 

@@ -13,6 +13,7 @@ import type { ChoiceRange } from './inference'
 import { clock, idCurve, player, type Session } from './session'
 import { countAction, countMusic } from './traffic'
 import { MusicPrompt, SongArea, SongChoice, SongPicker } from './SongChoice'
+import { canSearchSongs, isPreview, SongSearch } from './SongSearch'
 import { Icon } from './ui'
 import './deck.css'
 
@@ -362,6 +363,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   const hasSource = !!(source || live || frozen)
   const active = enabled && hasSource && (!choosing || liveMode)
   const [expanded, setExpanded] = useState(false)
+  const [searching, setSearching] = useState(false)
   const next = index + 1 < songs.length ? index + 1 : 0
   const options = useMemo(() => songs.map((song, i) =>
     <option key={i} value={i}>{song.name}</option>
@@ -429,7 +431,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   const audible = playing && !muted && (!liveMode || status === 'active')
   const heardTrack = audible ? source ?? 'tab' as const : null
   useEffect(() => {
-    if (heardTrack !== null) countMusic(heardTrack instanceof File ? 'play:file' : `play:${heardTrack}`)
+    if (heardTrack !== null && !(heardTrack instanceof File && isPreview(heardTrack))) countMusic(heardTrack instanceof File ? 'play:file' : `play:${heardTrack}`)
   }, [heardTrack])
   const monitoring = ready && !!selection && solo
 
@@ -698,6 +700,23 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     setMusicView('player')
   }
 
+  async function addPreview(file: File) {
+    // The tap woke the output. If it slept since, a phone may never answer.
+    const canPlay = await Promise.race([unlockOutput(), new Promise<false>(resolve => setTimeout(resolve, 1000, false))])
+    if (!mounted.current) return
+    const known = picked.songs.findIndex(song => isPreview(song) && song.lastModified === file.lastModified)
+    if (known < 0) {
+      picked.songs = [...picked.songs, file]
+      setSongs(picked.songs)
+    }
+    choose(known < 0 ? picked.songs.length - 1 : known)
+    setMusicView('player')
+    setSearching(false)
+    if (!canPlay || document.hidden || intent.current) return
+    intent.current = 'play'
+    setRun(++playId.current)
+  }
+
   const load = active && !track && !error
   // Cancel the previous file's decode before a late result can replace
   // a restored song, including while waiting for the audio device.
@@ -717,7 +736,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       if (request.signal.aborted) return
       stop()
       countAction('err_file_decode')
-      setError(`Couldn’t open ${source.name}. Try a shorter, unprotected WAV or MP3.`)
+      setError(`Couldn’t open ${source.name}. ${isPreview(source) ? 'Try another song.' : 'Try a shorter, unprotected WAV or MP3.'}`)
     })
     return () => request.abort()
   }, [load, source, stop])
@@ -820,8 +839,8 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   const filesButton = songs.length ? <button className="ghost dk-live-btn" onClick={useFiles}>
     <Icon name="music" size={15} /><span>Return to files</span>
   </button> : <SongPicker add={addSongs} compact />
-  const panel = choosing ? <SongChoice add={addSongs} back={back} captureTab={startTabCapture} liveError={liveError} />
-    : !hasSource ? <MusicPrompt add={addSongs} ended={tabEnded} captureTab={startTabCapture}
+  const panel = choosing ? <SongChoice add={addSongs} addPreview={addPreview} back={back} captureTab={startTabCapture} liveError={liveError} />
+    : !hasSource ? <MusicPrompt add={addSongs} addPreview={addPreview} ended={tabEnded} captureTab={startTabCapture}
       resumeFiles={songs.length ? useFiles : undefined} liveError={liveError} />
     : frozen ? <SongArea add={addSongs}>
     <div className="dk-head">
@@ -954,6 +973,9 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
         {tabSupported && <button className="ghost dk-live-btn dk-tab" title="Capture live audio from another browser tab" onClick={() => void startTabCapture()}>
           <Icon name="tab" size={16} /><span>Capture tab</span>
         </button>}
+        {canSearchSongs() && <button className="ghost dk-live-btn" aria-expanded={searching} onClick={() => setSearching(!searching)}>
+          <Icon name="search" size={16} /><span>Search songs</span>
+        </button>}
       </div>
       <button className="dk-info ghost icon" aria-expanded={expanded} aria-controls="track-info"
         aria-label={infoLabel} title={infoLabel} onClick={() => setExpanded(!expanded)}>
@@ -964,6 +986,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     {error && <div className="row dk-error" role="alert">
       <span>{error}</span>{!track && <button onClick={() => setError('')}>Retry</button>}
     </div>}
+    {searching && <SongSearch add={addPreview} />}
     {active && !track && !error && <div className="dk-loading" role="status">Preparing track…</div>}
     {track && activeLoop && <Waveform key={stage} track={track} loop={activeLoop} playhead={playhead} select={setManual} seek={seek} />}
     <div id="track-info" className="dk-details" hidden={!expanded}>

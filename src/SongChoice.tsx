@@ -113,7 +113,6 @@ function SongMethods({ add, captureTab, resumeFiles, intro = false, children }: 
   add: AddSongs; captureTab?: () => void; resumeFiles?: () => void; intro?: boolean; children?: ReactNode
 }) {
   return <div className="song-methods">
-    {children}
     {captureTab && <div className="song-method is-tab">
       <button className="primary" onClick={captureTab}>
         <Icon name="tab" /> Listen from a tab
@@ -126,6 +125,7 @@ function SongMethods({ add, captureTab, resumeFiles, intro = false, children }: 
       </button> : <SongPicker add={add} primary />}
       {intro && captureTab && <small>Drag and drop works too.</small>}
     </div>
+    {children}
   </div>
 }
 

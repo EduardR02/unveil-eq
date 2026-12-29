@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { position } from './EQPlot'
 import { at, clamp, index, N, OCT, type Curve } from './grid'
 import { manualLimits, maxManualFilters, type ManualFilter } from './manual'
@@ -8,6 +9,7 @@ import { Icon, reveal } from './ui'
 export type ManualProps = {
   filters: ManualFilter[]; onFilters: (next: ManualFilter[], preview?: boolean) => void
   manualOpen: boolean; setManualOpen: (open: boolean) => void
+  panels: HTMLDivElement | null
 }
 
 export type Editor = Pick<ManualProps, 'filters' | 'onFilters'> & { selected: number; select: (i: number) => void }
@@ -185,8 +187,8 @@ const FilterRow = memo(function FilterRow({ filter, i, selected, select, edit }:
   </div>
 })
 
-export function ManualFilters({ filters, onFilters, manualOpen, setManualOpen, selected, select, upperHz }:
-  Editor & Pick<ManualProps, 'manualOpen' | 'setManualOpen'> & { upperHz?: number }) {
+export function ManualFilters({ filters, onFilters, manualOpen, setManualOpen, panels, selected, select, upperHz }:
+  Editor & ManualProps & { upperHz?: number }) {
   const panel = useId()
   // An unchanged row can skip drag previews, but its next edit must still
   // preserve the latest values of every other row.
@@ -210,6 +212,7 @@ export function ManualFilters({ filters, onFilters, manualOpen, setManualOpen, s
       </button>
       {filters.length > 0 && <small>{enabled} of {filters.length} on</small>}
     </div>
+    {panels && createPortal(<>
     <div className="mf-tools" hidden={!manualOpen} id={`${panel}-add`}>
       <div className="mf-add" role="group" aria-label="Add filter">
         <span>Add</span>
@@ -231,5 +234,6 @@ export function ManualFilters({ filters, onFilters, manualOpen, setManualOpen, s
       {full && <small>All {maxManualFilters} filters are in use.</small>}
       {upperHz !== undefined && enabled > 0 && <small>Manual filters can extend above the {number(upperHz)} Hz upper EQ limit.</small>}
     </div>
+    </>, panels)}
   </>
 }

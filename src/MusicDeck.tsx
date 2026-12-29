@@ -344,7 +344,6 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   const pauseStamp = useRef<number | null>(null)
   const wasFrozen = useRef(false)
   const freezeAbort = useRef<AbortController | null>(null)
-  const capturing = useRef(false)
   const tabSupported = useMemo(() => canCaptureTab(), [])
   const liveMode = !!live && !frozen
   const guide = stage === 'Balance' && musicView === 'guide'
@@ -358,15 +357,20 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   const active = enabled && hasSource && (!choosing || liveMode)
   const [expanded, setExpanded] = useState(false)
   const [searching, setSearching] = useState(false)
-  const previewRequest = useRef<AbortController | null>(null)
-  const previewPlays = useRef(false)
-  const cancelPreview = useCallback(() => {
-    previewRequest.current?.abort()
-    previewRequest.current = null
+  // The tab picker and song search can both outlive the choice that opened
+  // them. Only the newest request may replace the current source.
+  const sourceRequest = useRef<{ kind: 'tab' | 'preview'; controller: AbortController; play: boolean } | null>(null)
+  const cancelSource = useCallback(() => {
+    sourceRequest.current?.controller.abort()
+    sourceRequest.current = null
   }, [])
+  function requestSource(kind: 'tab' | 'preview') {
+    cancelSource()
+    return sourceRequest.current = { kind, controller: new AbortController(), play: true }
+  }
   // The deck stays mounted behind Start, dialogs and other stages.
-  useLayoutEffect(() => cancelPreview, [stage, cancelPreview])
-  useLayoutEffect(() => () => { previewPlays.current = false }, [enabled])
+  useLayoutEffect(() => cancelSource, [stage, cancelSource])
+  useLayoutEffect(() => () => { if (sourceRequest.current) sourceRequest.current.play = false }, [enabled])
   const next = index + 1 < songs.length ? index + 1 : 0
   const options = useMemo(() => songs.map((song, i) =>
     <option key={i} value={i}>{song.name}</option>
@@ -447,7 +451,13 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   }, [heardTrack])
   const monitoring = ready && !!selection && solo
 
+  const mounted = useRef(true)
   const disconnectTab = useCallback(() => {
+    if (freezeAbort.current) {
+      freezeAbort.current.abort()
+      freezeAbort.current = null
+      if (mounted.current) setFreezing(false)
+    }
     const current = liveRef.current
     if (!current) return
     // Keep the source feeding the output fade until the player releases it.
@@ -457,12 +467,10 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     liveRef.current = null
     releaseStream(current.stream)
   }, [])
-  const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
-      freezeAbort.current?.abort()
       disconnectTab()
     }
   }, [disconnectTab])
@@ -513,12 +521,12 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     setRun(null)
   }, [meter])
   const stop = useCallback(() => {
-    cancelPreview()
+    cancelSource()
     stopPlayback()
-  }, [cancelPreview, stopPlayback])
+  }, [cancelSource, stopPlayback])
   // A song that is still loading stays welcome after a pause, but it won't start by itself.
   const pause = useCallback(() => {
-    previewPlays.current = false
+    if (sourceRequest.current) sourceRequest.current.play = false
     stopPlayback()
   }, [stopPlayback])
   useLayoutEffect(() => {
@@ -530,9 +538,10 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     return () => {
       window.removeEventListener('pagehide', stop)
       document.removeEventListener('visibilitychange', hide)
-      pause()
+      // The old tab may have ended while its replacement was loading.
+      stopPlayback()
     }
-  }, [active, stop, pause])
+  }, [active, stop, pause, stopPlayback])
   useLayoutEffect(() => {
     if (active && stage === 'Fine tune') return () => {
       // Silence a borrowed preview before removing its filter. Ordinary
@@ -544,16 +553,22 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   }, [active, stage, stop])
 
   async function startTabCapture() {
-    if (capturing.current) return
-    capturing.current = true
+    if (sourceRequest.current?.kind === 'tab') return
+    const request = requestSource('tab')
+    const { signal } = request.controller
     // The picker can be cancelled. Keep the current source until a new tab is ready.
     // Unlock on the gesture, then again if the context idled in the picker.
     void unlockOutput()
     try {
       const captured = await captureTabAudio()
-      const canPlay = await unlockOutput()
-      if (!mounted.current || !captured.stream.active) { releaseStream(captured.stream); return }
-      countMusic('connect:tab')
+      const release = () => releaseStream(captured.stream)
+      if (signal.aborted) { release(); return }
+      signal.addEventListener('abort', release, { once: true })
+      const awake = await unlockOutput()
+      signal.removeEventListener('abort', release)
+      if (signal.aborted) return
+      if (!captured.stream.active) { release(); return }
+      const canPlay = awake && request.play
       const onEnded = () => {
         if (liveRef.current?.stream !== captured.stream) return
         disconnectTab()
@@ -561,14 +576,23 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
         setLive(null)
         meter(idleLive)
         if (!frozenRef.current) {
-          stop()
+          stopPlayback()
           setLiveError('')
           setTabEnded(true)
         }
       }
       for (const mediaTrack of captured.stream.getAudioTracks()) mediaTrack.onended = onEnded
-      freezeAbort.current?.abort()
       disconnectTab()
+      setBufferedSec(0)
+      try {
+        recorderRef.current = player.attachLiveBuffer(captured.stream, setBufferedSec)
+      } catch (error) {
+        release()
+        setLive(null)
+        if (liveMode) { stopPlayback(); setTabEnded(true) }
+        throw error
+      }
+      countMusic('connect:tab')
       // Otherwise let playLive hand off the file when the new voice starts.
       if (!canPlay && player.playingMusic) player.stop()
       last.current = null
@@ -578,34 +602,27 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       setFrozen(null)
       setManual(null)
       setCursor({ at: 0 })
-      setBufferedSec(0)
       setError('')
       meter(idleLive)
       setTabEnded(false)
-      try {
-        recorderRef.current = player.attachLiveBuffer(captured.stream, setBufferedSec)
-      } catch (error) {
-        releaseStream(captured.stream)
-        setLive(null)
-        stop()
-        throw error
-      }
       liveRef.current = captured
       setLive(captured)
       setMusicView('player')
+      setSearching(false)
       const id = ++playId.current
       intent.current = canPlay ? 'play' : null
       setRun(canPlay ? id : null)
-      if (!canPlay) countAction('err_audio_context')
-      setLiveError(canPlay ? '' : 'Tab connected, but audio couldn’t start. Check your output device and unmute.')
+      if (!awake) countAction('err_audio_context')
+      setLiveError(awake ? '' : 'Tab connected, but audio couldn’t start. Check your output device and unmute.')
     } catch (err) {
+      if (signal.aborted) return
       const name = err instanceof DOMException || err instanceof Error ? err.name : ''
       const message = err instanceof Error ? err.message : ''
       if (name === 'AbortError' || name === 'NotAllowedError') return
       countAction('err_tab_capture')
       setLiveError(message || 'Couldn’t capture tab audio. Keep “Share tab audio” checked and try again.')
     } finally {
-      capturing.current = false
+      if (sourceRequest.current === request) sourceRequest.current = null
     }
   }
 
@@ -613,6 +630,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   async function freezeClip() {
     const currentLive = liveRef.current, recorder = recorderRef.current
     if (!currentLive || !recorder || !canFreeze) return
+    cancelSource()
     setFreezing(true)
     setLiveError('')
     const ac = new AbortController()
@@ -639,8 +657,8 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       const id = playId.current
       const canPlay = !intent.current || await unlockOutput()
       if (!mounted.current || ac.signal.aborted) return
-      if (document.hidden) stop()
-      else if (!canPlay && id === playId.current) { stop(); countAction('err_audio_context'); setLiveError(outputError) }
+      if (document.hidden) stopPlayback()
+      else if (!canPlay && id === playId.current) { stopPlayback(); countAction('err_audio_context'); setLiveError(outputError) }
       last.current = null
       lastLive.current = null
       setFrozen({ track: prepared, label: currentLive.label })
@@ -654,7 +672,10 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
         if (intent.current && recorderRef.current === recorder) recorder.setRecording(true)
       }
     } finally {
-      if (mounted.current) setFreezing(false)
+      if (freezeAbort.current === ac) {
+        freezeAbort.current = null
+        if (mounted.current) setFreezing(false)
+      }
     }
   }
 
@@ -665,11 +686,11 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       return
     }
     // Leave the clip and its controls intact until the live output is ready.
+    cancelSource()
     const id = playId.current
     const awake = await unlockOutput()
     if (!mounted.current || id !== playId.current || current !== liveRef.current) return
     if (!awake) { countAction('err_audio_context'); setLiveError('Couldn’t resume live audio. Check your output device and try again.'); return }
-    freezeAbort.current?.abort()
     last.current = null
     lastLive.current = null
     wasFrozen.current = true
@@ -684,79 +705,83 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     setRun(++playId.current)
   }
 
-  function useFiles() {
-    stop()
-    freezeAbort.current?.abort()
-    disconnectTab()
-    wasFrozen.current = false
-    pauseStamp.current = null
-    setLive(null)
-    setFrozen(null)
-    setBufferedSec(0)
-    setManual(balanceFiles.get(songs[index])?.pin ?? null)
-    setCursor({ at: 0 })
-    meter(idleLive)
-    setLiveError('')
-    setTabEnded(false)
+  function takeTrack(file: File) {
+    if (file === selectedFile) return track
+    return cache.take(file) ?? balanceFiles.get(file)?.track.deref() ?? null
   }
 
-  function choose(next: number) {
-    cancelPreview()
-    // Keep the play request across song changes, including rapid skips.
-    // Pause or leaving the deck cancels it even while loading.
-    if (intent.current === 'preview') stop()
+  function choose(next: number, prepared?: Track) {
+    cancelSource()
+    // Keep playback across playlist skips, but don't carry a tab's unmute
+    // or a borrowed solo into a file. A preview has its own play request.
+    if (!source || prepared || intent.current === 'preview') stopPlayback()
     else if (player.playingMusic) player.stop()
+    if (!source) {
+      disconnectTab()
+      setLive(null)
+      setFrozen(null)
+      setBufferedSec(0)
+      setTabEnded(false)
+    }
     last.current = null
     picked.index = next
-    const file = picked.songs[next], saved = balanceFiles.get(file)
-    const ready = file === selectedFile ? track : cache.take(file) ?? saved?.track.deref() ?? null
-    setIndex(next); setTrack(ready); setManual(saved?.pin ?? null)
+    const file = picked.songs[next]
+    setIndex(next); setTrack(prepared ?? takeTrack(file)); setManual(balanceFiles.get(file)?.pin ?? null)
     setAuto(null); setCursor({ at: 0 }); setError(''); setLiveError('')
+    setMusicView('player')
   }
 
   function addSongs(added: File[]) {
     countMusic('add:files')
-    if (liveRef.current || frozenRef.current || tabEnded) useFiles()
-    picked.songs = [...songs, ...added]
+    const next = picked.songs.length
+    picked.songs = [...picked.songs, ...added]
     setSongs(picked.songs)
-    choose(songs.length)
-    setMusicView('player')
+    choose(next)
   }
 
   async function addPreview(song: Song, signal: AbortSignal) {
-    cancelPreview()
-    const request = previewRequest.current = new AbortController()
-    previewPlays.current = true
-    const abort = () => request.abort()
+    if (signal.aborted) return
+    const request = requestSource('preview')
+    const { controller } = request
+    const abort = () => controller.abort()
     signal.addEventListener('abort', abort, { once: true })
     try {
       // Wake on the tap, not after the network round trip.
       const waking = unlockOutput()
       let index = previewIndex(picked.songs, song)
-      const file = index < 0 ? await loadPreview(song, request.signal) : picked.songs[index]
-      request.signal.throwIfAborted()
+      let file = index < 0 ? await loadPreview(song, controller.signal) : picked.songs[index]
+      if (controller.signal.aborted) return
+      if (index < 0 && file.lastModified !== song.id) {
+        index = previewIndex(picked.songs, song, file.lastModified)
+        if (index >= 0) file = picked.songs[index]
+      }
+      // Keep the old source, including its capture, until the preview is playable.
+      const cached = index < 0 ? null : takeTrack(file)
+      const prepared = cached ?? await prepare(file, controller.signal).catch(error => {
+        if (!controller.signal.aborted) countAction('err_file_decode')
+        throw error
+      })
+      if (controller.signal.aborted) return
       // The output may have idled during a download. Don't strand the player
       // if the phone requires another tap before it will answer resume().
-      const awake = index < 0 ? unlockOutput() : waking
+      const awake = cached ? waking : unlockOutput()
       const canPlay = await Promise.race([awake, new Promise<false>(resolve => setTimeout(resolve, 1000, false))])
-      if (request.signal.aborted) return
-      previewRequest.current = null
-      if (index < 0) index = previewIndex(picked.songs, song, file.lastModified)
+      if (controller.signal.aborted) return
+      sourceRequest.current = null
       if (index < 0) {
         index = picked.songs.length
         picked.songs = [...picked.songs, file]
         setSongs(picked.songs)
       }
       countMusic('add:preview')
-      choose(index)
-      setMusicView('player')
+      choose(index, prepared)
       setSearching(false)
-      if (!canPlay || !previewPlays.current || document.hidden || intent.current) return
+      if (!canPlay || !request.play || document.hidden) return
       intent.current = 'play'
       setRun(++playId.current)
     } finally {
       signal.removeEventListener('abort', abort)
-      if (previewRequest.current === request) previewRequest.current = null
+      if (sourceRequest.current === request) sourceRequest.current = null
     }
   }
 
@@ -786,6 +811,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
 
   async function start(preview = false) {
     if (!active || intent.current || (!liveMode && !activeTrack && error)) return
+    if (!preview && sourceRequest.current) sourceRequest.current.play = true
     intent.current = preview ? 'preview' : 'play'
     const id = ++playId.current
     try {
@@ -882,13 +908,13 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     <p>Choose a mode in <strong>Listening options</strong>. All modes ignore fixed volume offsets in EQs and can lower both sounds together to avoid clipping. This only affects playback.</p>
   </div>
   const frozenTrimmed = !!frozen && !!activeLoop && (activeLoop.start > 0.05 || activeLoop.end < frozen.track.buffer.duration - 0.05)
-  const back = guide ? () => setMusicView('player') : undefined
-  const filesButton = songs.length ? <button className="ghost dk-live-btn" onClick={useFiles}>
+  const back = guide ? () => { cancelSource(); setMusicView('player') } : undefined
+  const filesButton = songs.length ? <button className="ghost dk-live-btn" onClick={() => choose(index)}>
     <Icon name="music" size={15} /><span>Return to files</span>
   </button> : <SongPicker add={addSongs} compact />
   const panel = choosing ? <SongChoice add={addSongs} addPreview={addPreview} previewing={songs.some(isPreview)} back={back} captureTab={startTabCapture} liveError={liveError} />
     : !hasSource ? <MusicPrompt add={addSongs} addPreview={addPreview} ended={tabEnded} captureTab={startTabCapture}
-      resumeFiles={songs.length ? useFiles : undefined} liveError={liveError} />
+      resumeFiles={songs.length ? () => choose(index) : undefined} liveError={liveError} />
     : frozen ? <SongArea add={addSongs}>
     <div className="dk-head">
       <div className="dk-source">
@@ -1020,7 +1046,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
         {tabSupported && <button className="ghost dk-live-btn dk-tab" title="Capture live audio from another browser tab" onClick={() => void startTabCapture()}>
           <Icon name="tab" size={16} /><span>Capture tab</span>
         </button>}
-        {songSearchOn && (!tabSupported || songs.some(isPreview)) && <button className="ghost dk-live-btn" aria-expanded={searching} onClick={() => setSearching(!searching)}>
+        {songSearchOn && <button className="ghost dk-live-btn" title="Search songs" aria-expanded={searching} onClick={() => setSearching(!searching)}>
           <Icon name="search" size={16} /><span>Search songs</span>
         </button>}
       </div>

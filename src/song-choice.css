@@ -108,7 +108,8 @@
 .song-search .song-list { margin-inline: -14px }
 .song-search input { width: 100% }
 .song-search .song-list { transition: opacity .16s }
-.song-search .song-list[data-waiting] { opacity: .5 }
+.song-search .song-list[inert] { opacity: .5 }
+.song-search .song-list[inert] button { opacity: 1 }
 .song-search h2 { margin-bottom: 4px }
 /* YouTube and the previews trade places, so their songs and edges stay where they are. */
 @media (min-width: 541px) {

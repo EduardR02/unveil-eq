@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { picks } from './listening'
 import { Icon } from './ui'
 
@@ -44,28 +44,46 @@ export function searchPath(term: string) {
 }
 
 type SearchResult = Song[] | 'failed' | null
+type Preview = { id: number; state: 'loading' | 'failed' } | null
 
 // Apple allows about 20 searches a minute. Enter and the debounce share one request.
 // The last results stay until the next ones arrive, so the list doesn't jump on every word.
-export function songSearch(show: (result: SearchResult) => void, wait: (waiting: boolean) => void = () => {}) {
-  let term = '', failed = false, timer: ReturnType<typeof setTimeout> | undefined
-  let request: AbortController | undefined
+export function songSearch(show: (result: SearchResult) => void, wait: (waiting: boolean) => void = () => {},
+  preview: (value: Preview) => void = () => {}) {
+  let term = '', timer: ReturnType<typeof setTimeout> | undefined
+  let state: 'ready' | 'waiting' | 'failed' = 'ready'
+  let request: AbortController | undefined, selection: AbortController | undefined
+
+  async function load(song: Song, add: AddPreview) {
+    if (state === 'waiting') return
+    selection?.abort()
+    const { signal } = selection = new AbortController()
+    preview({ id: song.id, state: 'loading' })
+    let error = false
+    try {
+      await add(song, signal)
+    } catch (reason) {
+      error = (reason as { name?: string } | null)?.name !== 'AbortError'
+    }
+    if (signal.aborted) return
+    selection = undefined
+    preview(error ? { id: song.id, state: 'failed' } : null)
+  }
 
   async function submit() {
     clearTimeout(timer)
     if (!term || request) return
-    if (failed) show(null)
-    failed = false
-    wait(true)
+    if (state === 'failed') begin(term)
     const { signal } = request = new AbortController()
     try {
       const songs = await ask(searchPath(term), signal)
       if (signal.aborted) return
+      state = 'ready'
       show(songs)
     } catch {
       if (signal.aborted) return
       request = undefined // Only a failed search can be retried for the same term.
-      failed = true
+      state = 'failed'
       show('failed')
     }
     wait(false)
@@ -75,20 +93,28 @@ export function songSearch(show: (result: SearchResult) => void, wait: (waiting:
     clearTimeout(timer)
     request?.abort()
     request = undefined
+    selection?.abort()
+    selection = undefined
+  }
+
+  // A selection belongs to the current list, including picks shown after an error.
+  function begin(next: string) {
+    cancel()
+    term = next
+    preview(null)
+    if (!term || state === 'failed') show(null)
+    state = term ? 'waiting' : 'ready'
+    wait(state === 'waiting')
   }
 
   function change(text: string) {
     const next = text.trim()
     if (next === term) return
-    cancel()
-    term = next
-    if (!term || failed) show(null)
-    failed = false
-    wait(!!term)
+    begin(next)
     if (term) timer = setTimeout(submit, 700)
   }
 
-  return { change, submit, cancel }
+  return { change, submit, cancel, load }
 }
 
 function recordingKey(title: string, artist: string) {
@@ -124,45 +150,33 @@ export async function loadPreview(song: Song, signal: AbortSignal): Promise<File
   return file
 }
 
-export function SongSearch({ add, autoFocus, titled }: { add: AddPreview; autoFocus?: boolean; titled?: boolean }) {
-  const [found, setFound] = useState<SearchResult>(null)
-  const [waiting, setWaiting] = useState(false)
-  const [search] = useState(() => songSearch(setFound, setWaiting))
-  const [loading, setLoading] = useState<number | null>(null)
-  const [failed, setFailed] = useState<number | null>(null)
-  const request = useRef<AbortController | null>(null)
-  useLayoutEffect(() => () => {
-    search.cancel()
-    request.current?.abort()
-  }, [search])
-
-  async function load(song: Song) {
-    request.current?.abort()
-    const { signal } = request.current = new AbortController()
-    setLoading(song.id); setFailed(null)
-    try {
-      await add(song, signal)
-    } catch (error) {
-      if (!signal.aborted && (error as { name?: string } | null)?.name !== 'AbortError') setFailed(song.id)
-    } finally {
-      if (!signal.aborted) {
-        request.current = null
-        setLoading(null)
-      }
-    }
-  }
-
+export function SongList({ results, waiting, preview, load }: {
+  results: Song[] | null; waiting: boolean; preview: Preview; load: (song: Song) => void
+}) {
   function row(song: Song, genre?: string) {
+    const state = preview?.id === song.id ? preview.state : null
     return <li key={song.id}>
-      <button className="ghost" aria-busy={loading === song.id || undefined} onClick={() => void load(song)}>
+      <button className="ghost" disabled={waiting} aria-busy={state === 'loading' || undefined} onClick={() => load(song)}>
         <Icon name="play" size={14} />
-        <span className="song-meta"><strong>{song.title}</strong>{failed === song.id
+        <span className="song-meta"><strong>{song.title}</strong>{state === 'failed'
           ? <small role="alert">Couldn’t load. Try again.</small> : <small>{song.artist}</small>}</span>
         {genre && <span className="song-genre">{genre}</span>}
       </button>
-      <a href={song.url} target="_blank" rel="noopener noreferrer" aria-label={`${song.title} on Apple Music`}><Icon name="next" size={16} /></a>
+      <a href={waiting ? undefined : song.url} target="_blank" rel="noopener noreferrer" aria-label={`${song.title} on Apple Music`}><Icon name="next" size={16} /></a>
     </li>
   }
+  return <ol className={results ? 'song-list is-results' : 'song-list'} key={results ? 'results' : 'picks'} inert={waiting}>
+    {results ? results.map(song => row(song)) : songs.map(song => row(song, song.genre))}
+  </ol>
+}
+
+export function SongSearch({ add, autoFocus, titled }: { add: AddPreview; autoFocus?: boolean; titled?: boolean }) {
+  const [found, setFound] = useState<SearchResult>(null)
+  const [waiting, setWaiting] = useState(false)
+  const [preview, setPreview] = useState<Preview>(null)
+  const [search] = useState(() => songSearch(setFound, setWaiting, setPreview))
+  useLayoutEffect(() => search.cancel, [search])
+
   const results = found && found !== 'failed' && found.length ? found : null
   return <div className="song-search">
     {titled && <h2>{results ? 'Results' : 'Our top picks'}</h2>}
@@ -175,9 +189,10 @@ export function SongSearch({ add, autoFocus, titled }: { add: AddPreview; autoFo
       <input type="search" enterKeyHint="search" placeholder="Search any song" aria-label="Search any song" maxLength={100} autoFocus={autoFocus}
         autoComplete="off" spellCheck={false} onChange={event => search.change(event.target.value)} />
     </form>
+    <span className="sr-only" role="status">{waiting ? 'Searching…' : results && `${results.length} ${results.length === 1 ? 'song' : 'songs'} found.`}</span>
     {found === 'failed' ? <small role="alert">Couldn’t search. Try again in a minute.</small>
-      : found && !found.length && <small role="status">No songs found.</small>}
-    <ol className={results ? 'song-list is-results' : 'song-list'} key={results ? 'results' : 'picks'} data-waiting={waiting || undefined}>{results ? results.map(song => row(song)) : songs.map(song => row(song, song.genre))}</ol>
+      : !waiting && found && !found.length && <small role="status">No songs found.</small>}
+    <SongList results={results} waiting={waiting} preview={preview} load={song => void search.load(song, add)} />
     <small>Previews provided courtesy of iTunes</small>
   </div>
 }

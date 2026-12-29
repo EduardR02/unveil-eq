@@ -273,7 +273,7 @@
 @media (min-width: 760px) {
   .mu[data-fine] .mu-screen:has(.eq-plot) { display: flex; flex-direction: column; min-height: calc(100svh - var(--header-height) - var(--page-top) - 10px) }
   .mu[data-fine] .mu-screen > :not(.stage-head) + * { margin-top: clamp(12px, 2svh, 22px) }
-  .mu[data-fine] .mu-screen:has(.eq-plot) + .mu-extras { margin-top: 0 }
+  .mu[data-fine] .mu-screen:has(.eq-plot) ~ .mu-extras { margin-top: 0 }
   .mu[data-fine] .eq-graph { flex: 1; display: flex; flex-direction: column }
   .mu[data-fine] .eq-plot { flex: 1; height: auto; min-height: clamp(148px, 20svh, 196px) }
 

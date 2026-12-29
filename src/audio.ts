@@ -34,14 +34,17 @@ type Frames = { first: number; last: number }
 type Window = Frames & { eq: MusicFilter }
 type Excerpt = Window & { loop: AudioBuffer; power: Match['power'] }
 type Branch = Setting & { filter: AudioNode; mix: GainNode; trim: GainNode; trimDb: number }
-type Tuning = Setting & { alternate?: Setting; match: Match; limit: number; primary?: Impulse; secondary?: Impulse }
+type Tuning = Setting & {
+  alternate?: Setting; match: Match; limit: number; primary?: Impulse; secondary?: Impulse
+  draft?: (curve: Curve) => void; playback: number
+}
 type Signal = {
   input: GainNode; eq: MusicFilter; bank: EQBank; monitor: Monitor
   outgoing?: EQBank; fadeEnd: number; wanted?: Tuning; building?: Tuning; ready?: Tuning; rendering?: boolean
   listener?: { check(): void; cancel(): void }
 }
 type Playhead = { from: number; duration: number; offset: number; started: number }
-type Music = Voice & Playhead & { kind: 'music'; signal: Signal }
+type Music = Voice & Playhead & { kind: 'music'; signal: Signal; audibleAt(time: number): boolean }
 type Live = {
   kind: 'live'
   stream: MediaStream
@@ -54,6 +57,7 @@ type Live = {
   signal: Signal
   comparison: Comparison
   onState?: (state: LiveState) => void
+  audibleAt(time: number): boolean
   release?: boolean
   opening?: number
   fadeEnd?: number
@@ -651,6 +655,7 @@ export class Player {
   private output!: WaveShaperNode
   private master!: GainNode // Sweep and scrub volume only.
   private volume = outputGain(initialVolume / 100)
+  private playback = 0
   private current?: Sweep | Scrub | Music | Live
   private pausedAt = 0
   private clock = 0
@@ -752,7 +757,10 @@ export class Player {
     this.master.gain.setTargetAtTime(this.volume / 4, this.audio.currentTime, 0.006)
     const voice = this.current
     if (voice?.kind === 'music' || voice?.kind === 'live') {
-      if (!this.volume) voice.signal.listener?.cancel()
+      if (!this.volume) {
+        this.playback++
+        voice.signal.listener?.cancel()
+      }
       voice.signal.outgoing?.setVolume(this.volume)
       voice.signal.bank.setVolume(this.volume)
     }
@@ -842,7 +850,10 @@ export class Player {
   }
 
   private fadeOut(voice: Sweep | Scrub | Music | Live, when: number, keep?: Signal, end = when + FADE) {
-    if (voice.kind === 'music' || voice.kind === 'live') voice.signal.listener?.cancel()
+    if (voice.kind === 'music' || voice.kind === 'live') {
+      this.playback++
+      voice.signal.listener?.cancel()
+    }
     if (voice.kind === 'live') {
       window.clearInterval(voice.timer)
       window.clearTimeout(voice.opening)
@@ -1163,7 +1174,25 @@ export class Player {
     const voice = this.fadeIn(source, gate, when, signal.input, end)
     source.start(when, offset)
     if (old) this.fadeOut(old, when, signal, end)
-    this.current = { ...voice, kind: 'music', signal, from, offset, duration: excerpt.loop.duration }
+    this.current = {
+      ...voice, kind: 'music', signal, from, offset, duration: excerpt.loop.duration,
+      // Check for digital silence without copying a playing AudioBuffer
+      // back to JS or treating a deliberately quiet recording as a mute.
+      audibleAt(time) {
+        const { first, last } = excerpt, rate = buffer.sampleRate
+        const frame = first + Math.round((offset + time - when) * rate) % (last - first)
+        const count = Math.min(last - first, Math.round(Math.min(time - when, 0.01) * rate))
+        for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+          const samples = buffer.getChannelData(channel)
+          let i = frame
+          for (let n = 0; n < count; n++) {
+            if (i === first) i = last
+            if (samples[--i]) return true
+          }
+        }
+        return false
+      },
+    }
     if (continuing && signal === old.signal) this.tune(curve, right, alternate)
   }
 
@@ -1208,6 +1237,18 @@ export class Player {
     const voice: Live = {
       kind: 'live', stream, source, gate, splitter, left, right: rightAnalyser,
       meter, signal, comparison, onState, timer: 0,
+      // The meter updates more slowly than a drag. Check the actual audio
+      // under this fade, not a previous song or a later return from silence.
+      audibleAt(time) {
+        const last = bufL.length - Math.round((ctx.currentTime - time) * ctx.sampleRate)
+        const first = Math.max(0, last - Math.round(0.01 * ctx.sampleRate))
+        if (last <= first) return false
+        left.getFloatTimeDomainData(bufL)
+        rightAnalyser.getFloatTimeDomainData(bufR)
+        let power = 0
+        for (let i = first; i < last; i++) power += bufL[i] ** 2 + bufR[i] ** 2
+        return power >= 2 * (last - first) * LIVE_SILENCE_RMS ** 2
+      },
     }
     // Chromium can deliver a block of silence before joining a stream
     // mid-wave. Start the ramp when PCM arrives, not while the capture
@@ -1272,7 +1313,8 @@ export class Player {
     }
     if (music.building && !compatible(music.building)) music.building = undefined
     if (music.ready && !compatible(music.ready)) music.ready = undefined
-    music.wanted = { curve, right, alternate, match, limit }
+    music.wanted = { curve, right, alternate, match, limit,
+      draft: this.volume ? this.onDraft : undefined, playback: this.playback }
     this.build(music)
   }
 
@@ -1294,18 +1336,31 @@ export class Player {
     }
     const check = () => {
       if (music.wanted || music.building || music.ready || voice.fadeEnd === undefined) return
-      const end = Math.max(this.context.currentTime, voice.fadeEnd, music.fadeEnd, music.bank.fadeEnd)
+      let end = Math.max(this.context.currentTime, voice.fadeEnd, music.fadeEnd, music.bank.fadeEnd)
+      // Sample at the render head before long device latency can age the
+      // samples out of the analyser. Only a held setting can wait for sound.
+      let confirmed = false
       const notify = () => {
         if (music.listener?.cancel !== cancel) return
-        const remaining = Math.max(end, music.bank.fadeEnd) - this.outputTime()
-        if (remaining > 0) {
+        if (this.context.state !== 'running') return cancel()
+        if (music.bank.fadeEnd > end) {
+          end = music.bank.fadeEnd
+          confirmed = false
+        }
+        if (!confirmed && (voice.kind === 'music' || this.context.currentTime >= end)) {
+          confirmed = voice.audibleAt(end)
+          if (!confirmed) end = this.context.currentTime + 0.05
+        }
+        const remaining = end - (confirmed ? this.outputTime() : this.context.currentTime)
+        if (!confirmed || remaining > 0) {
           timer = window.setTimeout(notify, Math.max(4, Math.ceil(remaining * 1000)))
           return
         }
         cancel()
         callback()
       }
-      timer = window.setTimeout(notify, Math.max(0, Math.ceil((end - this.outputTime()) * 1000)))
+      const now = voice.kind === 'live' ? this.context.currentTime : this.outputTime()
+      timer = window.setTimeout(notify, Math.max(0, Math.ceil((end - now) * 1000)))
     }
     music.listener = { check, cancel }
     check()
@@ -1376,13 +1431,20 @@ export class Player {
       if (remaining > 0) { setTimeout(finish, Math.ceil(remaining * 1000)); return }
       old.close()
       music.outgoing = undefined
-      const report = () => {
-        if (!this.isPlaying(music) || !this.volume) return
-        const late = end - this.outputTime()
-        if (late > 0) setTimeout(report, Math.max(4, Math.ceil(late * 1000)))
-        else this.onDraft?.(tuning.curve)
+      // A seek can reuse the signal, and a mute can end before a pending
+      // fade reaches the device. Neither may revive the old audition.
+      const { draft, playback } = tuning, voice = this.current
+      if (draft && draft === this.onDraft && playback === this.playback &&
+          (voice?.kind === 'music' || voice?.kind === 'live') && voice.fadeEnd !== undefined && end >= voice.fadeEnd &&
+          voice.audibleAt(end)) {
+        const report = () => {
+          if (draft !== this.onDraft || playback !== this.playback || this.context.state !== 'running') return
+          const late = end - this.outputTime()
+          if (late > 0) setTimeout(report, Math.max(4, Math.ceil(late * 1000)))
+          else draft(tuning.curve)
+        }
+        report()
       }
-      if (this.onDraft) report()
       this.swap(music)
     }
     setTimeout(finish, 32)

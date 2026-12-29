@@ -284,7 +284,7 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, 
 }
 
 export function FineTune({ onRangeChange, onSoloPreview, onTry, upperHz, setLayer, hasBase, hasCorrection, presets, review,
-  filters, onFilters, manualOpen, setManualOpen, result, ...plot }: PlotProps & ManualProps & {
+  filters, onFilters, manualOpen, setManualOpen, panels, result, ...plot }: PlotProps & ManualProps & {
   onSoloPreview?: (range: ChoiceRange) => void
   onTry: () => void; upperHz?: number; setLayer?: (layer: Scope) => void; hasBase: boolean; hasCorrection: boolean
   presets: React.ReactNode; result: React.ReactNode; review: Review
@@ -392,7 +392,7 @@ export function FineTune({ onRangeChange, onSoloPreview, onTry, upperHz, setLaye
         : outside ? <>Start below {number(upperHz)} Hz or raise the upper EQ limit in Settings.</>
         : <>Listen for {sound.cue}</>}</p>
       </div>
-      <ManualFilters {...editor} manualOpen={manualOpen} upperHz={upperHz} setManualOpen={open => {
+      <ManualFilters {...editor} panels={panels} manualOpen={manualOpen} upperHz={upperHz} setManualOpen={open => {
         if (open && !editable) setLayer?.('both')
         setManualOpen(open)
       }} />

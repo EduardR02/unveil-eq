@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { add, clamp, type Curve } from './grid'
 import { BlendRibbon } from './BlendRibbon'
 import { focusDirection, focusOf, guidedCount, preference, propose, rangeDirection, roundFocus, roundLimit, widen, type ChoiceRange, type Focus } from './inference'
@@ -122,7 +123,7 @@ function adjustmentName({ range, direction }: { range?: ChoiceRange; direction: 
   return broad[kind][variant][0]
 }
 
-function BroadPresets({ onChoose }: { onChoose: (kind: Focus, variant: number) => void }) {
+function BroadPresets({ panels, onChoose }: { panels: HTMLDivElement | null; onChoose: (kind: Focus, variant: number) => void }) {
   const [open, setOpen] = useState(false)
   return <section className="mu-presets">
     <div className="mu-preset-bar">
@@ -133,7 +134,7 @@ function BroadPresets({ onChoose }: { onChoose: (kind: Focus, variant: number) =
         Browse presets <Icon name="chevron" size={16} />
       </button>
     </div>
-    <div id="mu-presets" hidden={!open}>
+    {panels && createPortal(<div id="mu-presets" hidden={!open}>
       <div className="mu-areas">
         {(['low', 'mid', 'high'] as const).map(kind => <div key={kind}>
           {broad[kind].map(([label, hz, example], variant) => <button key={label} className="ghost" onClick={() => onChoose(kind, variant)}>
@@ -141,7 +142,7 @@ function BroadPresets({ onChoose }: { onChoose: (kind: Focus, variant: number) =
           </button>)}
         </div>)}
       </div>
-    </div>
+    </div>, panels)}
   </section>
 }
 
@@ -315,6 +316,7 @@ export function Music({ session, update, correction, rawPreference, compensation
   const editorOpen = shown && exploring
   const [graphLayer, setGraphLayer] = useState<Scope>('both')
   const [manualOpen, setManualOpen] = useState(false)
+  const [panels, setPanels] = useState<HTMLDivElement | null>(null)
   const hasCorrection = useMemo(() => editorOpen &&
     (marks.some(m => !m.excluded && m.db !== 0) || correction.some(gain => Math.abs(gain) >= 1e-6)),
     [editorOpen, marks, correction])
@@ -442,19 +444,54 @@ export function Music({ session, update, correction, rawPreference, compensation
     if (curve === endpoints.b.curve) return listeningPair.b
     return channels(curve, stereo)
   }, [curve, selected?.right, stereo, endpoints, listeningPair])
+  // Subscribe before the deck can request the first filter for this pair.
+  // A continuous drag can pass through several audible settings before it stops.
+  const drafts = useMemo(() => new WeakMap<Curve, number>(), [pairKey, stereo])
+  useLayoutEffect(() => {
+    if (compare || !direction) return
+    player.onDraft = curve => {
+      const side = drafts.get(curve)
+      if (side) audition(side)
+    }
+    return () => { player.onDraft = undefined }
+  }, [compare, direction, drafts])
   const deck = useDeck(active && !!curve && !idle, muted, resume, playing.curve, focus ?? idCurve, match, playing.right,
     exploring ? selection : null, alternate, firstRound && !complete && !last && !manual, !!review || !!pad, pad?.vertical, blindCue)
+  // Record evidence with the audible side, before even a queued save can
+  // use it. Changing research consent must not erase the local evidence.
+  useLayoutEffect(() => {
+    localTracks.clear()
+    bestSupport.current = undefined
+  }, [pairKey, stereo, localTracks])
+  useLayoutEffect(() => {
+    roundMusic.clear()
+  }, [pairKey, stereo, roundMusic, sharing])
+  const audition = useEffectEvent((side: number) => {
+    const track = deck.heardTrack
+    if (track === null) return
+    setHeard(mask => mask | side)
+    if (!onBalance && !sharing) return
+    const key = track instanceof File ? fileNumber(track) : track
+    if (sharing) roundMusic.add(key)
+    if (!onBalance) return
+    if (localTracks.size < 32) localTracks.add(key)
+    const support = deck.balanceSupport?.()
+    if (support !== undefined) bestSupport.current = Math.max(bestSupport.current ?? 0, support)
+  })
   // The slider leads the audio while filters are being built. An abandoned
   // setting must not count towards either the vote or the song evidence.
   const [applied, setApplied] = useState<{ tuning: symbol; profile: MusicProfile; match: MatchComparison }>()
   const assessing = compare || !!direction && value !== 0
   useLayoutEffect(() => {
     if (!assessing || !deck.audible) return
-    const tuning = deck.tuning
-    return player.whenTuned(() => setApplied({ tuning, profile: playing, match }))
-  }, [assessing, deck.audible, deck.tuning, playing, match])
+    const tuning = deck.tuning, side = value < 0 ? 1 : 2
+    if (!compare) drafts.set(playing.curve, side)
+    return player.whenTuned(() => {
+      if (!compare) audition(side)
+      setApplied({ tuning, profile: playing, match })
+    })
+  }, [assessing, deck.audible, deck.tuning, playing, match, compare, drafts, value])
   const hearing = deck.audible && applied?.tuning === deck.tuning
-  const support = deck.balanceSupport?.()
   const soloActive = useRef(false)
   soloActive.current = deck.solo
   const previewSolo = useCallback((range: ChoiceRange) => {
@@ -556,25 +593,6 @@ export function Music({ session, update, correction, rawPreference, compensation
   useEffect(() => {
     setTrial(null); setChannel(0); setHeard(0)
   }, [compare, choices, reviews, session.base, marks, sweepMode, direction, upperHz])
-  // Local evidence survives changes to the sharing preference. The optional
-  // research list only includes tracks actually tried while sharing was on.
-  useEffect(() => {
-    localTracks.clear()
-    bestSupport.current = undefined
-  }, [pairKey, stereo, localTracks])
-  useEffect(() => {
-    roundMusic.clear()
-  }, [pairKey, stereo, roundMusic, sharing])
-  // Autoplay of the saved sound alone isn't an audition of the new contrast.
-  const audition = hearing && direction && value !== 0 && (onBalance || sharing) ? deck.heardTrack : null
-  useEffect(() => {
-    if (audition === null) return
-    const key = audition instanceof File ? fileNumber(audition) : audition
-    if (sharing) roundMusic.add(key)
-    if (!onBalance) return
-    if (localTracks.size < 32) localTracks.add(key)
-    if (support !== undefined) bestSupport.current = Math.max(bestSupport.current ?? 0, support)
-  }, [pairKey, stereo, audition, fileNumber, sharing, roundMusic, onBalance, localTracks, support])
   // A new passage needs a fresh listen, not a new draw or a reveal.
   const blindPassage = trial && !answered ? deck.reviewLoop : null
   useLayoutEffect(() => {
@@ -599,23 +617,8 @@ export function Music({ session, update, correction, rawPreference, compensation
       if (!blindCue) return
       const timer = window.setTimeout(() => setHeard(mask => mask | (1 << channel)), 180)
       return () => clearTimeout(timer)
-    } else if (value !== 0) setHeard(mask => mask | (value < 0 ? 1 : 2))
-  }, [hearing, compare, channel, blindCue, blindPassage, pairKey, value, choices, session.base, marks, direction, upperHz, matchMode, manualDb])
-
-  // Sweeping across a side without stopping is a listen to it too, once one of its filters was really heard.
-  const drafts = useRef(new WeakMap<Curve, { key: symbol; side: number }>())
-  useLayoutEffect(() => {
-    if (compare || !direction || !value) return
-    drafts.current.set(playing.curve, { key: pairKey, side: value < 0 ? 1 : 2 })
-  }, [compare, direction, value, playing, pairKey])
-  useEffect(() => {
-    if (compare || !direction) return
-    player.onDraft = curve => {
-      const draft = drafts.current.get(curve)
-      if (draft?.key === pairKey) setHeard(mask => mask | draft.side)
     }
-    return () => { player.onDraft = undefined }
-  }, [compare, direction, pairKey])
+  }, [hearing, compare, channel, blindCue, blindPassage, pairKey, choices, session.base, marks, direction, upperHz, matchMode, manualDb])
 
   function changeMatchMode(next: MatchMode) {
     if (matchMode === next) return
@@ -729,22 +732,22 @@ export function Music({ session, update, correction, rawPreference, compensation
     setValue(t)
     deck.replay()
   }
-  const settled = !value || applied?.profile === playing && applied.match === match
+  const settled = !value || (deck.audible ? hearing : applied?.profile === playing && applied.match === match)
   // A round compares two sounds, so any answer takes a listen to both. Fine tune changes a sound you already know.
   const canChoose = deck.ready && !atCapacity && (fine ? !!value : heard === 3) && (settled || deck.audible)
   // The sound follows the slider by a moment. Keep a click made in between and save
   // once that setting is heard, instead of graying out the button on every move.
-  const [queued, setQueued] = useState<{ profile: MusicProfile; match: MatchComparison }>()
+  const [queued, setQueued] = useState<symbol>()
   useLayoutEffect(() => {
     if (!queued) return
-    const same = canChoose && queued.profile === playing && queued.match === match
+    const same = canChoose && deck.audible && queued === deck.tuning
     if (same && !settled) return
     setQueued(undefined)
     if (same) save()
   })
   function save() {
     if (!direction || !canChoose) return
-    if (!settled) return setQueued({ profile: playing, match })
+    if (!settled) return setQueued(deck.tuning)
     const music = sharing && roundMusic.size ? [...roundMusic] : undefined
     const choice: Session['choices'][number] = fine ? { direction, value, range, fineTune: true, music } : {
       direction, value, music,
@@ -907,6 +910,8 @@ export function Music({ session, update, correction, rawPreference, compensation
   </div>
   const keys = deck.hasSource && <span className="mu-keys"><kbd>Space</kbd> {deck.live ? 'Mute' : 'Play'} <kbd data-side="A">A</kbd><kbd data-side="B">B</kbd>{abx && <kbd>X</kbd>} Switch{guided && <> <kbd>S</kbd> Back to slider</>}</span>
   const heardAll = heard === (abx ? 7 : 3)
+  const listenNext = onBalance && deck.ready && !atCapacity && heard !== 3
+    ? `Listen to ${heard === 1 ? 'B' : heard === 2 ? 'A' : 'A and B'} to save.` : null
   const playlist = <a className="button ghost mu-exit" {...playlistLink}><Icon name="music" size={17} /> Playlist</a>
   // Space controls playback after a pointer click, but activates a button reached by Tab.
   return <div className="mu" data-fine={fine || undefined} onBlurCapture={() => { pointerButton.current = null }}
@@ -1000,7 +1005,7 @@ export function Music({ session, update, correction, rawPreference, compensation
             onReset={reviews?.some(r => r.strength !== null) && strengths.some((s, i) => audibleMarks[i] && s !== 1)
               ? () => setStrength(strengths.flatMap((s, i) => audibleMarks[i] && s !== 1 ? [i] : []), 1) : undefined} />,
           onSet: setStrength }}
-        presets={<BroadPresets onChoose={tryPair} />} />
+        panels={panels} presets={<BroadPresets panels={panels} onChoose={tryPair} />} />
     </> : complete ? <section className="mu-complete">
       <div className="row mu-decide">
         <div>
@@ -1056,9 +1061,13 @@ export function Music({ session, update, correction, rawPreference, compensation
       <BalanceSlider value={value} move={move} play={playSide} ready={deck.ready} />
       <div className="row mu-decide">
         <div>{playback}
-          <small>{firstRound ? <>Try A and B, then slide to the sound you <strong className="mu-preference">prefer, even if it’s less familiar.</strong></>
-            : fine ? 'The center is your saved sound.'
-            : 'Keep center if it sounds best or you can’t decide.'}</small>
+          {fine ? <small>The center is your saved sound.</small> : <small role="status" style={{ display: 'grid' }}>
+            <span style={{ gridArea: '1 / 1', visibility: listenNext ? 'hidden' : undefined }}>
+              {firstRound ? <>Slide to the sound you <strong className="mu-preference">prefer, even if it’s less familiar.</strong></>
+                : 'Keep center if it sounds best or you can’t decide.'}
+            </span>
+            {listenNext && <span style={{ gridArea: '1 / 1' }}>{listenNext}</span>}
+          </small>}
         </div>
         <div className="row mu-actions">
           {fine ? <button className="ghost" onClick={() => preview(null)}>Cancel</button>
@@ -1145,6 +1154,8 @@ export function Music({ session, update, correction, rawPreference, compensation
     {compare && !empty && !trial && diff && <CompareResponse session={session} a={diff.a.curve} b={diff.b.curve}
       rightA={diff.a.right} rightB={diff.b.right} />}
     </div>
+    {/* Only the closed controls share the viewport with the graph. Their panels extend the page. */}
+    {editorOpen && <div className="ft-panels" ref={setPanels} />}
     {!empty && <div className="mu-extras">
       <details className="mu-more" key={resume}>
         <summary>

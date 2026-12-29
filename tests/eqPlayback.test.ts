@@ -157,6 +157,108 @@ test('a drag reports the filters it passes through only once they reach the outp
     expect(passed).not.toContain(b.curve)
   }))
 
+test('a live drag cannot bank a side behind the opening gate or when the shared tab is silent', () =>
+  playback(async (player, ctx, renderer, tick) => {
+    const passed: unknown[] = []
+    player.onDraft = curve => passed.push(curve)
+    player.playLive({} as MediaStream, center.curve, undefined, full)
+    player.tune(a.curve)
+    await renderer.reply()
+    ctx.liveSample = 0.2
+    tick(0.04) // A has faded in, but the first packet only starts the gate ramp now.
+    tick(0.12)
+    expect(passed).toEqual([])
+
+    ctx.liveSample = 0.0001
+    player.tune(b.curve)
+    await renderer.reply()
+    let heard = false
+    player.whenTuned(() => { heard = true })
+    tick(0.16)
+    tick(0.24)
+    expect(heard).toBe(false)
+    expect(passed).toEqual([])
+
+    // The held sound can still qualify, not the drafts passed during silence.
+    ctx.liveSample = 0.2
+    tick(0.31)
+    expect(heard).toBe(false)
+    tick(0.36)
+    expect(heard).toBe(true)
+    expect(passed).toEqual([])
+  }))
+
+test('an audible live drag credits each rendered side at the output even without a stop', () =>
+  playback(async (player, ctx, renderer, tick) => {
+    const passed: unknown[] = []
+    player.onDraft = curve => passed.push(curve)
+    ctx.liveSample = 0.2
+    player.playLive({} as MediaStream, center.curve, undefined, full)
+    tick(0.2)
+    player.tune(a.curve)
+    player.tune(b.curve)
+    await renderer.reply()
+    await renderer.reply()
+    tick(0.24)
+    expect(passed).toEqual([])
+    tick(0.29)
+    expect(passed).toEqual([a.curve])
+    tick(0.34)
+    expect(passed).toEqual([a.curve, b.curve])
+  }))
+
+test('a silent file intro earns no draft credit and a held side waits for the music', () =>
+  playback(async (player, _ctx, renderer, tick) => {
+    const intro = samples.slice()
+    intro.fill(0, 0, rate / 4)
+    const recording = { ...song, getChannelData: () => intro,
+      power: measureSpectrum(rate, rate, intro), passages: buildPassages(rate, intro) }
+    const heard: string[] = []
+    player.onDraft = () => heard.push('draft')
+    player.play(recording, 0, 1, 0, center.curve, undefined, full)
+    await renderer.reply()
+    player.tune(a.curve)
+    await renderer.reply()
+    player.whenTuned(() => heard.push('held'))
+    tick(0.1)
+    tick(0.23)
+    expect(heard).toEqual([])
+    tick(0.3)
+    expect(heard).toEqual([])
+    tick(0.36)
+    expect(heard).toEqual(['held'])
+  }))
+
+test('a draft awaiting output cannot cross a mute, a new listener, or a pause', () =>
+  playback(async (player, ctx, renderer, tick) => {
+    const passed: unknown[] = []
+    player.onDraft = curve => passed.push(curve)
+    player.play(song, 0, 1, 0, center.curve, undefined, full)
+    await renderer.reply()
+    player.tune(a.curve)
+    await renderer.reply()
+    tick(0.04)
+    player.setVolume(0)
+    player.setVolume(0.4)
+    tick(0.1)
+    player.tune(b.curve)
+    await renderer.reply()
+    tick(0.14)
+    player.onDraft = curve => passed.push(curve)
+    tick(0.2)
+    player.tune(a.curve)
+    player.whenTuned(() => passed.push('suspended'))
+    tick(0.24)
+    ctx.state = 'suspended'
+    tick(0.3)
+    ctx.state = 'running'
+    player.tune(b.curve)
+    tick(0.34)
+    player.stop()
+    tick(0.4)
+    expect(passed).toEqual([])
+  }))
+
 test('returning to center drops queued EQs, and seek, pause, mute and cancellation revoke pending credit', () =>
   playback(async (player, ctx, renderer, tick) => {
     const heard: string[] = []

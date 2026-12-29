@@ -1,5 +1,5 @@
+.ft, .ft-panels { container: editor / inline-size }
 .ft {
-  container: editor / inline-size;
   flex: 1; display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: clamp(8px, 1.4svh, 14px) 0;
 }
 .ft > * { grid-column: 1 / -1 }
@@ -25,7 +25,7 @@
   appearance: textfield; padding: 2px 1px; min-height: 34px; width: 6ch; background: transparent; border-radius: 0; box-shadow: inset 0 -1px var(--lift);
   font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; text-align: center;
 }
-.ft input::-webkit-inner-spin-button, .ft input::-webkit-outer-spin-button { appearance: none; margin: 0 }
+:is(.ft, .ft-panels) input::-webkit-inner-spin-button, :is(.ft, .ft-panels) input::-webkit-outer-spin-button { appearance: none; margin: 0 }
 .ft-bounds input:is(:hover, :focus) { box-shadow: inset 0 -2px var(--step-line); outline: none }
 .ft-bounds input[aria-invalid='true'] { box-shadow: inset 0 -2px var(--warn) }
 .ft-warning { color: var(--warn) }
@@ -171,7 +171,8 @@
 }
 .ft-detail { grid-area: 1 / 2 }
 .ft-dock > p { grid-area: 2 / 1 / auto / -1; align-self: center; text-align: center }
-.ft-more > :not(.mu-preset-bar, .mu-presets, .ft-dock), #mu-presets { grid-column: 1 / -1; margin-top: 10px }
+.ft-panels { display: grid; grid-template-columns: minmax(0, 1fr) }
+.ft-panels > * { margin-top: 20px }
 #mu-presets, .mf-tools, .mf-list { scroll-margin-bottom: 26px }
 #mu-presets, .mf-list { padding: 14px; border-radius: 32px; background: var(--panel) }
 .mf-list { padding: 20px 28px 26px }

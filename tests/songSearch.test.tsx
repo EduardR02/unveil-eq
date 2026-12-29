@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { fileNumbers } from '../src/listening'
 import { SongChoice } from '../src/SongChoice'
-import { isPreview, loadPreview, parseSongs, previewIndex, searchPath, songSearch, type Song } from '../src/SongSearch'
+import { isPreview, loadPreview, parseSongs, previewIndex, searchPath, SongList, songSearch, type Song } from '../src/SongSearch'
 
 const audio = 'https://audio-ssl.itunes.apple.com/itunes-assets/a.m4a'
 const result = { kind: 'song', trackId: 7, trackName: 'Sorry', artistName: 'Justin Bieber', previewUrl: audio, trackViewUrl: 'https://music.apple.com/us/album/sorry/1?i=7' }
@@ -18,7 +18,7 @@ afterEach(() => {
   globalThis.fetch = realFetch
   Object.defineProperty(globalThis, 'navigator', { value: realNavigator, configurable: true, writable: true })
 })
-function answer(reply: (url: string) => Response) {
+function answer(reply: (url: string) => Response | Promise<Response>) {
   const calls: { url: string; init?: RequestInit }[] = []
   globalThis.fetch = (async (url: string, init?: RequestInit) => { calls.push({ url, init }); return reply(url) }) as unknown as typeof fetch
   return calls
@@ -91,6 +91,121 @@ test('old songs stay while the next search runs, and go when the field is emptie
   await search.submit()
   expect(visible).toBeNull()
   expect(calls).toHaveLength(2)
+})
+
+test('retained rows cannot play or navigate during debounce or while fetching', async () => {
+  answer(() => Response.json({ results: [result] }))
+  let results: Song[] | null = null, waiting = false
+  const search = songSearch(value => { results = Array.isArray(value) ? value : null }, value => { waiting = value })
+  const list = () => renderToStaticMarkup(<SongList results={results} waiting={waiting} preview={null} load={() => {}} />)
+  function inactive() {
+    const html = list()
+    expect(html).toMatch(/<ol [^>]*inert/)
+    expect(html).toMatch(/<button [^>]*disabled/)
+    expect(html).not.toContain('href=')
+    return html
+  }
+
+  search.change('Sorry')
+  inactive()
+  await search.submit()
+  expect(list()).toContain(`href="${song.url}"`)
+  search.change('Justin')
+  expect(inactive()).toContain(song.title)
+  const pending = search.submit()
+  expect(inactive()).toContain(song.title)
+  await pending
+  expect(list()).not.toMatch(/disabled|inert/)
+  expect(list()).toContain(`href="${song.url}"`)
+  search.change('')
+  expect(list()).toContain('href="https://music.apple.com/us/song/')
+})
+
+test('a queued play action cannot start a stale preview, but current results allow retries', async () => {
+  answer(() => Response.json({ results: [result] }))
+  let attempts = 0, state: string | undefined
+  const search = songSearch(() => {}, undefined, preview => { state = preview?.state })
+  const play = () => search.load(song, async () => {
+    if (++attempts === 1) throw new Error('download failed')
+  })
+  search.change('Sorry')
+  await play()
+  const pending = search.submit()
+  await Promise.all([play(), pending])
+  expect(attempts).toBe(0)
+  await play()
+  expect(state).toBe('failed')
+  await play()
+  expect(attempts).toBe(2)
+  expect(state).toBeUndefined()
+})
+
+test('an older response cannot replace a newer search even if the network ignores cancellation', async () => {
+  const late = Promise.withResolvers<Response>()
+  const calls = answer(url => url.includes('term=old') ? late.promise : Response.json({ results: [result] }))
+  let visible: Song[] | 'failed' | null = null
+  const search = songSearch(value => { visible = value })
+  search.change('old')
+  const first = search.submit()
+  search.change('new')
+  expect(calls[0].init?.signal?.aborted).toBe(true)
+  await search.submit()
+  late.resolve(Response.json({ results: [] }))
+  await first
+  expect(visible).toEqual([{ ...song, preview: audio }])
+})
+
+test('editing or clearing a query cancels its preview, but whitespace and repeated Enter do not', async () => {
+  answer(() => Response.json({ results: [result] }))
+  let state: string | undefined
+  const search = songSearch(() => {}, undefined, preview => { state = preview?.state })
+  const requests: AbortSignal[] = []
+  const late = Promise.withResolvers<void>()
+  const load = () => search.load(song, (_, signal) => { requests.push(signal); return late.promise })
+
+  search.change('Sorry')
+  await search.submit()
+  const first = load()
+  search.change(' Sorry ')
+  await search.submit()
+  expect(requests[0].aborted).toBe(false)
+  expect(state).toBe('loading')
+  search.change('Justin')
+  expect(requests[0].aborted).toBe(true)
+  expect(state).toBeUndefined()
+  await search.submit()
+  const second = load()
+  search.change(' ')
+  expect(requests[1].aborted).toBe(true)
+  late.reject(new Error('late download failure'))
+  await Promise.all([first, second])
+  expect(state).toBeUndefined()
+})
+
+test('retrying a failed search cancels a pick, and late previews cannot clear a newer selection', async () => {
+  answer(() => new Response('', { status: 503 }))
+  let state: string | undefined
+  const search = songSearch(() => {}, undefined, preview => { state = preview?.state })
+  search.change('Sorry')
+  await search.submit()
+
+  const requests: AbortSignal[] = []
+  const late = Promise.withResolvers<void>()
+  const pick = () => search.load(song, (_, signal) => { requests.push(signal); return late.promise })
+  const first = pick()
+  await search.submit()
+  expect(requests[0].aborted).toBe(true)
+  const second = pick()
+  const latest = Promise.withResolvers<void>()
+  const third = search.load(song, (_, signal) => { requests.push(signal); return latest.promise })
+  expect(requests[1].aborted).toBe(true)
+  late.resolve()
+  await Promise.all([first, second])
+  expect(state).toBe('loading')
+  search.cancel()
+  expect(requests[2].aborted).toBe(true)
+  latest.resolve()
+  await third
 })
 
 test('Enter and automatic submission share pending and completed searches but allow retries after failure', async () => {

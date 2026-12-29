@@ -46,23 +46,29 @@ export function searchPath(term: string) {
 type SearchResult = Song[] | 'failed' | null
 
 // Apple allows about 20 searches a minute. Enter and the debounce share one request.
-export function songSearch(show: (result: SearchResult) => void) {
-  let term = '', timer: ReturnType<typeof setTimeout> | undefined
+// The last results stay until the next ones arrive, so the list doesn't jump on every word.
+export function songSearch(show: (result: SearchResult) => void, wait: (waiting: boolean) => void = () => {}) {
+  let term = '', failed = false, timer: ReturnType<typeof setTimeout> | undefined
   let request: AbortController | undefined
 
   async function submit() {
     clearTimeout(timer)
     if (!term || request) return
-    show(null)
+    if (failed) show(null)
+    failed = false
+    wait(true)
     const { signal } = request = new AbortController()
     try {
       const songs = await ask(searchPath(term), signal)
-      if (!signal.aborted) show(songs)
+      if (signal.aborted) return
+      show(songs)
     } catch {
       if (signal.aborted) return
       request = undefined // Only a failed search can be retried for the same term.
+      failed = true
       show('failed')
     }
+    wait(false)
   }
 
   function cancel() {
@@ -76,7 +82,9 @@ export function songSearch(show: (result: SearchResult) => void) {
     if (next === term) return
     cancel()
     term = next
-    show(null)
+    if (!term || failed) show(null)
+    failed = false
+    wait(!!term)
     if (term) timer = setTimeout(submit, 700)
   }
 
@@ -118,7 +126,8 @@ export async function loadPreview(song: Song, signal: AbortSignal): Promise<File
 
 export function SongSearch({ add, autoFocus, titled }: { add: AddPreview; autoFocus?: boolean; titled?: boolean }) {
   const [found, setFound] = useState<SearchResult>(null)
-  const [search] = useState(() => songSearch(setFound))
+  const [waiting, setWaiting] = useState(false)
+  const [search] = useState(() => songSearch(setFound, setWaiting))
   const [loading, setLoading] = useState<number | null>(null)
   const [failed, setFailed] = useState<number | null>(null)
   const request = useRef<AbortController | null>(null)
@@ -168,7 +177,7 @@ export function SongSearch({ add, autoFocus, titled }: { add: AddPreview; autoFo
     </form>
     {found === 'failed' ? <small role="alert">Couldn’t search. Try again in a minute.</small>
       : found && !found.length && <small role="status">No songs found.</small>}
-    <ol className={results ? 'song-list is-results' : 'song-list'} key={results ? 'results' : 'picks'}>{results ? results.map(song => row(song)) : songs.map(song => row(song, song.genre))}</ol>
+    <ol className={results ? 'song-list is-results' : 'song-list'} key={results ? 'results' : 'picks'} data-waiting={waiting || undefined}>{results ? results.map(song => row(song)) : songs.map(song => row(song, song.genre))}</ol>
     <small>Previews provided courtesy of iTunes</small>
   </div>
 }

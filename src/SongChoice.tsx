@@ -22,13 +22,13 @@ function trackLink(key: string) {
 
 export const playlistLink = { ...trackLink('playlist'), href: `https://www.youtube.com/playlist?list=${playlist}`, target: '_blank', rel: 'noopener noreferrer' }
 
-function PlaylistLink({ compact = false }: { compact?: boolean }) {
+function PlaylistLink() {
   return <a className="song-playlist" {...playlistLink}>
-    {!compact && <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path d="M2 5h19M2 11h10M2 17h7" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
       <path d="M15 10.5v10l8-5z" fill="currentColor" stroke="currentColor" strokeLinejoin="round" />
-    </svg>}
-    <strong>{compact ? 'Playlist' : 'Full Unveil EQ playlist'}</strong>
+    </svg>
+    <strong>Full Unveil EQ playlist</strong>
     <Icon name="next" size={16} />
   </a>
 }
@@ -131,8 +131,8 @@ function SongMethods({ add, captureTab, resumeFiles, intro = false, children }: 
 
 // Your own music comes first where a whole song can play. Elsewhere the search is always open.
 function PreviewLink({ open, onClick, compact }: { open: boolean; onClick: () => void; compact?: boolean }) {
-  return <button className="ghost song-previews" aria-expanded={open} onClick={onClick}>
-    <Icon name="search" size={compact ? 16 : 17} /> {compact ? 'Search songs' : 'Or search 30-second previews'}
+  return <button className={compact ? 'song-previews' : 'ghost song-previews'} aria-expanded={open} onClick={onClick}>
+    <Icon name="search" size={compact ? 18 : 17} /> {compact ? 'Search songs' : 'Or search 30-second previews'}
   </button>
 }
 
@@ -147,7 +147,6 @@ export function MusicPrompt({ add, addPreview, captureTab, resumeFiles, ended, l
         <strong role="status">{ended ? 'Tab sharing ended' : 'Add music to continue'}</strong>
         {!tabCapture && <small>{tabGuidance}</small>}
       </div>
-      <PlaylistLink compact />
       <SongMethods add={add} captureTab={tabCapture} resumeFiles={resumeFiles}>
         {songSearchOn && <PreviewLink compact open={searching} onClick={() => setSearching(!searching)} />}
       </SongMethods>

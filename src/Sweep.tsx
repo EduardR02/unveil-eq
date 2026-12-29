@@ -551,7 +551,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
     <div className="sw-intro" ref={heading}>
       <h1>{review ? 'Review spot' : pink ? 'Pink noise sweep' : 'Tone sweep'}</h1>
       <p className="lead">{lead}</p>
-      <p>{detail.join(' ')} {!review && <button className="ghost sw-examples" disabled={!!holding} aria-haspopup="dialog" onClick={() => open('guide')}>Hear examples</button>}</p>
+      <p>{detail.join(' ')} {!review && <button className={'ghost sw-examples' + (detail.length ? '' : ' is-alone')} disabled={!!holding} aria-haspopup="dialog" onClick={() => open('guide')}>Hear examples</button>}</p>
     </div>
     <div className="sw-instrument" ref={instrument}>
       <SweepDisplay key={loop ? 'review' : 'sweep'} settings={bounds} view={view} reverse={reverse}

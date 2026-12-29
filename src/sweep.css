@@ -10,6 +10,7 @@
   display: inline; min-height: 0; padding: 0 2px; margin-left: 4px; border-radius: 4px; color: var(--step);
   font-size: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: .25em;
 }
+.sw-examples.is-alone { margin-left: 0; padding-left: 0 }
 .sw-examples:hover:not(:disabled) { background: transparent !important; text-decoration-color: currentColor }
 
 /* The readout rides above the playhead, or above the spot under review. */
@@ -240,6 +241,7 @@ small.sw-side { position: relative; margin: 0; font-size: 14px }
   .sw-dock { justify-self: stretch; justify-content: center; gap: 2px; padding: 6px }
   .sw-dock button { padding-inline: 16px; font-size: 14.5px; gap: 6px }
   .sw-dock .ghost { padding-inline: 12px }
+  .sw-actions button { padding-inline: 12px; white-space: nowrap }
   .sw-dock .icon { width: 44px; padding: 0 }
   .sw-dock:has(.icon) .sw-reverse { font-size: 0; gap: 0; width: 44px; padding: 0 }
   .sw-editor .sw-dock { justify-content: space-between }

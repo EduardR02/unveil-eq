@@ -71,18 +71,22 @@ test('searches leave out media=music, which iPhones can’t follow', () => {
   expect(params.has('media')).toBe(false)
 })
 
-test('editing immediately hides old songs and a late answer cannot put them back', async () => {
+test('old songs stay while the next search runs, and go when the field is emptied', async () => {
   const calls = answer(() => Response.json({ results: [result] }))
-  let visible: Song[] | 'failed' | null = null
-  const search = songSearch(value => { visible = value })
+  let visible: Song[] | 'failed' | null = null, waiting = false
+  const search = songSearch(value => { visible = value }, value => { waiting = value })
   search.change('Sorry')
+  expect(waiting).toBe(true)
   await search.submit()
+  expect(waiting).toBe(false)
   expect(visible).toEqual([{ ...song, preview: audio }])
   search.change('Justin')
-  expect(visible).toBeNull()
+  expect(waiting).toBe(true)
+  expect(visible).toEqual([{ ...song, preview: audio }])
   const pending = search.submit()
   search.change('   ')
   expect(calls[1].init?.signal?.aborted).toBe(true)
+  expect(waiting).toBe(false)
   await pending
   await search.submit()
   expect(visible).toBeNull()

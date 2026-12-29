@@ -32,7 +32,7 @@
 .song-methods { display: flex; flex-wrap: wrap; gap: 20px }
 .song-method { flex: 1 1 190px; min-width: 0 }
 .song-method > :first-child { width: 100%; min-height: 56px; padding-inline: 8px; font-size: 16px }
-.song-method small { display: block; margin-top: 9px; line-height: 1.5 }
+.song-method small { display: block; margin-top: 9px; padding-inline: 14px; line-height: 1.5; text-align: center; text-wrap: balance }
 .song-method strong { color: var(--fg); font-weight: 650 }
 .song-method.is-tab { --step: var(--mint); --step-line: var(--mint-line); --step-fill: var(--mint-fill); }
 .song-methods .is-tab + .is-files .button {

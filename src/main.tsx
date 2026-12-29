@@ -295,6 +295,9 @@ function App({ store }: { store: SessionStore }) {
   }, [])
   const onHeard = useCallback(() => { if (tried?.detail.id) void hear(tried.detail) }, [tried])
   const go = useCallback((next: Stage) => {
+    // A phone starts audio only from a finished tap, not when a finger goes down to drag.
+    // Wake it here, so dragging across the sweep is heard right away.
+    if (next === 'Sweep' && navigator.maxTouchPoints) void player.unlock().catch(() => {})
     if (device !== generation.current) return
     leaveEQs()
     if (next === 'Start') {

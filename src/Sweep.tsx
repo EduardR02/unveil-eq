@@ -399,6 +399,14 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
     }
     wasReviewing.current = loop
   }, [active, playing, loop, sign, fine, protectedSpot])
+  // Opening Sweep wakes a phone's audio. After a reload, the first tap here does.
+  useLayoutEffect(() => {
+    if (!active || !navigator.maxTouchPoints) return
+    const wake = () => void player.unlock().then(stop, () => {})
+    const stop = () => { for (const type of ['click', 'touchend']) document.removeEventListener(type, wake) }
+    for (const type of ['click', 'touchend']) document.addEventListener(type, wake)
+    return stop
+  }, [active])
   const unlockScrub = useEffectEvent(async () => {
     const drag = manual.current
     if (!drag) return

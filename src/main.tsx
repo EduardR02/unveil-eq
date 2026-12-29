@@ -20,7 +20,7 @@ import { StartingSound } from './StartingSound'
 import { idCurve, player, stages, type Session, type Stage, type Update } from './session'
 import { reviewedLayers } from './sweepReview'
 import { Sessions } from './SessionManager'
-import { add as addSession, changeModel, changeStartingEQ, editSession, hasWork, newSession, type Library } from './sessions'
+import { add as addSession, changeModel, changeStartingEQ, editSession, finishOpening, hasWork, newSession, type Library } from './sessions'
 import { sameBase, type StartingPreset } from './startingEQ'
 import { coalesceSave, openSessions, stale, writeFailed, type SaveMode, type SessionStore } from './sessionStore'
 import { stagePreference, unrefined } from './balanceFlow'
@@ -28,7 +28,7 @@ import { preference } from './inference'
 import { limitEQ } from './upperEQ'
 import { initialVolume } from './audio'
 import { add, clamp } from './grid'
-import { emptyLayer, exportPlan, rememberFit, type FitLookup, type FitRequest, type FitResult, type Scope } from './peq'
+import { emptyLayer, exportPlan, prepareFit, type FitLookup, type FitRequest, type FitResult, type Scope } from './peq'
 import { createManualLayer, type ManualFilter } from './manual'
 import { saveTheme, storedTheme } from './theme'
 
@@ -72,24 +72,20 @@ function useLayer(request: FitRequest | null, enabled: boolean) {
     let cancelled = false
     function fail() { if (!cancelled) setFailure(request) }
     try {
+      const { job, finish } = prepareFit(cache, request)
       worker = new Worker(fitWorkerUrl, { type: 'module' })
       worker.onmessage = ({ data }: MessageEvent<FitResult>) => {
-        if (cancelled) return
-        const lookup = rememberFit(request, data)
-        setCache(previous => {
-          const recent = [lookup, ...previous]
-          if (recent.length > 4) recent.length = 4
-          return recent
-        })
+        if (!cancelled) setCache(finish(data))
       }
       worker.onerror = worker.onmessageerror = fail
-      worker.postMessage(request)
+      // Clone the checkpoint: cancelling a worker must leave it reusable.
+      worker.postMessage(job)
     } catch { fail() }
     return () => {
       cancelled = true
       worker?.terminate()
     }
-  }, [enabled, request, layer, failed])
+  }, [cache, enabled, request, layer, failed])
   return { layer, failed, retry: () => setFailure(null) }
 }
 
@@ -187,8 +183,9 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
   </>
 })
 
-function App({ store }: { store: SessionStore }) {
+function App({ store, opening = false }: { store: SessionStore; opening?: boolean }) {
   const [library, setLibrary] = useState(store.library)
+  const preview = useRef(opening)
   const { session, title } = library.active
   const current = useRef(library)
   const [warning, setWarning] = useState(store.warning)
@@ -221,12 +218,15 @@ function App({ store }: { store: SessionStore }) {
   const main = useRef<HTMLElement>(null)
   const previous = useRef<string>(view)
 
-  const enqueue = useMemo(() => store.save ? coalesceSave(store.save) : null, [store.save])
+  const queue = useMemo(() => store.save && coalesceSave(store.save), [store.save])
+  // An async edit started during restore must use the writer available when
+  // it finishes. Don't publish that writer until inactive rows are attached.
+  const enqueue = useRef(queue)
   const persist = useCallback(async (next: Library, mode: SaveMode) => {
     setUnsaved(true)
-    if (!enqueue) return true // Explicitly temporary; keep downloads available.
+    if (!enqueue.current) return true // Opening or temporary; keep edits in this tab.
     try {
-      const saved = await enqueue(next, mode)
+      const saved = await enqueue.current(next, mode)
       setWarning(undefined)
       if (current.current === saved) setUnsaved(false)
       return true
@@ -234,7 +234,17 @@ function App({ store }: { store: SessionStore }) {
       setWarning(error instanceof Error && error.message === stale ? stale : writeFailed)
       return false
     }
-  }, [enqueue])
+  }, [])
+  useLayoutEffect(() => {
+    if (opening || !preview.current) return
+    preview.current = false
+    const next = finishOpening(store.library, current.current)
+    current.current = next
+    enqueue.current = queue
+    setLibrary(next)
+    setWarning(store.warning)
+    if (next !== store.library && queue) void persist(next, 'transaction')
+  }, [opening, store, queue, persist])
   const update = useCallback<Update>(changes => {
     if (device !== generation.current) return
     // Two edits in one event (for example accepting a mark and moving on)
@@ -376,11 +386,18 @@ function App({ store }: { store: SessionStore }) {
     void persist(next, 'transaction')
     return true
   }
-  function keepEQ(eq: TriedEQ) {
-    const next = addSession(current.current, sharedSession(current.current.active.session, eq, sweep), eq.detail.name)
-    activate(next)
-    void persist(next, 'transaction')
-  }
+  // Keep the published list (including its graph ranking) out of volume drags.
+  const hasSweep = sweep && session.marks.length > 0
+  const published = useMemo(() => {
+    if (!trying) return null
+    function keepEQ(eq: TriedEQ) {
+      const next = addSession(current.current, sharedSession(current.current.active.session, eq, sweep), eq.detail.name)
+      activate(next)
+      void persist(next, 'transaction')
+    }
+    return <TryEQs {...{ model, own, linked, headphone, setHeadphone }} sweep={hasSweep} tried={tried?.model === model ? tried : null}
+      pick={setTried} use={keepEQ} chooseHeadphones={() => openDialog('headphones')} />
+  }, [trying, model, own, linked, headphone, sweep, hasSweep, tried, persist, openDialog])
   function sessions() { openDialog('sessions') }
   function startOver() {
     const next = newSession(current.current, '')
@@ -451,8 +468,7 @@ function App({ store }: { store: SessionStore }) {
       {studio !== 'closed' && <div hidden={studio === 'hidden' && !trying}>
         <Studio key={device} {...{ session, title, update, go }} shown={studio === 'open' || trying} open={openDialog} muted={level === 0}
           {...{ trying, sweep, setSweep, onHeard }} tried={trying && tried?.model === model ? tried : null} openEQ={cloud ? openEQs : undefined}
-          published={trying && <TryEQs {...{ model, own, linked, headphone, setHeadphone }} sweep={sweep && session.marks.length > 0} tried={tried?.model === model ? tried : null}
-            pick={setTried} use={keepEQ} chooseHeadphones={() => openDialog('headphones')} />}
+          published={published}
           saved={stage === 'Export' && !!store.save && !unsaved && !warning}
           active={(studio === 'open' || trying) && !dialog && (visible || player.playingLive)} />
       </div>}
@@ -477,11 +493,15 @@ function App({ store }: { store: SessionStore }) {
           <p>If you publish an EQ, everyone can see it with its name, your nickname and your headphone model. A cookie with a random ID lets you edit or delete it from this browser. With the same cookie, we store which published EQs this browser played, liked or reported, so each counts once.</p>
         </div>
       </details>}
-      {dialog === 'sessions' && <Sessions {...{ library, apply, pending, warning }} damaged={store.damaged}
-        headphones={() => openDialog('headphones')} />}
+      {dialog === 'sessions' && (opening ? <p role="status">Loading sessions…</p>
+        : <Sessions {...{ library, apply, pending, warning }} damaged={store.damaged}
+          headphones={() => openDialog('headphones')} />)}
     </Modal>}
   </>
 }
 
 const root = createRoot(document.getElementById('root')!)
-openSessions().then(store => root.render(<App store={store} />))
+openSessions(library => {
+  // Commit before the next IndexedDB request, even on an already populated v1 store.
+  flushSync(() => root.render(<App store={{ library }} opening />))
+}).then(store => root.render(<App store={store} />))

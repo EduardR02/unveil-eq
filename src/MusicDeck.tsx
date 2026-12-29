@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type RefObject } from 'react'
-import type { Recording } from './audio'
-import { clipSelector, passageSeconds, type WaveLevels } from './excerpts'
-import { balanceSeconds, balanceSelector, reviewSelector, type ReviewSelector } from './passage'
+import { passageSeconds } from './excerpts'
+import { balanceSeconds, balanceSelector } from './passage'
+import { preparedTrack, TrackCache, type Track } from './trackCache'
 import type { Prepared, Samples } from './track.worker'
 import { adjust, ClipDrag, type Loop } from './clip'
 import { clamp, type Curve } from './grid'
@@ -13,16 +13,12 @@ import type { ChoiceRange } from './inference'
 import { clock, idCurve, player, type Session } from './session'
 import { countAction, countMusic } from './traffic'
 import { MusicPrompt, SongArea, SongChoice, SongPicker } from './SongChoice'
-import { canSearchSongs, isPreview, SongSearch } from './SongSearch'
+import { canSearchSongs, isPreview, loadPreview, previewIndex, SongSearch, type Song } from './SongSearch'
 import { Icon } from './ui'
 import './deck.css'
 
 type LiveSource = { stream: MediaStream; label: string }
 type FrozenClip = { track: Track; label: string }
-type Track = {
-  buffer: Recording & { duration: number }; wave: WaveLevels
-  best: (direction: ArrayLike<number>) => number; review: ReviewSelector
-}
 type ClipTarget = {
   track: Track; stage: Session['resume']; focus: ArrayLike<number>; frozen: boolean
   reviewA: MusicProfile | null; reviewB: MusicProfile | null; secondFocus?: Curve; balanceLoop?: Loop
@@ -121,7 +117,7 @@ async function preparePcm(sampleRate: number, channels: Samples['channels'], sig
   const length = channels[0].length + (tail?.[0].length ?? 0)
   const worker = new Worker(trackWorkerUrl, { type: 'module' })
   try {
-    const { channels: out, analysis, power, passages } = await new Promise<Prepared>((resolve, reject) => {
+    const prepared = await new Promise<Prepared>((resolve, reject) => {
       signal.addEventListener('abort', () => reject(signal.reason), { once: true })
       worker.onerror = worker.onmessageerror = reject
       worker.onmessage = ({ data }: MessageEvent<Prepared>) => resolve(data)
@@ -129,10 +125,8 @@ async function preparePcm(sampleRate: number, channels: Samples['channels'], sig
       worker.postMessage({ sampleRate, channels, tail } satisfies Samples, channels.map(c => c.buffer))
     })
     // A worker served after a rollback may have ignored the wrapped tail.
-    if (out[0].length !== length) throw new Error('Incomplete audio returned by track worker')
-    const numberOfChannels = out.length
-    const buffer = { sampleRate, numberOfChannels, length, duration: length / sampleRate, power, passages, getChannelData: (i: number) => out[i] }
-    return { buffer, wave: analysis.wave, best: clipSelector(analysis), review: reviewSelector(passages) }
+    if (prepared.channels[0].length !== length) throw new Error('Incomplete audio returned by track worker')
+    return preparedTrack(prepared)
   } finally { worker.terminate() }
 }
 
@@ -364,11 +358,27 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   const active = enabled && hasSource && (!choosing || liveMode)
   const [expanded, setExpanded] = useState(false)
   const [searching, setSearching] = useState(false)
+  const previewRequest = useRef<AbortController | null>(null)
+  const cancelPreview = useCallback(() => {
+    previewRequest.current?.abort()
+    previewRequest.current = null
+  }, [])
+  // The deck stays mounted behind Start, dialogs and other stages.
+  useLayoutEffect(() => cancelPreview, [enabled, stage, cancelPreview])
   const next = index + 1 < songs.length ? index + 1 : 0
   const options = useMemo(() => songs.map((song, i) =>
     <option key={i} value={i}>{song.name}</option>
   ), [songs])
   const [track, setTrack] = useState<Track | null>(null), [error, setError] = useState('')
+  const [cache] = useState(() => new TrackCache())
+  const selectedFile = songs[index]
+  useLayoutEffect(() => {
+    if (!track) return
+    return () => {
+      player.releaseRecording(track.buffer)
+      cache.keep(selectedFile, track)
+    }
+  }, [cache, selectedFile, track])
   const [manual, setManual] = useState<Loop | null>(null), [cursor, setCursor] = useState({ at: 0 })
   const [run, setRun] = useState<number | null>(null)
   const [solo, setSolo] = useState(false)
@@ -490,7 +500,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       return at === from ? current : { at }
     })
   }
-  const stop = useCallback(() => {
+  const stopPlayback = useCallback(() => {
     ++playId.current
     intent.current = null
     if (player.playingLive) player.stop()
@@ -500,6 +510,10 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     meter(idleLive)
     setRun(null)
   }, [meter])
+  const stop = useCallback(() => {
+    cancelPreview()
+    stopPlayback()
+  }, [cancelPreview, stopPlayback])
   useLayoutEffect(() => {
     if (!active) return
     // Keep live capture alive when the listener switches to their music tab.
@@ -680,14 +694,16 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   }
 
   function choose(next: number) {
+    cancelPreview()
     // Keep the play request across song changes, including rapid skips.
     // Pause or leaving the deck cancels it even while loading.
     if (intent.current === 'preview') stop()
     else if (player.playingMusic) player.stop()
     last.current = null
     picked.index = next
-    const saved = balanceFiles.get(picked.songs[next])
-    setIndex(next); setTrack(saved?.track.deref() ?? null); setManual(saved?.pin ?? null)
+    const file = picked.songs[next], saved = balanceFiles.get(file)
+    const ready = file === selectedFile ? track : cache.take(file) ?? saved?.track.deref() ?? null
+    setIndex(next); setTrack(ready); setManual(saved?.pin ?? null)
     setAuto(null); setCursor({ at: 0 }); setError(''); setLiveError('')
   }
 
@@ -700,21 +716,40 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     setMusicView('player')
   }
 
-  async function addPreview(file: File) {
-    // The tap woke the output. If it slept since, a phone may never answer.
-    const canPlay = await Promise.race([unlockOutput(), new Promise<false>(resolve => setTimeout(resolve, 1000, false))])
-    if (!mounted.current) return
-    const known = picked.songs.findIndex(song => isPreview(song) && song.lastModified === file.lastModified)
-    if (known < 0) {
-      picked.songs = [...picked.songs, file]
-      setSongs(picked.songs)
+  async function addPreview(song: Song, signal: AbortSignal) {
+    cancelPreview()
+    const request = previewRequest.current = new AbortController()
+    const abort = () => request.abort()
+    signal.addEventListener('abort', abort, { once: true })
+    try {
+      // Wake on the tap, not after the network round trip.
+      const waking = unlockOutput()
+      let index = previewIndex(picked.songs, song)
+      const file = index < 0 ? await loadPreview(song, request.signal) : picked.songs[index]
+      request.signal.throwIfAborted()
+      // The output may have idled during a download. Don't strand the player
+      // if the phone requires another tap before it will answer resume().
+      const awake = index < 0 ? unlockOutput() : waking
+      const canPlay = await Promise.race([awake, new Promise<false>(resolve => setTimeout(resolve, 1000, false))])
+      if (request.signal.aborted || document.hidden) return
+      previewRequest.current = null
+      if (index < 0) index = previewIndex(picked.songs, song, file.lastModified)
+      if (index < 0) {
+        index = picked.songs.length
+        picked.songs = [...picked.songs, file]
+        setSongs(picked.songs)
+      }
+      countMusic('add:preview')
+      choose(index)
+      setMusicView('player')
+      setSearching(false)
+      if (!canPlay || intent.current) return
+      intent.current = 'play'
+      setRun(++playId.current)
+    } finally {
+      signal.removeEventListener('abort', abort)
+      if (previewRequest.current === request) previewRequest.current = null
     }
-    choose(known < 0 ? picked.songs.length - 1 : known)
-    setMusicView('player')
-    setSearching(false)
-    if (!canPlay || document.hidden || intent.current) return
-    intent.current = 'play'
-    setRun(++playId.current)
   }
 
   const load = active && !track && !error
@@ -730,16 +765,16 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       const id = playId.current
       const canPlay = !intent.current || await unlockOutput()
       if (request.signal.aborted) return
-      if (!canPlay && id === playId.current) { stop(); countAction('err_audio_context'); setError(outputError) }
+      if (!canPlay && id === playId.current) { stopPlayback(); countAction('err_audio_context'); setError(outputError) }
       setTrack(result)
     }, () => {
       if (request.signal.aborted) return
-      stop()
+      stopPlayback()
       countAction('err_file_decode')
       setError(`Couldn’t open ${source.name}. ${isPreview(source) ? 'Try another song.' : 'Try a shorter, unprotected WAV or MP3.'}`)
     })
     return () => request.abort()
-  }, [load, source, stop])
+  }, [load, source, stopPlayback])
 
   async function start(preview = false) {
     if (!active || intent.current || (!liveMode && !activeTrack && error)) return
@@ -776,6 +811,9 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   useLayoutEffect(() => {
     if (monitoring) startPreview()
   }, [monitoring])
+  // Playback and audition credit must describe the very same request, including
+  // a seek, a change of loop and a new blind label with an identical response.
+  const tuning = useMemo(() => Symbol(), [active, run, liveMode, live, frozen, activeTrack, activeLoop, comparison, cursor, curve, right, alternate, blindCue, meter, stop])
   useLayoutEffect(() => {
     if (run !== playId.current) return
     if (!active) {
@@ -792,7 +830,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
           lastLive.current = { stream: live.stream, comparison }
         } else player.tune(curve, right, alternate, !!blindCue)
       } catch {
-        stop(); countAction('err_tab_capture'); setLiveError('Live playback failed. Try re-capturing the tab.')
+        stopPlayback(); countAction('err_tab_capture'); setLiveError('Live playback failed. Try re-capturing the tab.')
       }
       return
     }
@@ -806,9 +844,9 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
         last.current = { loop: activeLoop, cursor, comparison, track: activeTrack }
       } else player.tune(curve, right, alternate, !!blindCue)
     } catch {
-      stop(); countAction('err_audio_context'); (frozen ? setLiveError : setError)('Playback failed. Try another track or a shorter loop.')
+      stopPlayback(); countAction('err_audio_context'); (frozen ? setLiveError : setError)('Playback failed. Try another track or a shorter loop.')
     }
-  }, [active, run, liveMode, live, frozen, activeTrack, activeLoop, comparison, cursor, curve, right, alternate, blindCue, meter, stop])
+  }, [tuning])
 
   // Paint after the playback effect has installed the new track, loop or
   // seek. A child layout effect would still read the previous audio clock.
@@ -823,6 +861,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   }, [liveMode, active, stage, activeTrack, activeLoop, cursor, playing, requested])
   const toggle = () => intent.current ? stop() : void start()
   const name = source?.name ?? ''
+  const full = source && isPreview(source) ? 'Full preview' : 'Full track'
   const extension = name.match(/\.[a-z0-9]{1,6}$/i)?.[0] ?? ''
   const infoLabel = frozen ? 'Captured loop controls and loudness matching'
     : liveMode ? 'Live tab audio, clip looping and loudness matching'
@@ -966,7 +1005,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
           <button aria-pressed={!manual} onClick={() => { setManual(null); setAuto(null) }}
             title={`Start with a suggested clip of up to ${balance ? balanceSeconds : passageSeconds} seconds. Drag either edge to change its length.`}>Auto clip</button>
           <button aria-pressed={manual?.start === 0 && manual.end === track.buffer.duration}
-            onClick={() => setManual({ start: 0, end: track.buffer.duration })}>Full track</button>
+            onClick={() => setManual({ start: 0, end: track.buffer.duration })}>{full}</button>
         </div>
         </div>}
         <SongPicker add={addSongs} />
@@ -991,13 +1030,13 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     {track && activeLoop && <Waveform key={stage} track={track} loop={activeLoop} playhead={playhead} select={setManual} seek={seek} />}
     <div id="track-info" className="dk-details" hidden={!expanded}>
       <div><h3>Loop controls</h3>
-        <p><strong>Auto clip</strong> suggests a starting loop. Your selection always repeats. Drag either edge to resize it, up to the full track. Tap inside to jump to that point. Tap outside or drag to move the loop.</p>
+        <p><strong>Auto clip</strong> suggests a starting loop. Your selection always repeats. Drag either edge to resize it, up to the {full.toLowerCase()}. Tap inside to jump to that point. Tap outside or drag to move the loop.</p>
         <p className="sw-shortcut">← / → skip 5 seconds. With an edge selected, the arrows move it by 1 second, or 0.1 seconds with Shift.</p>
       </div>
       {matching}
     </div>
   </SongArea>
-  return { panel, choosing, openGuide: () => setMusicView('guide'), back, live: liveMode, playing, audible, heardTrack, hasSource,
+  return { panel, choosing, openGuide: () => setMusicView('guide'), back, live: liveMode, playing, audible, heardTrack, tuning, hasSource,
     stop, start, toggle, skip, loaded, ready, solo: monitoring, setSolo, reviewSource, reviewLoop, reviewCoverage, replay,
     balanceSupport: balance?.support }
 }

@@ -118,46 +118,81 @@ export function writer(db: IDBDatabase, revision: number, saved: Entry[], packed
   }
 }
 
-function restore(db: IDBDatabase, [index, ...rows]: [Index, ...Entry[]]) {
-  const { ids, revision } = index
-  if (!Number.isSafeInteger(revision) || revision <= 0 || !Array.isArray(ids) || !ids.length
-    || ids.length !== rows.length || new Set(ids).size !== ids.length) throw new Error('Invalid session index')
-  const byID = new Map(rows.map(row => [row.id, row]))
-  const packed = new Set<number>()
-  const entries = ids.map(id => {
-    const entry = byID.get(id)
-    if (!Number.isSafeInteger(id) || id <= 0 || !entry || typeof entry.title !== 'string' || !entry.title.trim()) {
-      throw new Error('Invalid session record')
-    }
-    if (unpackCurves(entry.session)) packed.add(id)
-    entry.session = decodeSession(entry.session)
-    return entry
-  })
-  return { library: { active: entries[0], others: entries.slice(1) }, save: writer(db, revision, entries, packed), repair: packed.size > 0 }
-}
-
-async function readStore(db: IDBDatabase) {
-  const records = await new Promise<unknown[]>((resolve, reject) => {
+// Keep one snapshot across the first render and all subsequent reads. Issue
+// just one row request per success event so large histories aren't cloned in
+// one batch. Only a fully validated library can acquire a writer.
+function readStore(db: IDBDatabase, showActive?: (library: Library) => void) {
+  return new Promise<(SessionStore & { repair: boolean }) | null>((resolve, reject) => {
     const tx = db.transaction('sessions')
-    const request = tx.objectStore('sessions').getAll()
-    tx.oncomplete = () => resolve(request.result)
+    const store = tx.objectStore('sessions')
+    const count = store.count()
+    const index = store.get(0)
+    const entries: Entry[] = []
+    const packed = new Set<number>()
     tx.onabort = () => reject(tx.error)
+    tx.oncomplete = () => {
+      if (!entries.length) return resolve(null)
+      resolve({
+        library: { active: entries[0], others: entries.slice(1) },
+        save: writer(db, index.result.revision, entries, packed),
+        repair: packed.size > 0,
+      })
+    }
+    index.onsuccess = () => {
+      if (!count.result) return
+      const record: Index | undefined = index.result
+      if (!record || !Number.isSafeInteger(record.revision) || record.revision <= 0
+        || !Array.isArray(record.ids) || !record.ids.length || record.ids.length + 1 !== count.result
+        || new Set(record.ids).size !== record.ids.length
+        || record.ids.some(id => !Number.isSafeInteger(id) || id <= 0)) {
+        tx.abort()
+        return
+      }
+      const { ids } = record
+      function readNext() {
+        const id = ids[entries.length]
+        const row = store.get(id)
+        row.onsuccess = () => {
+          const entry: Entry | undefined = row.result
+          if (!entry || entry.id !== id || typeof entry.title !== 'string' || !entry.title.trim()) {
+            tx.abort()
+            return
+          }
+          try {
+            if (unpackCurves(entry.session)) packed.add(id)
+            entry.session = decodeSession(entry.session)
+          } catch {
+            tx.abort()
+            return
+          }
+          entries.push(entry)
+          if (entries.length === ids.length) return
+          if (entries.length === 1) showActive?.({ active: entry, others: [] })
+          readNext()
+        }
+      }
+      readNext()
+    }
   })
-  return records.length ? restore(db, records as [Index, ...Entry[]]) : null
 }
 
-export async function openSessions(): Promise<SessionStore> {
+export async function openSessions(showActive?: (library: Library) => void): Promise<SessionStore> {
   let db: IDBDatabase | undefined
   let repair: SessionStore | null = null
+  let preview: Library | undefined
   let warning: string | undefined
   try {
     db = await connect()
-    const existing = await readStore(db)
+    const existing = await readStore(db, library => {
+      preview = library
+      showActive?.(library)
+    })
     if (existing && !existing.repair) return existing
     repair = existing
   } catch {
     warning = db ? 'Couldn’t read saved sessions. They haven’t been changed. This tab can’t save.' : unavailable
     db?.close()
+    if (preview) return { library: preview, warning }
     db = undefined
   }
 
@@ -182,10 +217,13 @@ export async function openSessions(): Promise<SessionStore> {
   } catch (error) {
     if (error instanceof Error && error.message === stale) {
       // Another tab may already have initialized or repaired this database.
-      try {
-        const adopted = await readStore(db)
-        if (adopted) return adopted
-      } catch { /* Fall through to stale warning. */ }
+      // Never rebase edits made during startup onto a different snapshot.
+      if (!preview || !showActive) {
+        try {
+          const adopted = await readStore(db)
+          if (adopted) return adopted
+        } catch { /* Fall through to stale warning. */ }
+      }
       warning = stale
     } else {
       warning = writeFailed

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { focusDirection, preference } from '../src/inference'
 import { decodeSession, fresh, isUuidV4, key, load, type Session } from '../src/session'
-import { changeModel, changeStartingEQ, deleteActive, duplicate, editSession, hasWork, importSession, initialLibrary, newSession, nextSessionTitle, recover, sessionJSON, switchSession } from '../src/sessions'
+import { changeModel, changeStartingEQ, deleteActive, duplicate, editSession, finishOpening, hasWork, importSession, initialLibrary, newSession, nextSessionTitle, recover, sessionJSON, switchSession, type Library } from '../src/sessions'
 import { coalesceSave, openSessions, stale, writeFailed, writer } from '../src/sessionStore'
 import { modelPreset, replaceStartingEQ } from '../src/startingEQ'
 import { remember, undo } from '../src/sweep-history'
@@ -454,6 +454,7 @@ test('assigning a headphone name without changing the starting curve does not cr
 function mockIndexedDB(initial = new Map<number, unknown>(), options: {
   onInitialWrite?: () => void
   onRead?: (call: number) => void
+  onRow?: (key: number) => void
   abortWrite?: (call: number) => boolean
 } = {}) {
   const data = new Map<number, unknown>(initial)
@@ -462,6 +463,8 @@ function mockIndexedDB(initial = new Map<number, unknown>(), options: {
   const db = {
     close() {},
     transaction(_name: string, mode?: string) {
+      if (mode !== 'readwrite') options.onRead?.(++readCount)
+      let pending = 0
       const tx: {
         onabort?: () => void
         oncomplete?: () => void
@@ -470,7 +473,7 @@ function mockIndexedDB(initial = new Map<number, unknown>(), options: {
         abort: () => void
         objectStore: () => {
           get: (k: number) => { result?: unknown; onsuccess?: () => void }
-          getAll: () => { result?: unknown[] }
+          count: () => { result: number }
           put: (v: unknown, k: number) => void
           delete: (k: number) => void
         }
@@ -479,24 +482,18 @@ function mockIndexedDB(initial = new Map<number, unknown>(), options: {
         abort() { this.aborted = true; queueMicrotask(() => this.onabort?.()) },
         objectStore() {
           return {
+            count: () => ({ result: data.size }),
             get(k: number) {
               const req: { result?: unknown; onsuccess?: () => void } = {}
+              pending++
               queueMicrotask(() => {
-                if (mode === 'readwrite' && ++writeCount === 1) options.onInitialWrite?.()
-                if (options.abortWrite?.(writeCount)) { tx.abort(); return }
-                req.result = data.get(k)
+                if (mode === 'readwrite') {
+                  if (++writeCount === 1) options.onInitialWrite?.()
+                  if (options.abortWrite?.(writeCount)) { tx.abort(); return }
+                } else options.onRow?.(k)
+                req.result = structuredClone(data.get(k))
                 req.onsuccess?.()
-                if (!tx.aborted) setTimeout(() => tx.oncomplete?.(), 0)
-              })
-              return req
-            },
-            getAll() {
-              const req: { result?: unknown[] } = {}
-              queueMicrotask(() => {
-                options.onRead?.(++readCount)
-                const keys = [...data.keys()].sort((a, b) => a - b)
-                req.result = structuredClone(keys.map(k => data.get(k)))
-                if (!tx.aborted) setTimeout(() => tx.oncomplete?.(), 0)
+                if (!--pending && !tx.aborted) queueMicrotask(() => tx.oncomplete?.())
               })
               return req
             },
@@ -542,7 +539,7 @@ test('simultaneous first-open multi-tab stale race adopts the winning tab cleanl
   const firstTab = initialLibrary(tuned())
   const { data, factory } = mockIndexedDB(new Map(), {
     onInitialWrite() {
-      // Another tab committed revision 1 between our empty getAll() and our initial save.
+      // Another tab committed revision 1 between our empty read and our initial save.
       data.set(0, { revision: 1, ids: [firstTab.active.id] })
       data.set(firstTab.active.id, structuredClone(firstTab.active))
     },
@@ -649,6 +646,93 @@ test('old tagged rows are not rewritten on open and are protected on export and 
   expect(added.session.version).toBe(2)
   const copied = await withMockBrowserStorage(factory, null, openSessions)
   expect(copied.library.active.session.choices).toStrictEqual(source.choices)
+})
+
+test('an existing library opens on the active row and preserves edits and new sessions made before repair', async () => {
+  const { records, recovery, plain, source } = packedLibrary()
+  const reads: number[] = []
+  const { factory, data } = mockIndexedDB(records, { onRow: id => reads.push(id) })
+  let atRender: number[] = []
+  let draft!: Library
+  const store = await withMockBrowserStorage(factory, null, () => openSessions(library => {
+    atRender = reads.slice()
+    draft = editSession(library, { upperHz: 14000 })
+    draft = newSession(draft, 'Packed')
+    draft = editSession(draft, { upperHz: 12000 })
+  }))
+  expect(atRender).toEqual([0, 2])
+  const merged = finishOpening(store.library, draft)
+  expect(merged.active.session).toBe(draft.active.session)
+  expect(merged.active.title).toBe('Packed (2)')
+  expect(merged.others[0].session).toEqual({ ...recovery, upperHz: 14000 })
+  await store.save!(merged)
+  expect(rollbackSession(data.get(3))).toEqual(source)
+  expect(data.get(1)).toBe(plain)
+  const reopened = await withMockBrowserStorage(factory, null, openSessions)
+  expect(reopened.library).toEqual(merged)
+})
+
+test('an edit during startup cannot overwrite a concurrent change or detach inactive sessions', async () => {
+  const active = initialLibrary(tuned()).active
+  const other = { ...active, id: 2, title: 'Other' }
+  const records = new Map<number, unknown>([[0, { revision: 3, ids: [1, 2] }], [1, active], [2, other]])
+  const { factory, data } = mockIndexedDB(records)
+  let draft!: Library
+  const store = await withMockBrowserStorage(factory, null, () => openSessions(library => {
+    draft = editSession(library, { upperHz: 14000 })
+  }))
+  const merged = finishOpening(store.library, draft)
+  expect(merged.others).toEqual([other])
+  expect(merged.active.session.upperHz).toBe(14000)
+  data.set(0, { revision: 4, ids: [2, 1] })
+  await expect(store.save!(merged)).rejects.toThrow(stale)
+  expect(data.get(1)).toBe(active)
+  expect(JSON.parse(sessionJSON(merged.active)).upperHz).toBe(14000)
+})
+
+test('a concurrent repair cannot transplant startup edits onto a different active session', async () => {
+  const { records, recovery } = packedLibrary()
+  const { data, factory } = mockIndexedDB(records, {
+    onInitialWrite() { data.set(0, { revision: 4, ids: [1, 2, 3] }) },
+  })
+  let draft!: Library
+  const store = await withMockBrowserStorage(factory, null, () => openSessions(library => {
+    draft = editSession(library, { upperHz: 16000 })
+  }))
+  expect(store.warning).toBe(stale)
+  const merged = finishOpening(store.library, draft)
+  expect(merged.active.session).toEqual({ ...recovery, upperHz: 16000 })
+  expect(merged.others.map(entry => entry.id)).toEqual([1, 3])
+  await expect(store.save!(merged)).rejects.toThrow(stale)
+  expect(data.get(2)).toBe(records.get(2))
+})
+
+test('an invalid inactive session leaves early edits and their starting-sound backup downloadable, never writable', async () => {
+  const { records, source } = packedLibrary()
+  records.set(0, { revision: 3, ids: [1, 2, 3] })
+  records.set(3, { id: 3, title: 'Broken', session: { ...source, choices: null } })
+  const { factory, data } = mockIndexedDB(records)
+  let draft!: Library
+  const store = await withMockBrowserStorage(factory, null, () => openSessions(library => {
+    draft = editSession(library, { base: [], upperHz: 16000 })
+  }))
+  const merged = finishOpening(store.library, draft)
+  expect(JSON.parse(sessionJSON(merged.active)).upperHz).toBe(16000)
+  expect(JSON.parse(sessionJSON(merged.others[0])).base).toEqual(tuned().base)
+  expect(store.warning).toContain('haven’t been changed')
+  expect(store.save).toBeUndefined()
+  expect(data).toEqual(records)
+})
+
+test('extra rows or records under the wrong key cannot become a writable library', async () => {
+  const { records } = packedLibrary()
+  for (const bad of [new Map(records).set(5, { id: 5 }), new Map(records).set(1, records.get(3))]) {
+    const { factory, data } = mockIndexedDB(bad)
+    const store = await withMockBrowserStorage(factory, null, openSessions)
+    expect(store.save).toBeUndefined()
+    expect(store.warning).toContain('haven’t been changed')
+    expect(data).toEqual(bad)
+  }
 })
 
 test('mixed v1 records are repaired once so a rollback can read and edit every session without losing previous EQ', async () => {

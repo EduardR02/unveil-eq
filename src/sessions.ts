@@ -64,6 +64,22 @@ function entry(library: Library, session: Session, title: string, legacyModel?: 
   return versionedEntry({ id, title: nextSessionTitle(library, title, id), session, legacyModel })
 }
 
+// Before the picker is ready, edits can also start a session or make a
+// starting-sound backup. Allocate their final IDs and unique names against
+// the complete index, without replaying edits or changing the open tuning.
+export function finishOpening(loaded: Library, draft: Library): Library {
+  if (draft.active === loaded.active) return loaded
+  if (!draft.others.length) return { active: draft.active, others: loaded.others }
+  const known = { active: loaded.active, others: [...loaded.others] }
+  function restore(item: Entry) {
+    if (item.id === loaded.active.id) return item
+    const added = entry(known, item.session, item.title, item.legacyModel)
+    known.others.push(added)
+    return added
+  }
+  return { active: restore(draft.active), others: [...draft.others.map(restore), ...loaded.others] }
+}
+
 // Opens a new session. The current one stays in Sessions.
 export function add(library: Library, session: Session, title: string, legacyModel?: string): Library {
   return { active: entry(library, session, title, legacyModel), others: [library.active, ...library.others] }

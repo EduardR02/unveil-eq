@@ -98,7 +98,7 @@
 .song-search [aria-busy] > svg { animation: song-busy .7s ease-in-out infinite alternate }
 @keyframes song-busy { to { opacity: .25 } }
 .song-search li a {
-  display: grid; place-items: center; min-height: 44px; margin: 0; padding: 0; border-radius: 18px; color: var(--muted);
+  display: grid; grid-template-columns: 1fr; place-items: center; min-height: 44px; margin: 0; padding: 0; border-radius: 18px; color: var(--muted);
 }
 .song-search li a svg { transform: rotate(-45deg) }
 .song-search .song-list { margin-inline: -14px }

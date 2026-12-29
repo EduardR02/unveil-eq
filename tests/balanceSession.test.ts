@@ -110,8 +110,25 @@ test('a tuning with answers from another version is refused without changing any
   const modes: (string | undefined)[] = []
   const db = { close() {}, transaction(_: string, mode?: string) {
     modes.push(mode)
-    const tx = { oncomplete: () => {}, objectStore: () => ({ getAll: () => ({ result: structuredClone(rows) }) }) }
-    queueMicrotask(() => tx.oncomplete())
+    let pending = 0
+    const tx = {
+      oncomplete: () => {},
+      onabort: () => {},
+      aborted: false,
+      abort() { this.aborted = true; this.onabort() },
+      objectStore: () => ({
+        count: () => ({ result: rows.length }),
+        get(id: number) {
+          const req = { result: structuredClone(rows[id]), onsuccess: () => {} }
+          pending++
+          queueMicrotask(() => {
+            req.onsuccess()
+            if (!--pending && !tx.aborted) tx.oncomplete()
+          })
+          return req
+        },
+      }),
+    }
     return tx
   } }
   const open = () => {

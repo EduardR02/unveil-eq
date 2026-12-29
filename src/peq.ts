@@ -1,6 +1,6 @@
 import { N, add, flat, hz } from './grid'
 import type { Curve, Filter } from './grid'
-import { fitBands } from './peq-fit'
+import { fitBands, type FitCheckpoint, type FitProgress } from './peq-fit'
 import { Band, quantize, warp } from './biquad'
 
 export function response(filters: Filter[], rate: number): Curve {
@@ -48,12 +48,12 @@ export function preamp(filters: Filter[], rate: number): number {
 function byFrequency(a: Filter, b: Filter) { return a.freq - b.freq }
 
 export function fit(curve: Curve, rate: number, tolerance: number, upperHz?: number, maxFilters?: number,
-  prefixes?: Filter[][]): Filter[] {
+  prefixes?: Filter[][], progress?: FitProgress): Filter[] {
   return fitBands(curve, rate, tolerance, upperHz, maxFilters, prefixes && ((budget, best) => {
     // A failed insertion can retry this length without overlap. Only
     // the first visit matches a cold fit that never tried the next slot.
     if (budget <= maxCustomFilters) prefixes[budget] ??= best
-  })).sort(byFrequency)
+  }), progress).sort(byFrequency)
 }
 
 // Combined presets fit the mean and carry only the locked channel difference.
@@ -132,31 +132,73 @@ export function fitLayer({ target, rate, tolerance, upperHz, maxFilters }: FitRe
   return layerFor(fit(target, rate, tolerance, upperHz, maxFilters, prefixes), rate)
 }
 
-export type FitResult = Layer & { prefixes?: Filter[][] }
-export type FitLookup = (request: FitRequest) => Layer | undefined
+export type FitJob = FitRequest & { resume?: FitCheckpoint }
+// null means the search stopped independently of the budget. Older workers
+// omit next (and sometimes prefixes), so don't assume they converged.
+export type FitResult = Layer & { prefixes?: Filter[][]; next?: FitCheckpoint | null }
 
-export function rememberFit(source: FitRequest, { prefixes, ...layer }: FitResult): FitLookup {
+export function runFit({ target, rate, tolerance, upperHz, maxFilters, resume }: FitJob): FitResult {
+  const prefixes: Filter[][] = []
+  const progress: FitProgress = { resume }
+  const filters = fit(target, rate, tolerance, upperHz, maxFilters, prefixes, progress)
+  return { ...layerFor(filters, rate), prefixes, next: progress.next ?? null }
+}
+
+function sameFit(source: FitRequest, { target, rate, tolerance, upperHz }: FitRequest) {
+  // Undo and merged exports can recreate identical immutable curves.
+  return rate === source.rate && tolerance === source.tolerance && upperHz === source.upperHz &&
+    (target === source.target || (target.length === source.target.length && target.every((v, i) => v === source.target[i])))
+}
+
+export type FitLookup = ((request: FitRequest) => Layer | undefined) & {
+  source: FitRequest; next?: FitCheckpoint | null; prefixes?: Filter[][]
+  layers: WeakMap<Filter[], Layer>
+}
+
+export function rememberFit(source: FitRequest, { filters, gain, prefixes, next }: FitResult, previous?: FitLookup): FitLookup {
   const limit = source.maxFilters ?? Infinity
-  const layers = new Map<Filter[], Layer>()
-  return ({ target, rate, tolerance, upperHz, maxFilters = Infinity }) => {
-    // Older cached workers return just the requested layer.
-    if (maxFilters !== limit && (!prefixes || maxFilters > limit || maxFilters > maxCustomFilters)) return
-    if (rate !== source.rate || tolerance !== source.tolerance || upperHz !== source.upperHz) return
-    // Undo and merged exports can recreate identical immutable curves.
-    if (target !== source.target && (target.length !== source.target.length ||
-      !target.every((v, i) => v === source.target[i]))) return
+  const layers = previous?.layers ?? new WeakMap<Filter[], Layer>()
+  if (previous?.next && prefixes) {
+    // A resumed worker sends only the suffix. Its first bank is a clone
+    // of our previous winner; keep the already evaluated layer's identity.
+    const start = previous.next.filters.length
+    for (let i = 0; i < start; i++) prefixes[i] = previous.prefixes![i]
+    layers.set(prefixes[start], layers.get(previous.next.best)!)
+  }
+  const layer = layers.get(filters) ?? { filters, gain }
+  layers.set(filters, layer)
+  function lookup(request: FitRequest) {
+    const { maxFilters = Infinity } = request
+    if (maxFilters !== limit && (!prefixes || (maxFilters > limit ? next !== null : maxFilters > maxCustomFilters))) return
+    if (!sameFit(source, request)) return
 
-    // A fit stopping early already covers every remaining budget. Only
-    // evaluate a smaller bank's sorted APO response when it's requested.
-    const filters = prefixes?.[maxFilters]
-    if (!filters || filters === layer.filters) return layer
-    let cached = layers.get(filters)
+    // Only evaluate a smaller bank's sorted APO response when requested.
+    const bank = prefixes?.[maxFilters]
+    if (!bank) return layer
+    let cached = layers.get(bank)
     if (!cached) {
-      cached = layerFor(filters.sort(byFrequency), rate)
-      layers.set(filters, cached)
+      cached = layerFor(bank.sort(byFrequency), source.rate)
+      layers.set(bank, cached)
     }
     return cached
   }
+  return Object.assign(lookup, { source, next, prefixes, layers })
+}
+
+export function prepareFit(cache: FitLookup[], request: FitRequest) {
+  const previous = cache.find(item => item.next && item.next.filters.length <= maxCustomFilters &&
+    item.next.filters.length < (request.maxFilters ?? Infinity) && sameFit(item.source, request))
+  const job: FitJob = previous ? { ...request, resume: previous.next! } : request
+  function finish(result: FitResult) {
+    const resumed = result.next !== undefined ? previous : undefined
+    const recent = [rememberFit(request, result, resumed)]
+    for (const item of cache) {
+      if (item !== resumed) recent.push(item)
+      if (recent.length === 4) break
+    }
+    return recent
+  }
+  return { job, finish }
 }
 
 export function combinedGain(a: Curve | null, b: Curve | null, c: Curve | null) {

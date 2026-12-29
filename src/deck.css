@@ -160,6 +160,16 @@
   .dk-tools .seg button { padding-inline: 6px }
   .dk-times { font-size: 12px }
 }
+/* Keep both loop labels readable beside the file and search controls. */
+@container deck (width < 340px) {
+  .dk-head:has(.dk-file-tools) .dk-source { grid-column: 1 }
+  .dk-head:has(.dk-file-tools) .dk-info { grid-row: 1 }
+  .dk-file-tools { grid-column: 1 / -1 }
+}
+@container deck (width < 300px) {
+  .dk-loop .icon { width: 36px }
+  .dk-loop .seg button { font-size: 12px; padding-inline: 3px }
+}
 @media (max-width: 720px) {
   .dk-player { --wave-height: 56px; padding: 12px 14px; border-radius: 24px }
   .dk-details { margin-inline: -14px }

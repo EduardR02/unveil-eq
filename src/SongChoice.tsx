@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { canCaptureTab } from './liveMatch'
 import { picks } from './listening'
-import { canSearchSongs, SongSearch } from './SongSearch'
+import { canSearchSongs, SongSearch, type AddPreview } from './SongSearch'
 import { countMusic } from './traffic'
 import { Icon } from './ui'
 import './song-choice.css'
@@ -60,7 +60,6 @@ function Recommendations({ tabCapture, addPreview }: { tabCapture: boolean; addP
 }
 
 type AddSongs = (files: File[]) => void
-type AddPreview = (preview: File) => void
 const formats = 'audio/*,.wav,.mp3,.flac,.m4a,.aac,.ogg,.opus'
 
 export function SongPicker({ add, primary = false, compact = false, label }: {

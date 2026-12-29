@@ -1,5 +1,5 @@
 import { FFT } from './fft'
-import { at, clamp, hz, index, N } from './grid'
+import { at, clamp, hz, index, N, OCT } from './grid'
 import type { Curve } from './grid'
 import { fraction, pitch } from './sweep-time'
 import { pinkKnee, pinkRate } from './pink'
@@ -66,21 +66,10 @@ export function sweepEnvelope(from: number, to: number, seconds: number, linear:
 
 type SweepChannel = { out: Float32Array; curve: Curve }
 
-// Share one phase, taper and log-frequency lookup across both channels.
-function sweepSample(out: Float32Array, curve: Curve, right: SweepChannel | undefined, i: number, position: number, sample: number) {
-  const p = clamp(position, 0, N - 1), j = Math.min(p | 0, N - 2), t = p - j
-  out[i] = sample * Math.exp(DB * (curve[j] + t * (curve[j + 1] - curve[j])))
-  if (right) {
-    const r = right.curve
-    right.out[i] = sample * Math.exp(DB * (r[j] + t * (r[j + 1] - r[j])))
-  }
-}
-
-// Integrate pitch over each frame. The exact same audio frames repeat, so
-// the visual clock never has to chase a JS scheduler.
-export function renderSweep(out: Float32Array, rate: number, from: number, to: number, curve: Curve,
-  ceilingPeak?: number, linear = false, right?: SweepChannel) {
-  const n = out.length, level = sweepLevel(curve, ceilingPeak, right?.curve)
+// Integrate pitch over each frame. Only the phase and taper belong to the
+// geometry; both channels and every gain edit can use these same samples.
+export function renderSweepCarrier(out: Float32Array, rate: number, from: number, to: number, linear: boolean) {
+  const n = out.length
   const fade = Math.max(1, Math.min(n / 2, rate * sweepFade))
   let phase = 0
   if (linear) {
@@ -89,24 +78,80 @@ export function renderSweep(out: Float32Array, rate: number, from: number, to: n
     for (let i = 0; i < n; i++) {
       const hz = from + i * step
       const envelope = Math.min(1, i / fade, (n - 1 - i) / fade)
-      sweepSample(out, curve, right, i, index(hz), Math.sin(phase) * level * envelope)
+      out[i] = Math.sin(phase) * envelope
       phase += radians * (hz + step / 2)
       if (phase >= TAU) phase -= TAU
     }
     return
   }
 
-  // Exponential sweeps cross the log-spaced EQ grid at a constant stride.
   const step = Math.log(to / from) / n, multiplier = Math.exp(step)
   let advance = TAU * from / rate * (step ? Math.expm1(step) / step : 1)
-  const start = index(from), stride = (index(to) - start) / n
   for (let i = 0; i < n; i++) {
     const envelope = Math.min(1, i / fade, (n - 1 - i) / fade)
-    sweepSample(out, curve, right, i, start + i * stride, Math.sin(phase) * level * envelope)
+    out[i] = Math.sin(phase) * envelope
     phase += advance
     if (phase >= TAU) phase -= TAU
     advance *= multiplier
   }
+}
+
+// Within a grid cell a linear-Hz sweep's gain is a power of frequency.
+// Expand (1 + x)^p about the middle frame, where x is the fractional Hz
+// offset. The 1/96-octave grid bounds |x| < .004. Split steep slopes to
+// keep |p*x| <= .06, so the omitted terms total < 1e-9 relative gain.
+function linearGains(dry: Float32Array, out: Float32Array, first: number, end: number, from: number,
+  step: number, cell: number, db: number, slope: number, level: number) {
+  const p = DB * slope * OCT / Math.LN2
+  const low = from + (step > 0 ? first : end - 1) * step
+  const span = 1 + Math.floor(0.12 * low / Math.abs(p * step))
+  const c2 = p * (p - 1) / 2, c3 = c2 * (p - 2) / 3, c4 = c3 * (p - 3) / 4, c5 = c4 * (p - 4) / 5
+  for (let i = first; i < end;) {
+    const stop = Math.min(i + span, end), mid = (i + stop - 1) / 2
+    const frequency = from + mid * step, stride = step / frequency
+    const gain = level * Math.exp(DB * (db + slope * (index(frequency) - cell)))
+    for (; i < stop; i++) {
+      const x = (i - mid) * stride
+      out[i] = dry[i] * gain * (1 + x * (p + x * (c2 + x * (c3 + x * (c4 + x * c5)))))
+    }
+  }
+}
+
+function sweepGains(dry: Float32Array, out: Float32Array, curve: Curve, level: number,
+  from: number, to: number, linear: boolean) {
+  const n = out.length, position = index(from), direction = to >= from ? 1 : -1
+  const start = linear ? from : position, step = ((linear ? to : index(to)) - start) / n
+  const first = direction > 0 ? Math.floor(position) : Math.ceil(position) - 1
+  let i = 0
+  for (let cell = clamp(first, -1, N - 1); i < n; cell += direction) {
+    const edge = direction > 0 ? cell + 1 : cell
+    const end = step && edge >= 0 && edge < N
+      ? Math.min(n, Math.ceil(((linear ? hz(edge) : edge) - start) / step)) : n
+    if (end <= i) continue
+    const db = curve[Math.max(0, cell)], slope = curve[Math.min(N - 1, cell + 1)] - db
+    if (linear && slope) {
+      linearGains(dry, out, i, end, from, step, cell, db, slope, level)
+      i = end
+    } else {
+      // Constant dB per frame on a log pass. Re-anchor at each crossing
+      // rather than accumulating gain or rounding the length of a bin.
+      let gain = level * Math.exp(DB * (db + slope * (start + i * step - cell)))
+      const ratio = Math.exp(DB * slope * step)
+      for (; i < end; i++) {
+        out[i] = dry[i] * gain
+        gain *= ratio
+      }
+    }
+  }
+}
+
+export function renderSweep(out: Float32Array, rate: number, from: number, to: number, curve: Curve,
+  ceilingPeak?: number, linear = false, right?: SweepChannel, dry = out) {
+  // Uncached passes use the left output as scratch, so write it last.
+  if (dry === out) renderSweepCarrier(out, rate, from, to, linear)
+  const level = sweepLevel(curve, ceilingPeak, right?.curve)
+  if (right) sweepGains(dry, right.out, right.curve, level, from, to, linear)
+  sweepGains(dry, out, curve, level, from, to, linear)
 }
 
 // Only short reviews need PCM. Keep it dry and mono: the same EQ filters

@@ -6,6 +6,7 @@ export type Setting = { curve: Curve; right?: Curve }
 export type Comparison = {
   mode: MatchMode; center: Setting; a: Setting; b: Setting
   corners?: Setting[] // Remaining extrema of a two-axis adjustment.
+  adjustment?: symbol // Same manual edit, even as the comparison endpoints move.
   manualDb?: number // B relative to A; positive attenuates A.
   position?: number // Manual blend: -1 is A, +1 is B; Compare uses the actual profile.
 }

@@ -18,6 +18,16 @@ type Problem = {
 }
 type Result = { filters: Filter[]; residual: Curve; rms: number; spill: number; loss: number }
 type EvalResult = Result & { bands: Band[]; excess: Curve }
+
+// Pause only at a budget boundary, before the next insertion. The rounded
+// winner can be several slots behind the unpolished search bank. Neither
+// the Jacobian workspace nor the trial bands are needed to continue.
+export type FitCheckpoint = {
+  filters: Filter[]; residual: Curve; loss: number
+  best: Filter[]; bestRms: number; bestGrid: number; bestPeak: number
+  overlap: number; checkpoint: number; stale: number
+}
+export type FitProgress = { resume?: FitCheckpoint; next?: FitCheckpoint }
 const maxGain = 15, peakKnee = 0.6
 // Hold the neutral band to 0.1 dB per layer even at loose fit tolerances.
 // Start penalizing earlier and leave room for APO rounding and off-grid peaks.
@@ -650,8 +660,8 @@ function refine(data: Problem, start: Filter[], penalty: number, overlap: number
  }
 
  export function fitBands(curve: Curve, rate: number, tolerance: number, upperHz?: number, maxFilters?: number,
-   save?: (budget: number, best: Filter[]) => void): Filter[] {
-   if (maxFilters === 0) return []
+   save?: (budget: number, best: Filter[]) => void, progress?: FitProgress): Filter[] {
+   if (maxFilters === 0 && !progress) return []
    const end = upperHz === undefined ? N : Math.ceil(index(upperHz))
    const extra = upperHz === undefined ? 0 : OCT / 2
    const x = new Float64Array(N + extra)
@@ -719,7 +729,8 @@ function refine(data: Problem, start: Filter[], penalty: number, overlap: number
   // Keep the same search path for every budget, including after reserving
   // manual slots. Replace a viable prefix only if neither the rounded RMS
   // nor the worst error (including log-grid midpoints) gets worse.
-  let best: Filter[] = [], bestRms = Infinity, bestGrid = Infinity, bestPeak = Infinity
+  const resume = progress?.resume
+  let { best = [], bestRms = Infinity, bestGrid = Infinity, bestPeak = Infinity } = resume ?? {}
   function check(r: Result) {
     if (r.spill > maxSpill) return false
     const filters = r.filters.map(quantize)
@@ -799,12 +810,23 @@ function refine(data: Problem, start: Filter[], penalty: number, overlap: number
    // Grow under a gentle loss; polishing a tight budget must not trap the
    // next insertion in its local minimum. Stop on accuracy or stagnation,
    // even for an adaptive budget or an unattainable sub-grid feature.
-   let overlap = 0.001
-   let result = refine(data, [], 1, overlap)
-   if (check(result)) return best
-   let checkpoint = Infinity, stale = 0
-   const budget = Math.min(maxFilters ?? Infinity, Math.floor(end / 3))
-   while (result.filters.length < budget && result.loss > 1e-10) {
+   let { overlap = 0.001, checkpoint = Infinity, stale = 0 } = resume ?? {}
+   let result: Pick<Result, 'filters' | 'residual' | 'loss'>
+   if (resume) result = resume
+   else {
+     const initial = refine(data, [], 1, overlap)
+     if (check(initial)) return best
+     result = initial
+   }
+   const capacity = Math.floor(end / 3)
+   while (result.filters.length < capacity && result.loss > 1e-10) {
+     if (maxFilters !== undefined && result.filters.length >= maxFilters) {
+       if (progress) {
+         const { filters, residual, loss } = result
+         progress.next = { filters, residual, loss, best, bestRms, bestGrid, bestPeak, overlap, checkpoint, stale }
+       }
+       break
+     }
      // A cold fit capped here would return before attempting another insertion.
      save?.(result.filters.length, best)
      if (result.loss < checkpoint * 0.85) {
@@ -818,8 +840,9 @@ function refine(data: Problem, start: Filter[], penalty: number, overlap: number
      if (next.loss >= result.loss * 0.999) {
        if (!overlap) break
        overlap = 0
-       result = refine(data, result.filters, 1, overlap)
-       if (check(result)) break
+       const retry = refine(data, result.filters, 1, overlap)
+       if (check(retry)) break
+       result = retry
        continue
      }
      result = next

@@ -183,7 +183,9 @@ function BalanceSlider({ value, move, ready, play = move, strength }: {
   const [drag, setDrag] = useState(value)
   const shown = Math.round(drag * 100) / 100 === value ? drag : value
   function release() {
-    slider.current!.step = '0.01'
+    const input = slider.current
+    if (!input || input.step === '0.01') return
+    input.step = '0.01'
     setDrag(value)
   }
   return <div className="row mu-slide" data-strength={!!strength || undefined}
@@ -193,7 +195,11 @@ function BalanceSlider({ value, move, ready, play = move, strength }: {
     <div className="mu-track">
       <div className="mu-beam"><BlendRibbon position={shown} amount={!!strength} /></div>
       <input ref={slider} type="range" min={-1} max={1} step={0.01} value={shown} disabled={!ready}
-        onPointerDown={e => { e.currentTarget.step = '0.001' }} onPointerUp={release} onPointerCancel={release}
+        onPointerDown={e => {
+          if (!e.isPrimary || e.button !== 0) return
+          e.currentTarget.setPointerCapture(e.pointerId)
+          e.currentTarget.step = '0.001'
+        }} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} onBlur={release}
         aria-label={strength ? 'Correction strength' : 'Blend between A and B'}
         aria-valuetext={strength ?? (value ? `${Math.round(Math.abs(value) * 100)}% toward ${value < 0 ? 'A' : 'B'}` : 'Center')}
         onChange={e => { setDrag(e.target.valueAsNumber); move(e.target.valueAsNumber) }} />
@@ -396,14 +402,16 @@ export function Music({ session, update, correction, rawPreference, compensation
       corners: pad?.endpoints.corners.map(corner => channels(corner.curve, stereo)),
     }
   }, [endpoints, stereo, pad])
+  const adjustmentKey = useMemo(() => Symbol(), [withoutManual, session.manual, session.fit.rate, stereo])
   const match = useMemo<MatchComparison>(() => {
     const reference: MatchComparison = { mode: pad && matchMode === 'manual' ? 'off' : matchMode, ...listeningPair }
+    if (exploring && !usesMusicMatch(reference.mode)) reference.adjustment = adjustmentKey
     if (reference.mode === 'manual') {
       reference.manualDb = manualDb
       if (blend !== undefined) reference.position = blend
     }
     return reference
-  }, [matchMode, listeningPair, manualDb, blend, pad])
+  }, [matchMode, listeningPair, manualDb, blend, pad, exploring, adjustmentKey])
   const balance = useMemo(() => {
     if (!direction && !review) return total
     if (!value) return endpoints.center.curve
@@ -436,6 +444,16 @@ export function Music({ session, update, correction, rawPreference, compensation
   }, [curve, selected?.right, stereo, endpoints, listeningPair])
   const deck = useDeck(active && !!curve && !idle, muted, resume, playing.curve, focus ?? idCurve, match, playing.right,
     exploring ? selection : null, alternate, firstRound && !complete && !last && !manual, !!review || !!pad, pad?.vertical, blindCue)
+  // The slider leads the audio while filters are being built. An abandoned
+  // setting must not count towards either the vote or the song evidence.
+  const [applied, setApplied] = useState<{ tuning: symbol; profile: MusicProfile; match: MatchComparison }>()
+  const assessing = compare || !!direction && value !== 0
+  useLayoutEffect(() => {
+    if (!assessing || !deck.audible) return
+    const tuning = deck.tuning
+    return player.whenTuned(() => setApplied({ tuning, profile: playing, match }))
+  }, [assessing, deck.audible, deck.tuning, playing, match])
+  const hearing = deck.audible && applied?.tuning === deck.tuning
   const support = deck.balanceSupport?.()
   const soloActive = useRef(false)
   soloActive.current = deck.solo
@@ -474,7 +492,7 @@ export function Music({ session, update, correction, rawPreference, compensation
     void deck.start()
   }, [sharedKey])
   // Count time on the published EQ across A/B switches. In a blind test, wait for the answer.
-  const playingShared = !!shared && deck.audible && !blindCue && side !== null && pair[trial?.flip ? 1 - side : side] === shared.index
+  const playingShared = !!shared && hearing && !blindCue && side !== null && pair[trial?.flip ? 1 - side : side] === shared.index
   const sharedTime = useRef<{ key?: object; ms: number }>({ ms: 0 })
   useEffect(() => {
     if (!playingShared || !onHeard) return
@@ -548,7 +566,7 @@ export function Music({ session, update, correction, rawPreference, compensation
     roundMusic.clear()
   }, [pairKey, stereo, roundMusic, sharing])
   // Autoplay of the saved sound alone isn't an audition of the new contrast.
-  const audition = direction && value !== 0 && (onBalance || sharing) ? deck.heardTrack : null
+  const audition = hearing && direction && value !== 0 && (onBalance || sharing) ? deck.heardTrack : null
   useEffect(() => {
     if (audition === null) return
     const key = audition instanceof File ? fileNumber(audition) : audition
@@ -565,7 +583,7 @@ export function Music({ session, update, correction, rawPreference, compensation
   // Don't carry an audible side across pairs or in from a Balance round.
   const heardPair = useRef<{ key: symbol; sides: number } | null>(null)
   useEffect(() => {
-    if (!deck.audible) return
+    if (!hearing) return
     if (compare) {
       // Analytics never resets or supplies the blind test's eligibility mask.
       if (channel !== 2) {
@@ -582,7 +600,7 @@ export function Music({ session, update, correction, rawPreference, compensation
       const timer = window.setTimeout(() => setHeard(mask => mask | (1 << channel)), 180)
       return () => clearTimeout(timer)
     } else if (value !== 0) setHeard(mask => mask | (value < 0 ? 1 : 2))
-  }, [deck.audible, compare, channel, blindCue, blindPassage, pairKey, value, choices, session.base, marks, direction, upperHz, matchMode, manualDb])
+  }, [hearing, compare, channel, blindCue, blindPassage, pairKey, value, choices, session.base, marks, direction, upperHz, matchMode, manualDb])
 
   function changeMatchMode(next: MatchMode) {
     if (matchMode === next) return
@@ -696,7 +714,7 @@ export function Music({ session, update, correction, rawPreference, compensation
     setValue(t)
     deck.replay()
   }
-  const heardSide = value ? !!(heard & (value < 0 ? 1 : 2)) : heard === 3
+  const heardSide = value ? applied?.profile === playing && applied.match === match && !!(heard & (value < 0 ? 1 : 2)) : heard === 3
   const canChoose = deck.ready && !atCapacity && heardSide && (!fine || !!value)
   function save() {
     if (!direction || !canChoose) return

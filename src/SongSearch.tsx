@@ -1,8 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { canCaptureTab, type TabCaptureNavigator } from './liveMatch'
 import { picks } from './listening'
-import { player } from './session'
-import { countMusic } from './traffic'
 import { Icon } from './ui'
 
 // Set to false to remove song search everywhere.
@@ -14,6 +12,7 @@ export function canSearchSongs(nav?: TabCaptureNavigator) {
 }
 
 export type Song = { id: number; title: string; artist: string; url: string; preview?: string }
+export type AddPreview = (song: Song, signal: AbortSignal) => Promise<void>
 
 // The featured tracks in Apple's catalog.
 const featured: Record<string, number> = {
@@ -31,7 +30,7 @@ export function parseSongs(data: unknown): Song[] {
     const { kind, trackId: id, trackName: title, artistName: artist, previewUrl, trackViewUrl } = result ?? {}
     if (kind !== 'song' || !Number.isSafeInteger(id) || typeof title !== 'string' || typeof artist !== 'string') return []
     if (!/^https:\/\/audio-ssl\.itunes\.apple\.com\//.test(previewUrl) || !/^https:\/\/(music|itunes)\.apple\.com\//.test(trackViewUrl)) return []
-    const key = `${title}\n${artist}`.toLowerCase()
+    const key = recordingKey(title, artist)
     if (seen.has(key)) return []
     seen.add(key)
     return [{ id, title, artist, url: trackViewUrl, preview: previewUrl }]
@@ -50,64 +49,103 @@ export function searchPath(term: string) {
   return `search?${new URLSearchParams({ entity: 'song', limit: '10', term })}`
 }
 
-const previews = new WeakSet<File>()
+type SearchResult = Song[] | 'failed' | null
+
+// Apple allows about 20 searches a minute. Enter and the debounce share one request.
+export function songSearch(show: (result: SearchResult) => void) {
+  let term = '', timer: ReturnType<typeof setTimeout> | undefined
+  let request: AbortController | undefined
+
+  async function submit() {
+    clearTimeout(timer)
+    if (!term || request) return
+    show(null)
+    const { signal } = request = new AbortController()
+    try {
+      const songs = await ask(searchPath(term), signal)
+      if (!signal.aborted) show(songs)
+    } catch {
+      if (signal.aborted) return
+      request = undefined // Only a failed search can be retried for the same term.
+      show('failed')
+    }
+  }
+
+  function cancel() {
+    clearTimeout(timer)
+    request?.abort()
+    request = undefined
+  }
+
+  function change(text: string) {
+    const next = text.trim()
+    if (next === term) return
+    cancel()
+    term = next
+    show(null)
+    if (term) timer = setTimeout(submit, 700)
+  }
+
+  return { change, submit, cancel }
+}
+
+function recordingKey(title: string, artist: string) {
+  return `${title.trim()}\n${artist.trim()}`.toLowerCase()
+}
+
+async function findFeatured(song: Song, signal: AbortSignal) {
+  // A retired catalog ID may have another release. Never take the top search hit on faith.
+  const key = recordingKey(song.title, song.artist)
+  const matches = (track: Song) => recordingKey(track.title, track.artist) === key
+  const tracks = await ask(`lookup?id=${song.id}`, signal)
+  return tracks.find(track => track.id === song.id && matches(track))
+    ?? (await ask(searchPath(`${song.artist} ${song.title}`), signal)).find(matches)
+}
+
+const previews = new WeakMap<File, string>()
 export function isPreview(file: File) { return previews.has(file) }
+
+export function previewIndex(files: File[], song: Song, id = song.id) {
+  const key = recordingKey(song.title, song.artist)
+  return files.findIndex(file => file.lastModified === id && previews.get(file) === key)
+}
 
 // Kept in memory only, like any other song in the deck.
 export async function loadPreview(song: Song, signal: AbortSignal): Promise<File> {
-  const preview = song.preview ?? (await ask(`lookup?id=${song.id}`, signal))[0]?.preview
-    ?? (await ask(searchPath(`${song.artist} ${song.title}`), signal))[0]?.preview
-  if (!preview) throw new Error('No preview')
-  const response = await fetch(preview, { signal, credentials: 'omit', cache: 'no-store' })
+  const track = song.preview ? song : await findFeatured(song, signal)
+  if (!track?.preview) throw new Error('No preview')
+  const response = await fetch(track.preview, { signal, credentials: 'omit', cache: 'no-store' })
   if (!response.ok) throw new Error(`Apple answered ${response.status}`)
-  // The same song always gets the same name, size and date, so a repeat is recognized.
-  const file = new File([await response.arrayBuffer()], `${song.title} · ${song.artist}`, { lastModified: song.id })
-  previews.add(file)
+  // Keep the display name but identify the release by its resolved catalog ID.
+  const file = new File([await response.arrayBuffer()], `${song.title} · ${song.artist}`, { lastModified: track.id })
+  previews.set(file, recordingKey(song.title, song.artist))
   return file
 }
 
-export function SongSearch({ add }: { add: (preview: File) => void }) {
-  const [text, setText] = useState('')
-  const [asked, setAsked] = useState<{ term: string } | null>(null)
-  const [found, setFound] = useState<Song[] | null>(null)
-  const [searchFailed, setSearchFailed] = useState(false)
+export function SongSearch({ add }: { add: AddPreview }) {
+  const [found, setFound] = useState<SearchResult>(null)
+  const [search] = useState(() => songSearch(setFound))
   const [loading, setLoading] = useState<number | null>(null)
   const [failed, setFailed] = useState<number | null>(null)
   const request = useRef<AbortController | null>(null)
-  useEffect(() => () => request.current?.abort(), [])
-
-  // Apple allows about 20 searches a minute.
-  const term = text.trim()
-  useEffect(() => {
-    const timer = setTimeout(() => setAsked(last => !term ? null : last?.term === term ? last : { term }), term ? 700 : 0)
-    return () => clearTimeout(timer)
-  }, [term])
-  useEffect(() => {
-    setSearchFailed(false)
-    if (!asked) { setFound(null); return }
-    const search = new AbortController()
-    ask(searchPath(asked.term), search.signal).then(songs => { if (!search.signal.aborted) setFound(songs) }, () => {
-      if (search.signal.aborted) return
-      setFound(null); setSearchFailed(true)
-    })
-    return () => search.abort()
-  }, [asked])
+  useLayoutEffect(() => () => {
+    search.cancel()
+    request.current?.abort()
+  }, [search])
 
   async function load(song: Song) {
-    // Phones only start audio from a tap, and the song arrives after it.
-    void player.unlock().catch(() => {})
     request.current?.abort()
     const { signal } = request.current = new AbortController()
     setLoading(song.id); setFailed(null)
     try {
-      const file = await loadPreview(song, signal)
-      if (signal.aborted) return
-      countMusic('add:preview')
-      add(file)
-    } catch {
-      if (!signal.aborted) setFailed(song.id)
+      await add(song, signal)
+    } catch (error) {
+      if (!signal.aborted && (error as { name?: string } | null)?.name !== 'AbortError') setFailed(song.id)
     } finally {
-      if (!signal.aborted) setLoading(null)
+      if (!signal.aborted) {
+        request.current = null
+        setLoading(null)
+      }
     }
   }
 
@@ -126,15 +164,14 @@ export function SongSearch({ add }: { add: (preview: File) => void }) {
     <ol className="song-list">{songs.map(song => row(song, song.genre))}</ol>
     <form role="search" onSubmit={event => {
       event.preventDefault()
-      if (!term) return
-      setAsked({ term })
+      void search.submit()
       // Closes the phone's keyboard, which would cover the songs.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     }}>
       <input type="search" enterKeyHint="search" placeholder="Search songs" aria-label="Search songs" maxLength={100}
-        autoComplete="off" spellCheck={false} value={text} onChange={event => setText(event.target.value)} />
+        autoComplete="off" spellCheck={false} onChange={event => search.change(event.target.value)} />
     </form>
-    {searchFailed ? <small role="alert">Couldn’t search. Try again in a minute.</small>
+    {found === 'failed' ? <small role="alert">Couldn’t search. Try again in a minute.</small>
       : found && (found.length ? <ol className="song-list">{found.map(song => row(song))}</ol> : <small role="status">No songs found.</small>)}
     <small>Previews provided courtesy of iTunes</small>
   </div>

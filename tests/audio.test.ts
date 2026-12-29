@@ -251,6 +251,36 @@ test('review reuses Before and Preview without replaying stale samples after edi
   check(2049, 44100, 150, 7000, 15, true)
 })
 
+test('sine edits preserve integrated phase, taper and sample-accurate EQ across grid crossings', () => {
+  const buffers = new SweepBuffers((length, sampleRate, channels) => {
+    const data = Array.from({ length: channels }, () => new Float32Array(length))
+    return { length, sampleRate, getChannelData: (channel: number) => data[channel] }
+  })
+  const length = 9137, sampleRate = 44100, headroom = 0.13 * 10 ** (-18 / 20)
+  const left = flat().map((_, i) => 7 * Math.sin(i / 13))
+  const right = flat().map((_, i) => i % 2 ? 18 : -36)
+  for (const linear of [false, true]) {
+    for (const [from, to] of [[20, 21400], [21400, 20], [hz(700), hz(701)], [hz(701), hz(700)], [2351, 2351]]) {
+      const before = buffers.render(length, sampleRate, from, to, left, true, 0, linear)
+      const edited = buffers.render(length, sampleRate, from, to, left, true, 0, linear, undefined, right)
+      const once = buffers.render(length, sampleRate, from, to, left, false, 0, linear, undefined, right)
+      const log = Math.log(to / from)
+      let error = 0
+      for (let i = 0; i < length; i++) {
+        const t = i / length, x = t * log
+        const f = linear ? from + t * (to - from) : from * Math.exp(x)
+        const mean = linear ? (from + f) / 2 : x ? from * Math.expm1(x) / x : from
+        const dry = Math.sin(tau * mean * i / sampleRate) * Math.min(1, i / 441, (length - 1 - i) / 441)
+        const a = dry * 10 ** (at(left, f) / 20), b = dry * 10 ** (at(right, f) / 20)
+        error = Math.max(error, Math.abs(before.getChannelData(0)[i] - 0.055 * a),
+          Math.abs(edited.getChannelData(0)[i] - headroom * a), Math.abs(edited.getChannelData(1)[i] - headroom * b))
+      }
+      expect(error).toBeLessThan(2.5e-8)
+      for (const side of [0, 1]) expect(once.getChannelData(side)).toEqual(edited.getChannelData(side))
+    }
+  }
+})
+
 test('ascending and descending sweeps apply dB correction at the audible instantaneous frequency', () => {
   const samples = new Float32Array(rate)
   const curve = flat().map((_, i) => clamp(6 * Math.log2(hz(i) / 1000), -6, 6))

@@ -179,17 +179,25 @@ function BalanceSlider({ value, move, ready, play = move, strength }: {
   strength?: string
 }) {
   const slider = useSliderWheel(move, 4)
+  // Blends are whole percents, but a drag can stop between them, so the handle glides instead of stepping.
+  const [drag, setDrag] = useState(value)
+  const shown = Math.round(drag * 100) / 100 === value ? drag : value
+  function release() {
+    slider.current!.step = '0.01'
+    setDrag(value)
+  }
   return <div className="row mu-slide" data-strength={!!strength || undefined}
     data-toward={strength ? value > -1 ? 'B' : 'A' : value < 0 ? 'A' : value > 0 ? 'B' : undefined}>
     <button data-side="A" disabled={!ready} aria-pressed={value === -1} aria-label={strength ? 'Play A: Off' : 'Play A'}
       onClick={() => play(-1)}>A{strength && <span>Off</span>}</button>
     <div className="mu-track">
-      <div className="mu-beam"><BlendRibbon position={value} amount={!!strength} /></div>
-      <input ref={slider} type="range" min={-1} max={1} step={0.01} value={value} disabled={!ready}
+      <div className="mu-beam"><BlendRibbon position={shown} amount={!!strength} /></div>
+      <input ref={slider} type="range" min={-1} max={1} step={0.01} value={shown} disabled={!ready}
+        onPointerDown={e => { e.currentTarget.step = '0.001' }} onPointerUp={release} onPointerCancel={release}
         aria-label={strength ? 'Correction strength' : 'Blend between A and B'}
         aria-valuetext={strength ?? (value ? `${Math.round(Math.abs(value) * 100)}% toward ${value < 0 ? 'A' : 'B'}` : 'Center')}
-        onChange={e => move(e.target.valueAsNumber)} />
-      <svg className="mu-knob" viewBox="0 0 32 32" aria-hidden style={{ '--at': (1 + value) / 2 } as React.CSSProperties}><path d="M12 10l-6 6 6 6M20 10l6 6-6 6" /></svg>
+        onChange={e => { setDrag(e.target.valueAsNumber); move(e.target.valueAsNumber) }} />
+      <svg className="mu-knob" viewBox="0 0 32 32" aria-hidden style={{ '--at': (1 + shown) / 2 } as React.CSSProperties}><path d="M12 10l-6 6 6 6M20 10l6 6-6 6" /></svg>
     </div>
     <button data-side="B" disabled={!ready} aria-pressed={value === 1} aria-label={strength ? 'Play B: Full' : 'Play B'}
       onClick={() => play(1)}>B{strength && <span>Full</span>}</button>

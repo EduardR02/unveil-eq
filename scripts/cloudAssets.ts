@@ -2,7 +2,7 @@ import { lstat, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 
 function legacyName(file: string) {
-  const worker = /^(fit\.worker|track\.worker|live-ring\.worklet)-[a-z0-9]{8}\.js$/.exec(file)
+  const worker = /^(fit\.worker|track\.worker|eq\.worker|live-ring\.worklet)-[a-z0-9]{8}\.js$/.exec(file)
   if (worker) return `${worker[1]}.js`
   const catalog = /^autoeq\.[a-f0-9]{8}\.(txt|bin)$/.exec(file)
   if (catalog) return `autoeq.${catalog[1]}`

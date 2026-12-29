@@ -7,6 +7,8 @@ import { passagePower, type PassageIndex } from './passage'
 import { linearPeak, matchLoop, playbackTrim, usesMusicMatch, volumeLimit, type Comparison, type Match, type Setting } from './loudness'
 import { LiveSpectrum, type LiveState } from './liveMatch'
 import { LIVE_SILENCE_RMS, LiveRecorder } from './liveRing'
+import type { Impulse } from './eqImpulse'
+import { requestImpulses } from './eqWorker'
 
 const FADE = 0.009
 const GLIDE = 0.003
@@ -32,9 +34,10 @@ type Frames = { first: number; last: number }
 type Window = Frames & { eq: MusicFilter }
 type Excerpt = Window & { loop: AudioBuffer; power: Match['power'] }
 type Branch = Setting & { filter: ConvolverNode; mix: GainNode; trim: GainNode; bakedDb: number; trimDb: number }
+type Tuning = Setting & { alternate?: Setting; blind: boolean }
 type Signal = {
   input: GainNode; eq: MusicFilter; bank: EQBank; monitor: Monitor
-  changing: boolean; pending?: Setting & { alternate?: Setting; blind: boolean }
+  changing: boolean; pending?: Tuning; building?: Tuning
 }
 type Playhead = { from: number; duration: number; offset: number; started: number }
 type Music = Voice & Playhead & { kind: 'music'; signal: Signal }
@@ -272,37 +275,40 @@ class EQBank {
   private alternate?: Branch
   private fade?: ProfileFade
   private position: number | null
-  private limit: number
 
   constructor(private readonly input: GainNode, output: GainNode, private readonly eq: MusicFilter,
-    public match: Match, private volume: number, gain: number, curve: Curve, right?: Curve, alternate?: Setting) {
+    public match: Match, private volume: number, gain: number, curve: Curve, right?: Curve, alternate?: Setting, ready?: Impulse[] | null, public limit = volumeLimit(match, eq)) {
     this.position = alternate ? null : match.comparison.position ?? null
-    this.limit = volumeLimit(match, eq)
     if (alternate) {
       this.mix = input.context.createGain()
-      this.active = this.branch(this.mix, 1, curve, right)
-      this.alternate = this.branch(this.mix, 0, alternate.curve, alternate.right)
+      this.active = this.branch(this.mix, 1, curve, right, ready?.[0])
+      this.alternate = this.branch(this.mix, 0, alternate.curve, alternate.right, ready?.[1])
       this.mix.gain.value = gain
       this.mix.connect(output)
     } else {
-      this.active = this.branch(output, gain, curve, right)
+      this.active = this.branch(output, gain, curve, right, ready?.[0])
       this.mix = this.active.mix
     }
   }
 
-  private branch(output: GainNode, gain: number, curve: Curve, right?: Curve): Branch {
+  private branch(output: GainNode, gain: number, curve: Curve, right?: Curve, ready?: Impulse): Branch {
     const { input, eq, match } = this, ctx = input.context
     const filter = ctx.createConvolver(), mix = ctx.createGain()
     // A mono impulse filters each input independently. Two impulses map to
     // L and R, with Web Audio feeding a mono source to both.
     const stereo = right && right !== curve
     const impulse = ctx.createBuffer(stereo ? 2 : 1, eq.size, ctx.sampleRate)
-    const bakedDb = eq.impulse(curve, impulse.getChannelData(0),
+    if (ready) {
+      impulse.copyToChannel(ready.left, 0)
+      if (ready.right) impulse.copyToChannel(ready.right, 1)
+    }
+    // A ready impulse leaves the whole trim to the gain after it.
+    const bakedDb = ready ? 0 : eq.impulse(curve, impulse.getChannelData(0),
       stereo ? { curve: right, out: impulse.getChannelData(1) } : undefined,
       usesMusicMatch(match.comparison.mode) ? match.power : null)
     filter.normalize = false
     filter.buffer = impulse
-    const trim = ctx.createGain(), trimDb = playbackTrim(match, curve, right, bakedDb, this.position)
+    const trim = ctx.createGain(), trimDb = playbackTrim(match, curve, right, ready ? undefined : bakedDb, this.position)
     trim.gain.value = this.gain(trimDb, bakedDb)
     mix.gain.value = gain
     input.connect(filter).connect(trim).connect(mix).connect(output)
@@ -331,7 +337,10 @@ class EQBank {
     const { comparison } = match
     const sameComparison = comparison === old.comparison
     this.match = match
-    this.limit = volumeLimit(match, this.eq)
+    // The slider's position alone can't change the limit.
+    const before = old.comparison
+    if (match.power !== old.power || match.anchorDb !== old.anchorDb || match.peakDb !== old.peakDb || comparison.center !== before.center ||
+        comparison.a !== before.a || comparison.b !== before.b || comparison.corners !== before.corners) this.limit = volumeLimit(match, this.eq)
     // An outgoing filter still represents its own blend until it fades out.
     // Reuse it at the new position only when its response is unchanged.
     const position = comparison.position
@@ -576,6 +585,9 @@ export class Player {
 
   private get context(): AudioContext {
     if (!this.audio) {
+      // Otherwise an iPhone's silent switch mutes the music.
+      const { audioSession } = navigator as Navigator & { audioSession?: { type: string } }
+      if (audioSession) audioSession.type = 'playback'
       const ctx = this.audio = new AudioContext({ latencyHint: 'interactive' })
       this.master = ctx.createGain()
       this.master.gain.value = this.volume / 4
@@ -794,9 +806,9 @@ export class Player {
       return
     }
 
-    // A long pink pass uses the same native looping carrier as a drag.
-    // No PCM proportional to the pass duration and no JS playback timer.
-    if (!repeat && signal === 'pink' && !tone) {
+    // A long pass uses the same native carrier as a drag. No PCM proportional
+    // to the pass duration, which can hold up a phone, and no JS playback timer.
+    if (!repeat && !tone) {
       tone = this.startScrub(pitch(from, to, seek / length, linear), curve, ceilingPeak, signal, right, outgoing)
     }
 
@@ -1115,15 +1127,32 @@ export class Player {
     if (this.current?.kind !== 'music' && this.current?.kind !== 'live') return
     const music = this.current.signal, old = music.bank
     if (old.select(curve, right, alternate, blind)) {
-      music.pending = undefined
+      music.pending = music.building = undefined
       return
     }
     // A different profile needs a fresh filter. Bound rapid
     // edits to two banks, retaining only the latest outstanding request.
-    if (music.changing) { music.pending = { curve, right, alternate, blind }; return }
-    const next = new EQBank(music.input, music.monitor.input, music.eq, old.match, this.volume, 0, curve, right, alternate)
-    music.bank = next
+    const tuning = { curve, right, alternate, blind }
+    if (music.changing) { music.pending = tuning; return }
     music.changing = true
+    music.building = tuning
+    void requestImpulses(music.eq, alternate ? [tuning, alternate] : [tuning]).then(ready => this.change(music, tuning, ready))
+  }
+
+  private change(music: Signal, tuning: Tuning, ready: Impulse[] | null) {
+    if ((this.current?.kind !== 'music' && this.current?.kind !== 'live') || this.current.signal !== music) return
+    if (music.building !== tuning) {
+      // The playing bank already had what was asked for in the meantime.
+      music.changing = false
+      const { pending } = music
+      music.pending = undefined
+      if (pending) this.tune(pending.curve, pending.right, pending.alternate, pending.blind)
+      return
+    }
+    music.building = undefined
+    const { curve, right, alternate } = tuning, old = music.bank
+    const next = new EQBank(music.input, music.monitor.input, music.eq, old.match, this.volume, 0, curve, right, alternate, ready, old.limit)
+    music.bank = next
     const start = this.context.currentTime + 0.01, end = start + EQ_FADE
     old.mix.gain.setValueAtTime(1, start).linearRampToValueAtTime(0, end)
     next.mix.gain.setValueAtTime(0, start).linearRampToValueAtTime(1, end)

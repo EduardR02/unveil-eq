@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { clamp } from './grid'
 import { Strands, type Sheet } from './Strands'
 
@@ -35,6 +35,7 @@ const shapeB: Shape = (t, u) => settle(1 - t) * (54 * Math.sin(turn * 1.3 * t + 
 // Worked out for the first slider, not while the app starts.
 let ribbons: Record<'a' | 'b', Float32Array[]> | undefined
 
+const strength = (share: number) => 0.42 + 0.58 * share
 function ribbon({ ctx, width, height, left, axis, token }: Sheet, lines: Float32Array[], name: string, share: number, least = 0.35) {
   const weight = Number(token(`--${name}-weight`)) || 1
   ctx.strokeStyle = token(`--${name}-line`)
@@ -48,7 +49,7 @@ function ribbon({ ctx, width, height, left, axis, token }: Sheet, lines: Float32
       for (let n = first + 1; n <= end; n++) ctx.lineTo(left + axis * (from + n * step), middle + tall * line[n])
     }
     ctx.lineWidth = i ? 1.1 : 1.6
-    ctx.globalAlpha = weight * (0.42 + 0.58 * share) * (0.5 + 0.45 * Math.abs(2 * i / (count - 1) - 1))
+    ctx.globalAlpha = weight * strength(share) * (0.5 + 0.45 * Math.abs(2 * i / (count - 1) - 1))
     ctx.stroke()
   }
 }
@@ -68,13 +69,61 @@ function dissolve({ ctx, width, height, left }: Sheet) {
   ctx.globalCompositeOperation = 'source-over'
 }
 
+// Stroking fifty curves can take a phone longer than a frame. While the handle moves, squeeze a
+// finished drawing that is at most 12% taller. The exact lines return once it rests.
+const ratio = 1.12, rest = 120
+const drawings = new Map<string, HTMLCanvasElement>()
+let drawnFor = ''
+
+function squeeze(sheet: Sheet, name: 'mint' | 'pink', lines: Float32Array[], share: number, least = 0.35) {
+  const { ctx, width, height, left, axis, token } = sheet, { canvas } = ctx
+  const tall = least + (1 - least) * share
+  const level = Math.floor(-Math.log(tall) / Math.log(ratio) + 1e-9)
+  const drawnTall = Math.max(least, ratio ** -level), drawnShare = (drawnTall - least) / (1 - least)
+  const page = [canvas.width, canvas.height, left, axis, token('--mint-line'), token('--pink-line')].join()
+  if (page !== drawnFor) { drawings.clear(); drawnFor = page }
+  const key = `${name} ${least} ${level}`
+  let image = drawings.get(key)
+  if (!image) {
+    image = document.createElement('canvas')
+    image.width = canvas.width
+    // Six more pixels leave room for the line width.
+    image.height = Math.ceil(Math.min(height, height * drawnTall + 6) * canvas.height / height)
+    const copy = image.getContext('2d')
+    if (!copy) return
+    copy.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, (image.height - canvas.height) / 2)
+    ribbon({ ...sheet, ctx: copy }, lines, name, drawnShare, least)
+    dissolve({ ...sheet, ctx: copy })
+    drawings.set(key, image)
+  }
+  const h = image.height * height / canvas.height * tall / drawnTall
+  ctx.globalAlpha = strength(share) / strength(drawnShare)
+  ctx.drawImage(image, 0, (height - h) / 2, width, h)
+}
+
 /** `position` runs from -1 (all A) to 1 (all B). With `amount`, A is silence: B alone grows from a flat line. */
 export function BlendRibbon({ position, amount }: { position: number; amount?: boolean }) {
+  const settle = useRef(0), painted = useRef(-Infinity)
+  useEffect(() => () => {
+    clearTimeout(settle.current)
+    drawings.clear()
+  }, [])
   const paint = useCallback((sheet: Sheet) => {
     const { a, b } = ribbons ??= { a: strands(shapeA), b: strands(shapeB) }
-    if (!amount) ribbon(sheet, a, 'mint', (1 - position) / 2)
-    ribbon(sheet, b, 'pink', (1 + position) / 2, amount ? 0.02 : undefined)
-    dissolve(sheet)
+    const shareA = (1 - position) / 2, shareB = (1 + position) / 2, least = amount ? 0.02 : undefined
+    function exact() {
+      sheet.ctx.clearRect(0, 0, sheet.width, sheet.height)
+      if (!amount) ribbon(sheet, a, 'mint', shareA)
+      ribbon(sheet, b, 'pink', shareB, least)
+      dissolve(sheet)
+    }
+    clearTimeout(settle.current)
+    const now = performance.now(), moving = now - painted.current < rest
+    painted.current = now
+    if (!moving) return exact()
+    if (!amount) squeeze(sheet, 'mint', a, shareA)
+    squeeze(sheet, 'pink', b, shareB, least)
+    settle.current = window.setTimeout(exact, rest)
   }, [position, amount])
   return <Strands paint={paint} />
 }

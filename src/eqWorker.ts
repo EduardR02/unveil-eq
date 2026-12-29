@@ -17,6 +17,11 @@ function fail() {
   waiting.clear()
 }
 
+/** Loads the worker before the first adjustment has to wait for it. */
+export function warmImpulses(eq: MusicFilter) {
+  if (worker === undefined) void requestImpulses(eq, [])
+}
+
 /** Resolves to null when the worker can't run. */
 export function requestImpulses({ power }: MusicFilter, settings: Setting[]): Promise<Impulse[] | null> {
   try {

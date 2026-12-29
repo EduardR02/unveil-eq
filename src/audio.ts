@@ -8,7 +8,7 @@ import { linearPeak, matchLoop, playbackTrim, usesMusicMatch, volumeLimit, type 
 import { LiveSpectrum, type LiveState } from './liveMatch'
 import { LIVE_SILENCE_RMS, LiveRecorder } from './liveRing'
 import type { Impulse } from './eqImpulse'
-import { requestImpulses } from './eqWorker'
+import { requestImpulses, warmImpulses } from './eqWorker'
 
 const FADE = 0.009
 const GLIDE = 0.003
@@ -34,10 +34,10 @@ type Frames = { first: number; last: number }
 type Window = Frames & { eq: MusicFilter }
 type Excerpt = Window & { loop: AudioBuffer; power: Match['power'] }
 type Branch = Setting & { filter: ConvolverNode; mix: GainNode; trim: GainNode; bakedDb: number; trimDb: number }
-type Tuning = Setting & { alternate?: Setting; blind: boolean }
+type Tuning = Setting & { alternate?: Setting }
 type Signal = {
   input: GainNode; eq: MusicFilter; bank: EQBank; monitor: Monitor
-  changing: boolean; pending?: Tuning; building?: Tuning
+  fading: boolean; wanted?: Tuning; building?: Tuning; ready?: { tuning: Tuning; impulses: Impulse[] | null }
 }
 type Playhead = { from: number; duration: number; offset: number; started: number }
 type Music = Voice & Playhead & { kind: 'music'; signal: Signal }
@@ -998,6 +998,7 @@ export class Player {
     // Prepare everything while the old loop still plays. The audio clock
     // schedules both fades together, with no deferred JS restart to cancel.
     const excerpt = this.excerpt(buffer, startSeconds, endSeconds)
+    warmImpulses(excerpt.eq)
     const old = this.current, from = excerpt.first / buffer.sampleRate
     const follow = offsetSeconds === null && old?.kind === 'music'
     const sameSong = old?.kind === 'music' && old.signal.eq === excerpt.eq
@@ -1025,7 +1026,7 @@ export class Player {
       const input = this.context.createGain()
       const monitor = new Monitor(this.context, this.output, this.solo)
       const bank = new EQBank(input, monitor.input, excerpt.eq, match, this.volume, 1, curve, right, alternate)
-      signal = { input, eq: excerpt.eq, bank, monitor, changing: false }
+      signal = { input, eq: excerpt.eq, bank, monitor, fading: false }
       when = playbackStart(this.context)
       // An encoding switch needs a new EQ bank but follows the same song clock.
       offset = musicOffset(excerpt, buffer.sampleRate, when, follow ? old : offsetSeconds)
@@ -1071,7 +1072,7 @@ export class Player {
     const monitor = new Monitor(ctx, this.output, this.solo)
     const bank = new EQBank(input, monitor.input, eq, matchLoop(meter.power, comparison, tap?.paused), this.volume, 1, curve, right, alternate)
     if (tap) tap.paused = undefined
-    const signal: Signal = { input, eq, bank, monitor, changing: false }
+    const signal: Signal = { input, eq, bank, monitor, fading: false }
     source.connect(gate).connect(input)
 
     const bufL = new Float32Array(left.fftSize)
@@ -1125,46 +1126,57 @@ export class Player {
 
   tune(curve: Curve, right?: Curve, alternate?: Setting, blind = false): void {
     if (this.current?.kind !== 'music' && this.current?.kind !== 'live') return
-    const music = this.current.signal, old = music.bank
-    if (old.select(curve, right, alternate, blind)) {
-      music.pending = music.building = undefined
+    const music = this.current.signal
+    if (music.bank.select(curve, right, alternate, blind)) {
+      music.wanted = music.building = music.ready = undefined
       return
     }
-    // A different profile needs a fresh filter. Bound rapid
-    // edits to two banks, retaining only the latest outstanding request.
-    const tuning = { curve, right, alternate, blind }
-    if (music.changing) { music.pending = tuning; return }
-    music.changing = true
-    music.building = tuning
-    void requestImpulses(music.eq, alternate ? [tuning, alternate] : [tuning]).then(ready => this.change(music, tuning, ready))
+    // A different profile needs a fresh filter. Retain only the latest request.
+    music.wanted = { curve, right, alternate }
+    this.build(music)
   }
 
-  private change(music: Signal, tuning: Tuning, ready: Impulse[] | null) {
-    if ((this.current?.kind !== 'music' && this.current?.kind !== 'live') || this.current.signal !== music) return
-    if (music.building !== tuning) {
-      // The playing bank already had what was asked for in the meantime.
-      music.changing = false
-      const { pending } = music
-      music.pending = undefined
-      if (pending) this.tune(pending.curve, pending.right, pending.alternate, pending.blind)
-      return
-    }
-    music.building = undefined
-    const { curve, right, alternate } = tuning, old = music.bank
-    const next = new EQBank(music.input, music.monitor.input, music.eq, old.match, this.volume, 0, curve, right, alternate, ready, old.limit)
+  private isPlaying(music: Signal) {
+    return (this.current?.kind === 'music' || this.current?.kind === 'live') && this.current.signal === music
+  }
+
+  // Prepare the next filter while the last one still fades in, so the sound
+  // stays as close to the slider as the fades allow.
+  private build(music: Signal) {
+    const tuning = music.wanted
+    if (!tuning || music.building) return
+    music.wanted = undefined
+    music.building = tuning
+    void requestImpulses(music.eq, tuning.alternate ? [tuning, tuning.alternate] : [tuning]).then(impulses => {
+      if (!this.isPlaying(music)) return
+      // Skip it if the playing bank already had what was asked for since.
+      if (music.building === tuning) {
+        music.building = undefined
+        music.ready = { tuning, impulses }
+        this.swap(music)
+      }
+      this.build(music)
+    })
+  }
+
+  // Bound rapid edits to two banks.
+  private swap(music: Signal) {
+    if (!music.ready || music.fading) return
+    const { tuning: { curve, right, alternate }, impulses } = music.ready, old = music.bank
+    music.ready = undefined
+    const next = new EQBank(music.input, music.monitor.input, music.eq, old.match, this.volume, 0, curve, right, alternate, impulses, old.limit)
     music.bank = next
+    music.fading = true
     const start = this.context.currentTime + 0.01, end = start + EQ_FADE
     old.mix.gain.setValueAtTime(1, start).linearRampToValueAtTime(0, end)
     next.mix.gain.setValueAtTime(0, start).linearRampToValueAtTime(1, end)
     const finish = () => {
-      if ((this.current?.kind !== 'music' && this.current?.kind !== 'live') || this.current.signal !== music) return
+      if (!this.isPlaying(music)) return
       const remaining = end - this.context.currentTime
       if (remaining > 0) { setTimeout(finish, Math.ceil(remaining * 1000)); return }
       old.close()
-      music.changing = false
-      const pending = music.pending
-      music.pending = undefined
-      if (pending) this.tune(pending.curve, pending.right, pending.alternate, pending.blind)
+      music.fading = false
+      this.swap(music)
     }
     setTimeout(finish, 32)
   }

@@ -100,7 +100,7 @@ export function SongArea({ add, children, intro = false }: {
   </section>
 }
 
-const tabGuidance = 'In Chrome or Edge on a computer, you can listen to full songs from YouTube.'
+const tabGuidance = 'In Chrome or Edge on a computer, you can also listen to full songs from YouTube.'
 
 function SongMethods({ add, captureTab, resumeFiles, intro = false }: {
   add: AddSongs; captureTab?: () => void; resumeFiles?: () => void; intro?: boolean

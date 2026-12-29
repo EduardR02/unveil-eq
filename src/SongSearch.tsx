@@ -163,7 +163,7 @@ export function SongSearch({ add, autoFocus, titled }: { add: AddPreview; autoFo
       // Closes the phone's keyboard, which would cover the songs.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     }}>
-      <input type="search" enterKeyHint="search" placeholder="Search songs" aria-label="Search songs" maxLength={100} autoFocus={autoFocus}
+      <input type="search" enterKeyHint="search" placeholder="Search any song" aria-label="Search any song" maxLength={100} autoFocus={autoFocus}
         autoComplete="off" spellCheck={false} onChange={event => search.change(event.target.value)} />
     </form>
     {found === 'failed' ? <small role="alert">Couldn’t search. Try again in a minute.</small>

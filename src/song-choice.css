@@ -52,6 +52,7 @@
   display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px 18px;
 }
 .song-prompt small { display: block }
+.song-prompt ~ :is(.song-search, .song-previews) { margin-top: 14px }
 .song-prompt .song-playlist {
   display: inline-flex; align-items: center; gap: 4px; min-height: 36px;
   font-size: 14px; color: var(--mint); text-decoration: none;

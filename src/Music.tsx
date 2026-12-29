@@ -914,7 +914,7 @@ export function Music({ session, update, correction, rawPreference, compensation
       </div>
       {onBalance && <div className="mu-exits">
         <button className="ghost mu-exit" onClick={deck.openGuide}>
-          <Icon name="music" size={17} /> Change music
+          <Icon name="music" size={17} /> Music &amp; playlist
         </button>
         {direction && <button className="ghost mu-exit"
           title={refining ? 'Keep any saved comparisons and skip this one.' : 'Keep saved choices and skip this round. You can resume later.'}

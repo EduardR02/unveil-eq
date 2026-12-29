@@ -139,6 +139,24 @@ test('moving manual EQ retains each rendered position; only the last fade reachi
     expect(heard).toEqual(['b'])
   }))
 
+test('a drag reports the filters it passes through only once they reach the output', () =>
+  playback(async (player, ctx, renderer, tick) => {
+    const passed: unknown[] = []
+    player.onDraft = curve => passed.push(curve)
+    player.play(song, 0, 1, 0, center.curve, undefined, full)
+    await renderer.reply() // warm-up
+    player.tune(a.curve)
+    player.tune(b.curve) // a is already being rendered
+    await renderer.reply()
+    tick(0.04) // faded in, but the output is still 50 ms behind
+    expect(passed).toEqual([])
+    player.tune(center.curve) // drops b before it was made
+    tick(0.09)
+    tick(0.2)
+    expect(passed[0]).toBe(a.curve)
+    expect(passed).not.toContain(b.curve)
+  }))
+
 test('returning to center drops queued EQs, and seek, pause, mute and cancellation revoke pending credit', () =>
   playback(async (player, ctx, renderer, tick) => {
     const heard: string[] = []

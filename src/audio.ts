@@ -1236,6 +1236,9 @@ export class Player {
     this.build(music)
   }
 
+  /** Told about every filter that has fully faded in at the output, including those a drag passes through. */
+  onDraft?: (curve: Curve) => void
+
   // Subscribe to this request only. Wait for worker delivery and the live
   // gate without polling, then check the device clock, not a wall timer.
   whenTuned(callback: () => void): () => void {
@@ -1333,6 +1336,13 @@ export class Player {
       if (remaining > 0) { setTimeout(finish, Math.ceil(remaining * 1000)); return }
       old.close()
       music.outgoing = undefined
+      const report = () => {
+        if (!this.isPlaying(music) || !this.volume) return
+        const late = end - this.outputTime()
+        if (late > 0) setTimeout(report, Math.max(4, Math.ceil(late * 1000)))
+        else this.onDraft?.(tuning.curve)
+      }
+      if (this.onDraft) report()
       this.swap(music)
     }
     setTimeout(finish, 32)

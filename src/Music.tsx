@@ -602,6 +602,21 @@ export function Music({ session, update, correction, rawPreference, compensation
     } else if (value !== 0) setHeard(mask => mask | (value < 0 ? 1 : 2))
   }, [hearing, compare, channel, blindCue, blindPassage, pairKey, value, choices, session.base, marks, direction, upperHz, matchMode, manualDb])
 
+  // Sweeping across a side without stopping is a listen to it too, once one of its filters was really heard.
+  const drafts = useRef(new WeakMap<Curve, { key: symbol; side: number }>())
+  useLayoutEffect(() => {
+    if (compare || !direction || !value) return
+    drafts.current.set(playing.curve, { key: pairKey, side: value < 0 ? 1 : 2 })
+  }, [compare, direction, value, playing, pairKey])
+  useEffect(() => {
+    if (compare || !direction) return
+    player.onDraft = curve => {
+      const draft = drafts.current.get(curve)
+      if (draft?.key === pairKey) setHeard(mask => mask | draft.side)
+    }
+    return () => { player.onDraft = undefined }
+  }, [compare, direction, pairKey])
+
   function changeMatchMode(next: MatchMode) {
     if (matchMode === next) return
     chooseMatch(next)
@@ -714,9 +729,9 @@ export function Music({ session, update, correction, rawPreference, compensation
     setValue(t)
     deck.replay()
   }
-  const heardSide = value ? !!(heard & (value < 0 ? 1 : 2)) : heard === 3
   const settled = !value || applied?.profile === playing && applied.match === match
-  const canChoose = deck.ready && !atCapacity && heardSide && (settled || deck.audible) && (!fine || !!value)
+  // Only keeping the center takes a listen to both sides first. Any other setting is heard before it is saved.
+  const canChoose = deck.ready && !atCapacity && (value ? settled || deck.audible : heard === 3 && !fine)
   // The sound follows the slider by a moment. Keep a click made in between and save
   // once that setting is heard, instead of graying out the button on every move.
   const [queued, setQueued] = useState<{ profile: MusicProfile; match: MatchComparison }>()

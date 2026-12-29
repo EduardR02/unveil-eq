@@ -102,10 +102,11 @@ export function SongArea({ add, children, intro = false }: {
 
 const tabGuidance = 'In Chrome or Edge on a computer, you can also listen to full songs from YouTube.'
 
-function SongMethods({ add, captureTab, resumeFiles, intro = false }: {
-  add: AddSongs; captureTab?: () => void; resumeFiles?: () => void; intro?: boolean
+function SongMethods({ add, captureTab, resumeFiles, intro = false, children }: {
+  add: AddSongs; captureTab?: () => void; resumeFiles?: () => void; intro?: boolean; children?: ReactNode
 }) {
   return <div className="song-methods">
+    {children}
     {captureTab && <div className="song-method is-tab">
       <button className="primary" onClick={captureTab}>
         <Icon name="tab" /> Listen from a tab
@@ -116,15 +117,15 @@ function SongMethods({ add, captureTab, resumeFiles, intro = false }: {
       {resumeFiles ? <button className="button primary" onClick={resumeFiles}>
         <Icon name="music" /> Return to files
       </button> : <SongPicker add={add} primary />}
-      {intro && captureTab && <small>Or drop them here.</small>}
+      {intro && captureTab && <small>You can also drag files here.</small>}
     </div>
   </div>
 }
 
 // Your own music comes first where a whole song can play. Elsewhere the search is always open.
-function PreviewLink({ open, toggle }: { open: boolean; toggle: () => void }) {
+function PreviewLink({ open, toggle, compact }: { open: boolean; toggle: () => void; compact?: boolean }) {
   return <button className="ghost song-previews" aria-expanded={open} onClick={toggle}>
-    <Icon name="search" size={17} /> Or search 30-second previews
+    <Icon name="search" size={compact ? 16 : 17} /> {compact ? 'Search songs' : 'Or search 30-second previews'}
   </button>
 }
 
@@ -140,9 +141,10 @@ export function MusicPrompt({ add, addPreview, captureTab, resumeFiles, ended, l
         {!tabCapture && <small>{tabGuidance}</small>}
       </div>
       <PlaylistLink compact />
-      <SongMethods add={add} captureTab={tabCapture} resumeFiles={resumeFiles} />
+      <SongMethods add={add} captureTab={tabCapture} resumeFiles={resumeFiles}>
+        {songSearchOn && tabCapture && <PreviewLink compact open={searching} toggle={() => setSearching(!searching)} />}
+      </SongMethods>
     </div>
-    {songSearchOn && tabCapture && <PreviewLink open={searching} toggle={() => setSearching(!searching)} />}
     {songSearchOn && (searching || !tabCapture) && <SongSearch add={addPreview} autoFocus={searching} />}
     {liveError && <p className="dk-error" role="alert">{liveError}</p>}
   </SongArea>

@@ -910,8 +910,6 @@ export function Music({ session, update, correction, rawPreference, compensation
   </div>
   const keys = deck.hasSource && <span className="mu-keys"><kbd>Space</kbd> {deck.live ? 'Mute' : 'Play'} <kbd data-side="A">A</kbd><kbd data-side="B">B</kbd>{abx && <kbd>X</kbd>} Switch{guided && <> <kbd>S</kbd> Back to slider</>}</span>
   const heardAll = heard === (abx ? 7 : 3)
-  const listenNext = onBalance && deck.ready && !atCapacity && heard !== 3
-    ? `Listen to ${heard === 1 ? 'B' : heard === 2 ? 'A' : 'A and B'} to save.` : null
   const playlist = <a className="button ghost mu-exit" {...playlistLink}><Icon name="music" size={17} /> Playlist</a>
   // Space controls playback after a pointer click, but activates a button reached by Tab.
   return <div className="mu" data-fine={fine || undefined} onBlurCapture={() => { pointerButton.current = null }}
@@ -1061,13 +1059,9 @@ export function Music({ session, update, correction, rawPreference, compensation
       <BalanceSlider value={value} move={move} play={playSide} ready={deck.ready} />
       <div className="row mu-decide">
         <div>{playback}
-          {fine ? <small>The center is your saved sound.</small> : <small role="status" style={{ display: 'grid' }}>
-            <span style={{ gridArea: '1 / 1', visibility: listenNext ? 'hidden' : undefined }}>
-              {firstRound ? <>Slide to the sound you <strong className="mu-preference">prefer, even if it’s less familiar.</strong></>
-                : 'Keep center if it sounds best or you can’t decide.'}
-            </span>
-            {listenNext && <span style={{ gridArea: '1 / 1' }}>{listenNext}</span>}
-          </small>}
+          <small>{firstRound ? <>Try A and B, then slide to the sound you <strong className="mu-preference">prefer, even if it’s less familiar.</strong></>
+            : fine ? 'The center is your saved sound.'
+            : 'Keep center if it sounds best or you can’t decide.'}</small>
         </div>
         <div className="row mu-actions">
           {fine ? <button className="ghost" onClick={() => preview(null)}>Cancel</button>

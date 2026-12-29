@@ -3,7 +3,7 @@ import { models } from './baseline'
 import type { Curve } from './grid'
 import { newResearchId, type Session } from './session'
 import { commentLimit, exportSummary, ratingLabels, tuningPayload, validFeedback, validTuning, type ExportInfo, type Feedback } from './tuningResearch'
-import { canSearchSongs } from './SongSearch'
+import { songSearchOn } from './SongSearch'
 import { cloud, privacySignal } from './traffic'
 import { Icon, Modal } from './ui'
 
@@ -57,7 +57,7 @@ export function ResearchSetting({ checked, defaultOpen = false }: { checked: boo
         <li>Upper EQ limit, export mode, filter limit and EQ curves</li>
       </ul>
       <p>If you review sweep marks, we include which marks you checked together, the type and order of each check, how much you kept, and any automatic rebalancing.</p>
-      <p>For saved comparisons, we include how many different {canSearchSongs() ? 'files or previews' : 'local files'} you played, whether you used tab audio and how many rounds these counts cover. We can’t identify songs in a shared tab.</p>
+      <p>For saved comparisons, we include how many different {songSearchOn ? 'files or previews' : 'local files'} you played, whether you used tab audio and how many rounds these counts cover. We can’t identify songs in a shared tab.</p>
       <p>Ratings and comments are only sent through Give feedback. A random code and the preset ID let us match feedback to this tuning if sharing is on when you send it.</p>
       <p>If you start with your own EQ, we note that it was imported and whether it had separate left/right channels, but leave out the headphone model, starting EQ and correction curve. We include how many manual filters are enabled, never their settings. Manual filter settings, music, file names and session names stay on your device. We don’t attach a location or user ID.</p>
       <p>Turning this off stops future sharing in this browser. It doesn’t remove past contributions.</p>

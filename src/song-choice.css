@@ -66,6 +66,7 @@
   overflow-wrap: anywhere;
 }
 .song-aside .eyebrow, .song-hint strong { color: var(--mint) }
+.song-aside.is-previews .eyebrow { color: var(--step) }
 .song-aside h2 { margin-top: 8px; font-size: clamp(24px, 2.5vw, 30px); letter-spacing: -.035em }
 .song-hint { margin: 8px 0 14px; font-size: 14px; text-wrap: balance }
 .song-hint strong { white-space: nowrap }
@@ -103,15 +104,22 @@
 .song-search li a svg { transform: rotate(-45deg) }
 .song-search .song-list { margin-inline: -14px }
 .song-search input { width: 100% }
-.song-aside h2 + .song-search { margin-top: 10px }
+.song-search h2 { margin-bottom: 4px }
+.song-aside .song-search:last-child { padding-bottom: 14px }
+.song-previews { justify-self: center; font-size: 15px; color: var(--soft) }
+.song-previews[aria-expanded='true'] { color: var(--step) }
 
+/* Beside the other choices, longer results scroll in the space of the picks so the page holds still. */
+@media (min-width: 921px) {
+  .song-aside .song-search .song-list { max-height: 258px; overflow-y: auto; scrollbar-gutter: stable; margin-right: -29px }
+}
 @media (max-width: 920px) {
   .song-choice { grid-template-columns: minmax(0, 1fr); margin: 0 auto; max-width: 640px; padding-top: 0; gap: 26px }
   .song-start { gap: 16px }
   /* The songs come before the files, like a shared tab does. */
-  .song-choice:has(.song-search) { gap: 16px }
-  .song-choice:has(.song-search) .song-start { display: contents }
-  .song-choice:has(.song-search) .song-actions { order: 1 }
+  .song-choice:has(.song-search):not(:has(.is-tab)) { gap: 16px }
+  .song-choice:has(.song-search):not(:has(.is-tab)) .song-start { display: contents }
+  .song-choice:has(.song-search):not(:has(.is-tab)) .song-actions { order: 1 }
 }
 @media (max-width: 760px) {
   .song-prompt { grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px }
@@ -123,7 +131,4 @@
   .song-method { flex-basis: 100% }
   .song-aside a { gap: 8px }
   .song-genre { max-width: 84px; text-align: right }
-}
-@media (pointer: coarse) {
-  .song-method .song-drop { display: none }
 }

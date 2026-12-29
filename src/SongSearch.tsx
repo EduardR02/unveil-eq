@@ -1,15 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { canCaptureTab, type TabCaptureNavigator } from './liveMatch'
 import { picks } from './listening'
 import { Icon } from './ui'
 
 // Set to false to remove song search everywhere.
-const enabled = true
-
-// Browsers that can share a tab play whole songs that way.
-export function canSearchSongs(nav?: TabCaptureNavigator) {
-  return enabled && !canCaptureTab(nav)
-}
+export const songSearchOn: boolean = true
 
 export type Song = { id: number; title: string; artist: string; url: string; preview?: string }
 export type AddPreview = (song: Song, signal: AbortSignal) => Promise<void>
@@ -122,7 +116,7 @@ export async function loadPreview(song: Song, signal: AbortSignal): Promise<File
   return file
 }
 
-export function SongSearch({ add }: { add: AddPreview }) {
+export function SongSearch({ add, autoFocus, titled }: { add: AddPreview; autoFocus?: boolean; titled?: boolean }) {
   const [found, setFound] = useState<SearchResult>(null)
   const [search] = useState(() => songSearch(setFound))
   const [loading, setLoading] = useState<number | null>(null)
@@ -160,19 +154,21 @@ export function SongSearch({ add }: { add: AddPreview }) {
       <a href={song.url} target="_blank" rel="noopener noreferrer" aria-label={`${song.title} on Apple Music`}><Icon name="next" size={16} /></a>
     </li>
   }
+  const results = found && found !== 'failed' && found.length ? found : null
   return <div className="song-search">
-    <ol className="song-list">{songs.map(song => row(song, song.genre))}</ol>
+    {titled && <h2>{results ? 'Results' : 'Our top picks'}</h2>}
     <form role="search" onSubmit={event => {
       event.preventDefault()
       void search.submit()
       // Closes the phone's keyboard, which would cover the songs.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     }}>
-      <input type="search" enterKeyHint="search" placeholder="Search songs" aria-label="Search songs" maxLength={100}
+      <input type="search" enterKeyHint="search" placeholder="Search songs" aria-label="Search songs" maxLength={100} autoFocus={autoFocus}
         autoComplete="off" spellCheck={false} onChange={event => search.change(event.target.value)} />
     </form>
     {found === 'failed' ? <small role="alert">Couldn’t search. Try again in a minute.</small>
-      : found && (found.length ? <ol className="song-list">{found.map(song => row(song))}</ol> : <small role="status">No songs found.</small>)}
+      : found && !found.length && <small role="status">No songs found.</small>}
+    <ol className="song-list" key={results ? 'results' : 'picks'}>{results ? results.map(song => row(song)) : songs.map(song => row(song, song.genre))}</ol>
     <small>Previews provided courtesy of iTunes</small>
   </div>
 }

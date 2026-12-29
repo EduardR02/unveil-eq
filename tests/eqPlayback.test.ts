@@ -275,6 +275,30 @@ test('a silent worker falls back to the latest EQ and a late reply cannot replac
     expect(ctx.filters[0].buffer.getChannelData(1)).toEqual(expected.right!)
   }))
 
+test('a worker that is slow to load holds up only the first change, then takes over', () =>
+  playback(async (player, ctx, renderer, tick) => {
+    player.play(song, 0, 1, 0, center.curve, undefined, full)
+    player.tune(a.curve)
+    tick(0.1, 1600)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(renderer.terminated).toBe(false)
+    expect(ctx.filters).toHaveLength(1)
+    tick(0.3)
+    const asked = renderer.requests.length
+    player.tune(b.curve)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(renderer.requests).toHaveLength(asked)
+    expect(ctx.filters).toHaveLength(2)
+    tick(0.5)
+    // Its late answers change nothing, but the next change is its own.
+    while (renderer.requests.length) await renderer.reply()
+    expect(ctx.filters).toHaveLength(2)
+    player.tune(a.curve.map(db => db / 2))
+    expect(renderer.requests).toHaveLength(1)
+  }))
+
 test('the same stereo PCM survives seeks and mode changes but never aliases another ear or released track', () =>
   playback((player, ctx) => {
     player.play(song, 0, 1, 0, a.curve, b.curve, full)

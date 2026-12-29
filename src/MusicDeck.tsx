@@ -13,7 +13,7 @@ import type { ChoiceRange } from './inference'
 import { clock, idCurve, player, type Session } from './session'
 import { countAction, countMusic } from './traffic'
 import { MusicPrompt, SongArea, SongChoice, SongPicker } from './SongChoice'
-import { canSearchSongs, isPreview, loadPreview, previewIndex, SongSearch, type Song } from './SongSearch'
+import { songSearchOn, isPreview, loadPreview, previewIndex, SongSearch, type Song } from './SongSearch'
 import { Icon } from './ui'
 import './deck.css'
 
@@ -359,12 +359,14 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   const [expanded, setExpanded] = useState(false)
   const [searching, setSearching] = useState(false)
   const previewRequest = useRef<AbortController | null>(null)
+  const previewPlays = useRef(false)
   const cancelPreview = useCallback(() => {
     previewRequest.current?.abort()
     previewRequest.current = null
   }, [])
   // The deck stays mounted behind Start, dialogs and other stages.
-  useLayoutEffect(() => cancelPreview, [enabled, stage, cancelPreview])
+  useLayoutEffect(() => cancelPreview, [stage, cancelPreview])
+  useLayoutEffect(() => () => { previewPlays.current = false }, [enabled])
   const next = index + 1 < songs.length ? index + 1 : 0
   const options = useMemo(() => songs.map((song, i) =>
     <option key={i} value={i}>{song.name}</option>
@@ -514,18 +516,23 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     cancelPreview()
     stopPlayback()
   }, [cancelPreview, stopPlayback])
+  // A song that is still loading stays welcome after a pause, but it won't start by itself.
+  const pause = useCallback(() => {
+    previewPlays.current = false
+    stopPlayback()
+  }, [stopPlayback])
   useLayoutEffect(() => {
     if (!active) return
     // Keep live capture alive when the listener switches to their music tab.
-    function hide() { if (document.hidden && (!liveRef.current || frozenRef.current)) stop() }
+    function hide() { if (document.hidden && (!liveRef.current || frozenRef.current)) pause() }
     window.addEventListener('pagehide', stop)
     document.addEventListener('visibilitychange', hide)
     return () => {
       window.removeEventListener('pagehide', stop)
       document.removeEventListener('visibilitychange', hide)
-      stop()
+      pause()
     }
-  }, [active, stop])
+  }, [active, stop, pause])
   useLayoutEffect(() => {
     if (active && stage === 'Fine tune') return () => {
       // Silence a borrowed preview before removing its filter. Ordinary
@@ -719,6 +726,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   async function addPreview(song: Song, signal: AbortSignal) {
     cancelPreview()
     const request = previewRequest.current = new AbortController()
+    previewPlays.current = true
     const abort = () => request.abort()
     signal.addEventListener('abort', abort, { once: true })
     try {
@@ -731,7 +739,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       // if the phone requires another tap before it will answer resume().
       const awake = index < 0 ? unlockOutput() : waking
       const canPlay = await Promise.race([awake, new Promise<false>(resolve => setTimeout(resolve, 1000, false))])
-      if (request.signal.aborted || document.hidden) return
+      if (request.signal.aborted) return
       previewRequest.current = null
       if (index < 0) index = previewIndex(picked.songs, song, file.lastModified)
       if (index < 0) {
@@ -743,7 +751,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       choose(index)
       setMusicView('player')
       setSearching(false)
-      if (!canPlay || intent.current) return
+      if (!canPlay || !previewPlays.current || document.hidden || intent.current) return
       intent.current = 'play'
       setRun(++playId.current)
     } finally {
@@ -859,7 +867,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     if (active && !requested && position !== cursor.at) setCursor({ at: position })
     playhead.current?.(playing ? null : position)
   }, [liveMode, active, stage, activeTrack, activeLoop, cursor, playing, requested])
-  const toggle = () => intent.current ? stop() : void start()
+  const toggle = () => intent.current ? pause() : void start()
   const name = source?.name ?? ''
   const full = source && isPreview(source) ? 'Full preview' : 'Full track'
   const extension = name.match(/\.[a-z0-9]{1,6}$/i)?.[0] ?? ''
@@ -878,7 +886,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   const filesButton = songs.length ? <button className="ghost dk-live-btn" onClick={useFiles}>
     <Icon name="music" size={15} /><span>Return to files</span>
   </button> : <SongPicker add={addSongs} compact />
-  const panel = choosing ? <SongChoice add={addSongs} addPreview={addPreview} back={back} captureTab={startTabCapture} liveError={liveError} />
+  const panel = choosing ? <SongChoice add={addSongs} addPreview={addPreview} previewing={songs.some(isPreview)} back={back} captureTab={startTabCapture} liveError={liveError} />
     : !hasSource ? <MusicPrompt add={addSongs} addPreview={addPreview} ended={tabEnded} captureTab={startTabCapture}
       resumeFiles={songs.length ? useFiles : undefined} liveError={liveError} />
     : frozen ? <SongArea add={addSongs}>
@@ -1012,7 +1020,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
         {tabSupported && <button className="ghost dk-live-btn dk-tab" title="Capture live audio from another browser tab" onClick={() => void startTabCapture()}>
           <Icon name="tab" size={16} /><span>Capture tab</span>
         </button>}
-        {canSearchSongs() && <button className="ghost dk-live-btn" aria-expanded={searching} onClick={() => setSearching(!searching)}>
+        {songSearchOn && (!tabSupported || songs.some(isPreview)) && <button className="ghost dk-live-btn" aria-expanded={searching} onClick={() => setSearching(!searching)}>
           <Icon name="search" size={16} /><span>Search songs</span>
         </button>}
       </div>
@@ -1025,7 +1033,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     {error && <div className="row dk-error" role="alert">
       <span>{error}</span>{!track && <button onClick={() => setError('')}>Retry</button>}
     </div>}
-    {searching && <SongSearch add={addPreview} />}
+    {searching && <SongSearch add={addPreview} autoFocus />}
     {active && !track && !error && <div className="dk-loading" role="status">Preparing track…</div>}
     {track && activeLoop && <Waveform key={stage} track={track} loop={activeLoop} playhead={playhead} select={setManual} seek={seek} />}
     <div id="track-info" className="dk-details" hidden={!expanded}>

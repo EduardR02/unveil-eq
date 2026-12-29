@@ -714,10 +714,22 @@ export function Music({ session, update, correction, rawPreference, compensation
     setValue(t)
     deck.replay()
   }
-  const heardSide = value ? applied?.profile === playing && applied.match === match && !!(heard & (value < 0 ? 1 : 2)) : heard === 3
-  const canChoose = deck.ready && !atCapacity && heardSide && (!fine || !!value)
+  const heardSide = value ? !!(heard & (value < 0 ? 1 : 2)) : heard === 3
+  const settled = !value || applied?.profile === playing && applied.match === match
+  const canChoose = deck.ready && !atCapacity && heardSide && (settled || deck.audible) && (!fine || !!value)
+  // The sound follows the slider by a moment. Keep a click made in between and save
+  // once that setting is heard, instead of graying out the button on every move.
+  const [queued, setQueued] = useState<{ profile: MusicProfile; match: MatchComparison }>()
+  useLayoutEffect(() => {
+    if (!queued) return
+    const same = canChoose && queued.profile === playing && queued.match === match
+    if (same && !settled) return
+    setQueued(undefined)
+    if (same) save()
+  })
   function save() {
     if (!direction || !canChoose) return
+    if (!settled) return setQueued({ profile: playing, match })
     const music = sharing && roundMusic.size ? [...roundMusic] : undefined
     const choice: Session['choices'][number] = fine ? { direction, value, range, fineTune: true, music } : {
       direction, value, music,
@@ -902,7 +914,7 @@ export function Music({ session, update, correction, rawPreference, compensation
       </div>
       {onBalance && <div className="mu-exits">
         <button className="ghost mu-exit" onClick={deck.openGuide}>
-          <Icon name="music" size={17} /> Music &amp; playlist
+          <Icon name="music" size={17} /> Change music
         </button>
         {direction && <button className="ghost mu-exit"
           title={refining ? 'Keep any saved comparisons and skip this one.' : 'Keep saved choices and skip this round. You can resume later.'}

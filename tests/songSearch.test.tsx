@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { fileNumbers } from '../src/listening'
 import { SongChoice } from '../src/SongChoice'
-import { canSearchSongs, isPreview, loadPreview, parseSongs, previewIndex, searchPath, songSearch, type Song } from '../src/SongSearch'
+import { isPreview, loadPreview, parseSongs, previewIndex, searchPath, songSearch, type Song } from '../src/SongSearch'
 
 const audio = 'https://audio-ssl.itunes.apple.com/itunes-assets/a.m4a'
 const result = { kind: 'song', trackId: 7, trackName: 'Sorry', artistName: 'Justin Bieber', previewUrl: audio, trackViewUrl: 'https://music.apple.com/us/album/sorry/1?i=7' }
@@ -24,31 +24,34 @@ function answer(reply: (url: string) => Response) {
   return calls
 }
 
-test('song search is only offered where a tab can’t be shared', () => {
-  expect(canSearchSongs(chrome)).toBe(false)
+test('previews are open where a tab can’t be shared, and one link away where it can', () => {
+  const choice = (previewing = false) => renderToStaticMarkup(
+    <SongChoice add={() => {}} addPreview={async () => {}} previewing={previewing} captureTab={() => {}} />)
   for (const userAgent of ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 Version/18.5 Mobile/15E148 Safari/604.1',
     'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36',
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0',
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15']) {
-    expect(canSearchSongs({ ...chrome, userAgent })).toBe(true)
+    Object.defineProperty(globalThis, 'navigator', { value: { ...chrome, userAgent }, configurable: true, writable: true })
+    const search = choice()
+    expect(search).toContain('type="search"')
+    expect(search).toContain('Previews provided courtesy of iTunes')
+    expect(search).toContain('https://music.apple.com/us/song/1440829610')
+    expect(search).toContain('Choose music files')
+    expect(search).not.toContain('Or search 30-second previews')
+    expect(search).not.toContain('youtube.com/watch')
   }
-})
-
-test('the song choice shows either search or the tab option', () => {
-  const choice = () => renderToStaticMarkup(<SongChoice add={() => {}} addPreview={async () => {}} captureTab={() => {}} />)
-  const search = choice()
-  expect(search).toContain('type="search"')
-  expect(search).toContain('Previews provided courtesy of iTunes')
-  expect(search).toContain('https://music.apple.com/us/song/1440829610')
-  expect(search).toContain('Choose music files')
-  expect(search).not.toContain('youtube.com/watch')
 
   Object.defineProperty(globalThis, 'navigator', { value: chrome, configurable: true, writable: true })
   const tab = choice()
   expect(tab).toContain('Listen from a tab')
+  expect(tab).toContain('Or search 30-second previews')
   expect(tab).toContain('youtube.com/watch')
   expect(tab).not.toContain('type="search"')
-  expect(tab).not.toContain('iTunes')
+  // Someone already listening to previews comes back to them.
+  const back = choice(true)
+  expect(back).toContain('Listen from a tab')
+  expect(back).toContain('type="search"')
+  expect(back).not.toContain('youtube.com/watch')
 })
 
 test('results keep songs with a preview from Apple and drop repeats', () => {

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { canCaptureTab } from './liveMatch'
 import { picks } from './listening'
-import { canSearchSongs, SongSearch, type AddPreview } from './SongSearch'
+import { songSearchOn, SongSearch, type AddPreview } from './SongSearch'
 import { countMusic } from './traffic'
 import { Icon } from './ui'
 import './song-choice.css'
@@ -33,11 +33,11 @@ function PlaylistLink({ compact = false }: { compact?: boolean }) {
   </a>
 }
 
-function Recommendations({ tabCapture, addPreview }: { tabCapture: boolean; addPreview: AddPreview }) {
-  if (canSearchSongs()) return <aside className="song-aside">
-    <h2>Our top picks</h2>
-    <SongSearch add={addPreview} />
-    <PlaylistLink />
+function Recommendations({ tabCapture, previews, addPreview }: { tabCapture: boolean; previews: boolean; addPreview: AddPreview }) {
+  if (previews) return <aside className="song-aside is-previews">
+    <p className="eyebrow">30-second previews</p>
+    <SongSearch add={addPreview} autoFocus={tabCapture} titled />
+    {!tabCapture && <PlaylistLink />}
   </aside>
   return <aside className="song-aside">
     <p className="eyebrow">YouTube</p>
@@ -116,15 +116,23 @@ function SongMethods({ add, captureTab, resumeFiles, intro = false }: {
       {resumeFiles ? <button className="button primary" onClick={resumeFiles}>
         <Icon name="music" /> Return to files
       </button> : <SongPicker add={add} primary />}
-      {intro && <small className="song-drop">Drop files here to loop the same passage for a closer comparison.</small>}
+      {intro && captureTab && <small>Or drop them here.</small>}
     </div>
   </div>
+}
+
+// Your own music comes first where a whole song can play. Elsewhere the search is always open.
+function PreviewLink({ open, toggle }: { open: boolean; toggle: () => void }) {
+  return <button className="ghost song-previews" aria-expanded={open} onClick={toggle}>
+    <Icon name="search" size={17} /> Or search 30-second previews
+  </button>
 }
 
 export function MusicPrompt({ add, addPreview, captureTab, resumeFiles, ended, liveError }: {
   add: AddSongs; addPreview: AddPreview; captureTab: () => void; resumeFiles?: () => void; ended: boolean; liveError: string
 }) {
   const tabCapture = canCaptureTab() ? captureTab : undefined
+  const [searching, setSearching] = useState(false)
   return <SongArea add={add}>
     <div className="song-prompt">
       <div>
@@ -134,15 +142,17 @@ export function MusicPrompt({ add, addPreview, captureTab, resumeFiles, ended, l
       <PlaylistLink compact />
       <SongMethods add={add} captureTab={tabCapture} resumeFiles={resumeFiles} />
     </div>
-    {canSearchSongs() && <SongSearch add={addPreview} />}
+    {songSearchOn && tabCapture && <PreviewLink open={searching} toggle={() => setSearching(!searching)} />}
+    {songSearchOn && (searching || !tabCapture) && <SongSearch add={addPreview} autoFocus={searching} />}
     {liveError && <p className="dk-error" role="alert">{liveError}</p>}
   </SongArea>
 }
 
-export function SongChoice({ add, addPreview, back, captureTab, liveError }: {
-  add: AddSongs; addPreview: AddPreview; back?: () => void; captureTab?: () => void; liveError?: string
+export function SongChoice({ add, addPreview, previewing = false, back, captureTab, liveError }: {
+  add: AddSongs; addPreview: AddPreview; previewing?: boolean; back?: () => void; captureTab?: () => void; liveError?: string
 }) {
   const tabCapture = captureTab && canCaptureTab() ? captureTab : undefined
+  const [searching, setSearching] = useState(previewing)
   return <SongArea add={add} intro>
     <div className="song-start">
       {back ? <button className="ghost song-back" autoFocus onClick={back}>
@@ -160,10 +170,11 @@ export function SongChoice({ add, addPreview, back, captureTab, liveError }: {
       </div>
       <div className="song-actions">
         <SongMethods add={add} captureTab={tabCapture} intro />
-        {!tabCapture && <p className="song-note">{tabGuidance}</p>}
+        {!tabCapture ? <p className="song-note">{tabGuidance}</p>
+          : songSearchOn && <PreviewLink open={searching} toggle={() => setSearching(!searching)} />}
         {liveError && <p className="song-alert" role="alert">{liveError}</p>}
       </div>
     </div>
-    <Recommendations tabCapture={!!tabCapture} addPreview={addPreview} />
+    <Recommendations tabCapture={!!tabCapture} previews={songSearchOn && (searching || !tabCapture)} addPreview={addPreview} />
   </SongArea>
 }

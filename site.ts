@@ -45,7 +45,7 @@ const externalAssets: Bun.BunPlugin = {
   },
 }
 
-const staticAssets = ['_headers', 'autoeq-license.txt', 'manifest.webmanifest', 'mark.svg', 'github.svg', 'preview.png']
+const staticAssets = ['_headers', 'autoeq-license.txt', 'manifest.webmanifest', 'mark.svg', 'apple-touch-icon.png', 'github.svg', 'preview.png']
 const autoeqFiles: Record<'autoeq.txt' | 'autoeq.bin', string> = { 'autoeq.txt': 'autoeq.txt', 'autoeq.bin': 'autoeq.bin' }
 
 async function copyPublic() {

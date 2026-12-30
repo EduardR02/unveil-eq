@@ -162,13 +162,12 @@ export function Sessions({ title: heading, library, apply, headphones, close, op
         <Shape graph={graphFor(session)} />
         {editing === 'rename' ? <NameForm label="Rename session" submit="Save name" initial={title} taken={taken(id)} cancel={cancel}
           save={name => name === title ? cancel() : void run(renameSession(library, id, name), true, `#session-${id} .sn-rename`, 'Couldn’t rename the session.')} /> : <>
-          <button className="sn-pick" aria-current={open || undefined} onClick={() => open ? close() : void run(switchSession(library, entry))}>
+          <button className="sn-pick" aria-current={open || undefined} onClick={event => { if (single(event)) { if (open) close(); else void run(switchSession(library, entry)) } }}>
             {open && <span className="sn-current">Current session</span>}
-            <strong>{title}</strong>
-            {about && <span>{about}</span>}
+            <span className="sn-name"><strong>{title}</strong>{about && <span>{about}</span>}</span>
             <span className="sn-progress"><Progress session={session} /></span>
           </button>
-          {!open && !editing && tools}
+          {!editing && tools}
         </>}
       </div>
       {editing === 'delete' ? <div className="sn-confirm">
@@ -179,15 +178,14 @@ export function Sessions({ title: heading, library, apply, headphones, close, op
         </div>
       </div> : open && !editing && <>
         <div className="sn-actions">
-          <button className="ghost" onClick={headphones}><Icon name="headphones" size={17} />Starting sound</button>
+          <button className="ghost" onClick={headphones}><Icon name="headphones" size={16} />Starting sound</button>
           {session.choices.length > 0 && <button className="ghost" title="Start a copy with just your starting sound and sweep marks."
-            onClick={() => void run(retryBalance(library))}><Icon name="loop" size={17} />Retry Balance</button>}
+            onClick={() => void run(retryBalance(library))}><Icon name="loop" size={16} />Retry Balance</button>}
           <button className="ghost" onClick={() => {
             const next = duplicate(library)
             void run(next, true, `#session-${next.others[0].id} .sn-pick`)
           }}><Icon name="copy" size={16} />Duplicate</button>
-          <button className="ghost" onClick={() => saveFile(`${title.replace(/[^\p{L}\p{N} -]/gu, '_')}.json`, sessionJSON(entry))}><Icon name="download" size={17} />Download</button>
-          {tools}
+          <button className="ghost" onClick={() => saveFile(`${title.replace(/[^\p{L}\p{N} -]/gu, '_')}.json`, sessionJSON(entry))}><Icon name="download" size={16} />Download</button>
         </div>
         {recovery()}
       </>}

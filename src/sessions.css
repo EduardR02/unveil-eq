@@ -1,7 +1,7 @@
 /* The names, form and buttons stay in place while the list scrolls. */
-dialog:has(.sn) { width: min(660px, 100% - 28px); overflow: hidden }
+dialog:has(.sn) { width: min(724px, 100% - 28px); overflow: hidden }
 dialog[open]:has(.sn) { display: flex }
-.dialogBody:has(.sn) { --side: 18px; flex: 1; gap: 14px; padding-bottom: 14px }
+.dialogBody:has(.sn) { --side: 18px; --shape: 72px; --gap: 18px; flex: 1; gap: 14px; padding-bottom: 14px }
 .dialogBody:has(.sn) h2 { margin-right: auto }
 .sn-new { padding-inline: 16px 20px; white-space: nowrap }
 .sn {
@@ -19,39 +19,45 @@ dialog[open]:has(.sn) { display: flex }
 .sn-list li { --side-line: var(--muted); border-radius: 28px; transition: background-color .18s }
 .sn-list li[data-open] { --side-line: var(--mint-line); background: color-mix(in srgb, var(--mint-fill) calc(var(--tint) * .75), var(--panel)); margin-bottom: 6px }
 .sn-list li[data-editing='rename'] { background: var(--raise) }
-.sn-list li[data-editing='delete'] { --side-line: var(--danger); background: color-mix(in srgb, var(--danger-bg) 48%, var(--panel)) }
-.sn-row { position: relative; display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; align-items: center; gap: 0 16px; min-height: 68px; padding: 0 14px 0 var(--side) }
+.sn-list li[data-editing='delete'] { --side-line: var(--danger); background: color-mix(in srgb, var(--danger-bg) 52%, var(--panel)) }
+.sn-row { position: relative; display: grid; grid-template-columns: var(--shape) minmax(0, 1fr) auto; align-items: center; column-gap: var(--gap); min-height: 74px; padding: 0 14px 0 var(--side) }
+.sn-row .te-shape { width: var(--shape) }
 .sn-pick {
-  display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 1px; min-height: 0; padding: 13px 0; border-radius: 0;
-  background: none; text-align: left; font-size: 14.5px; font-weight: 500; color: var(--muted);
+  display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 4px; min-height: 0; padding: 14px 0; border-radius: 0;
+  background: none; text-align: left; font-size: 14.5px; font-weight: 500; line-height: 1.4; letter-spacing: 0; color: var(--muted);
 }
 .sn-pick::after { content: ''; position: absolute; inset: 0; border-radius: 28px }
 .sn-pick:active:not(:disabled) { scale: none }
 .sn-pick:focus-visible { outline: none }
 .sn-pick:focus-visible::after { outline: 2px solid var(--step-line); outline-offset: -2px }
-.sn-pick > strong {
+/* What it's called leads. The headphones follow on the same line where they fit. */
+.sn-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 12px; max-width: 100% }
+.sn-name strong {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 100%; overflow: hidden; overflow-wrap: anywhere;
-  color: var(--fg); font-size: 16.5px; font-weight: 680; letter-spacing: -.015em;
+  color: var(--fg); font-size: 16px; font-weight: 660; letter-spacing: -.015em;
 }
-.sn-current { color: var(--mint); font-size: 13.5px; font-weight: 650 }
-.sn-list li[data-open] .sn-pick { color: var(--soft) }
-.sn-progress { display: flex; flex-wrap: wrap; gap: 0 14px; font-variant-numeric: tabular-nums }
+.sn-progress { display: flex; flex-wrap: wrap; gap: 1px 14px; font-variant-numeric: tabular-nums }
 .sn-progress:empty { display: none }
-.sn-progress strong { font-size: 15.5px; font-weight: 720; color: var(--step) }
-.sn-tools { position: relative; z-index: 1; display: flex }
+.sn-progress strong { font-weight: 650; color: var(--step) }
+/* The open session has room for a larger name, and everything about it starts at the same edge. */
+.sn-current { color: var(--mint); font-size: 14px; font-weight: 600 }
+[data-open] .sn-pick { gap: 3px; padding: 18px 0 14px; color: var(--soft) }
+[data-open] .sn-name strong { font-size: 20px; font-weight: 700; line-height: 1.3; letter-spacing: -.025em }
+[data-open] .sn-progress { margin-top: 5px }
+[data-open] .sn-tools { position: absolute; top: 10px; right: 14px }
+.sn-tools { position: relative; z-index: 1; display: flex; margin-left: -12px }
 .sn-tools .icon { width: 40px }
-.sn-actions .sn-tools { margin-left: auto; margin-right: 6px }
 
-.sn-actions { display: flex; flex-wrap: wrap; gap: 0 2px; padding: 0 8px 10px }
-.sn-actions button { min-height: 42px; padding-inline: 10px; color: var(--soft); font-size: 14.5px }
-.sn-recover { display: grid; justify-items: start; gap: 10px; padding: 4px var(--side) 18px }
+.sn-actions { display: flex; flex-wrap: wrap; gap: 0 2px; padding: 0 14px 12px calc(var(--side) + var(--shape) + var(--gap) - 10px) }
+.sn-actions button { min-height: 40px; padding-inline: 10px; gap: 7px; color: var(--soft); font-size: 14px; font-weight: 550 }
+.sn-actions svg { opacity: .7 }
+.sn-recover { display: grid; justify-items: start; gap: 10px; padding: 4px var(--side) 18px calc(var(--side) + var(--shape) + var(--gap)) }
 .sn-recover p { font-size: 14px; color: var(--soft) }
 .sn-recover button { min-height: 40px }
 .sn-buttons { display: flex; justify-content: flex-end; gap: 8px }
-.sn-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 2px 14px 14px var(--side) }
-.sn-confirm > span { flex: 1 1 260px; color: var(--fg); font-size: 14.5px; line-height: 1.4 }
+.sn-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 2px 14px 16px calc(var(--side) + var(--shape) + var(--gap)) }
+.sn-confirm > span { flex: 1 1 260px; color: var(--fg); font-size: 14.5px; line-height: 1.4; text-wrap: balance }
 .sn-confirm button { min-height: 42px }
-.sn-confirm .danger { background: color-mix(in srgb, var(--danger) 24%, var(--danger-bg)) }
 .sn-form { display: grid; gap: 10px }
 .sn-form label { display: grid; gap: 8px; font-size: 15px; font-weight: 680 }
 .sn-form input { width: 100%; font-size: 16px }
@@ -66,23 +72,27 @@ dialog[open]:has(.sn) { display: flex }
   .sn-list li:not([data-open], [data-editing]):hover { --side-line: var(--mint-line); background: color-mix(in srgb, var(--mint-fill) calc(var(--tint) * .4), var(--panel)) }
   .sn-list .sn-pick:hover { background: none }
   .sn-list .sn-delete:hover { color: var(--danger) }
-  .sn-confirm .danger:hover { background: color-mix(in srgb, var(--danger) 34%, var(--danger-bg)) }
 }
 @media (max-width: 540px) {
-  .dialogBody:has(.sn) { --side: 12px }
+  .dialogBody:has(.sn) { --side: 12px; --shape: 44px; --gap: 12px }
   .sn-new { padding-inline: 12px 14px }
-  .sn-row { grid-template-columns: 44px minmax(0, 1fr); column-gap: 12px; padding-right: 12px }
+  .sn-row { grid-template-columns: var(--shape) minmax(0, 1fr); padding-right: 12px }
   /* The names make room for the buttons, and the counts run below them. */
   .sn-row .sn-tools { position: absolute; top: 5px; right: 6px }
-  .sn-list li:not([data-open]) .sn-pick > :not(.sn-progress) { max-width: calc(100% - 74px) }
-  .sn-progress { gap: 0 12px }
-  .sn-row .te-shape { width: 44px }
-  .sn-actions { display: grid; grid-template-columns: 1fr 1fr 40px; gap: 0; padding: 0 6px 8px 2px }
-  .sn-actions button { justify-content: flex-start; padding-inline: 10px 4px; white-space: nowrap }
-  .sn-actions .sn-tools { grid-area: 1 / 3 / span 2; flex-direction: column; margin: 0 }
+  li:not([data-open]) .sn-name { max-width: calc(100% - 74px) }
+  .sn-progress { gap: 1px 12px }
+  [data-open] .sn-name strong { font-size: 19px }
+  [data-open] .sn-row .sn-tools { top: 7px }
+  .sn-actions { display: grid; grid-template-columns: repeat(2, max-content); padding-right: 6px }
+  .sn-actions button { justify-content: flex-start; gap: 6px; padding-right: 4px; white-space: nowrap }
+  .sn-actions svg { width: 15px }
   .sn-tools .icon { justify-content: center; padding: 0 }
+}
+/* The names of the actions no longer fit beside their icons. */
+@media (max-width: 374px) {
+  .sn-actions svg { display: none }
 }
 @media (max-width: 359px) {
   .sn-new { padding-inline: 14px }
-  :is(.sn-new, .sn-actions > button) svg { display: none }
+  .sn-new svg { display: none }
 }

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Session, Stage } from './session'
-import { guidedCount } from './inference'
+import { Progress, progressOf } from './Progress'
 import { startingLabel } from './startingEQ'
 import { tryEQs } from './sharedSession'
 import { headphoneFamily } from './headphoneFamily'
@@ -33,22 +33,16 @@ const artwork = {
 export function Welcome({ session, title, go, choose, startOver, privacy, openEQs }: {
   session: Session; title: string; go: (stage: Stage) => void; choose: () => void; startOver: () => void; privacy?: () => void; openEQs?: () => void
 }) {
-  const { name, base, resume, marks, choices } = session
-  const rounds = guidedCount(choices)
-  const adjustments = choices.length - rounds
+  const { name, base, resume } = session
   const selected = !!name || !!base.length
   const imported = session.startingTarget === 'Imported'
-  const filters = session.manual?.length ?? 0
-  const hasProgress = !!resume && (marks.length > 0 || choices.length > 0 || filters > 0)
+  const hasProgress = !!resume && progressOf(session).length > 0
   const heading = /^Session \d+$/.test(title) ? 'Your headphone EQ' : title
   return <section className="start">
     <div className="start-setup">
       <h1>{hasProgress ? heading : <>Find your EQ <span>by ear</span></>}</h1>
       {hasProgress ? <p className="start-progress">
-        {!!marks.length && <span data-step="Sweep"><strong>{marks.length}</strong> Sweep {marks.length === 1 ? 'mark' : 'marks'}</span>}
-        {!!rounds && <span data-step="Balance"><strong>{rounds}</strong> Balance {rounds === 1 ? 'round' : 'rounds'}</span>}
-        {!!adjustments && <span data-step="Fine tune"><strong>{adjustments}</strong> fine {adjustments === 1 ? 'adjustment' : 'adjustments'}</span>}
-        {!!filters && <span data-step="Fine tune"><strong>{filters}</strong> manual {filters === 1 ? 'filter' : 'filters'}</span>}
+        <Progress session={session} />
       </p> : <>
         <p className="start-intro">Even a preset for your exact model can miss peaks and dips in the treble, because they depend on your ears and how your headphones fit. Here you find them by listening and correct them yourself.</p>
         <dl className="start-steps">

@@ -36,7 +36,7 @@ export function CopyLink({ id, name, compact = false }: { id: string; name: stri
 
 // The shape at a glance, on the same scale in every row.
 const reach = 8
-function Shape({ graph }: { graph: number[] }) {
+export function Shape({ graph }: { graph: number[] }) {
   const { line, area } = useMemo(() => {
     const line = graph.map((tenths, i) => `${i},${(-Math.max(-reach, Math.min(reach, tenths / 10))).toFixed(1)}`).join(' ')
     return { line, area: `0,0 ${line} ${graph.length - 1},0` }

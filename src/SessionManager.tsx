@@ -1,61 +1,114 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react'
 import { baseline, models } from './baseline'
-import { saveFile } from './session'
-import { Icon } from './ui'
+import { Progress } from './Progress'
+import { saveFile, type Session } from './session'
+import { sessionGraph } from './sharedSession'
 import { stale } from './sessionStore'
+import { deleteSession, duplicate, hasTuning, importSession, newSession, nextSessionTitle, recover, renameSession, retryBalance, sessionJSON, switchSession, type Entry, type Library } from './sessions'
 import { startingLabel } from './startingEQ'
-import { deleteSession, duplicate, importSession, newSession, nextSessionTitle, recover, retryBalance, sessionJSON, switchSession, type Library } from './sessions'
+import { Shape } from './TryEQs'
+import { Icon, Modal } from './ui'
 import './sessions.css'
 
 type Props = {
+  title: string
   library: Library
-  apply: (next: Library, stay?: boolean) => Promise<boolean>
+  apply: (next: Library, stay?: boolean) => Promise<boolean> // stay keeps the dialog open
   headphones: () => void
+  close: () => void
+  opening: boolean
   pending: boolean
   warning?: string
   damaged?: string
 }
+type Form = { kind: 'new' } | { kind: 'rename' | 'delete'; id: number }
 
-function selectName(input: HTMLInputElement | null) {
-  input?.select()
+const nameLimit = 100
+// The second half of a double-click can land on a button that has just moved under the pointer.
+const single = (event: MouseEvent) => event.detail < 2
+const graphs = new WeakMap<Session, number[]>()
+function graphFor(session: Session) {
+  let graph = graphs.get(session)
+  if (!graph) graphs.set(session, graph = sessionGraph(session))
+  return graph
 }
 
-function SessionAction({ icon, label, onClick, children }: {
-  icon: 'headphones' | 'loop' | 'rewind'; label: string; onClick: () => void; children: ReactNode
+// The headphones and starting EQ, unless the name already says it.
+function details({ title, session }: Entry) {
+  const label = session.base.length ? startingLabel(session) : ''
+  return [session.name, label].filter(text => text && !title.includes(text)).join(' · ') + (session.stereo ? ' · L/R locked' : '')
+}
+
+function NameForm({ label, visible, submit, initial, taken, save, cancel }: {
+  label: string; visible?: boolean; submit: string; initial: string; taken: (name: string) => boolean; save: (name: string) => void; cancel: () => void
 }) {
-  const hint = useId()
-  return <button className="ghost sessionAction" aria-label={label} aria-describedby={hint} onClick={onClick}>
-    <Icon name={icon} />
-    <span>{label}<small id={hint}>{children}</small></span>
-    <Icon name="next" size={16} />
-  </button>
+  const [draft, setDraft] = useState(initial)
+  const error = useId(), input = useRef<HTMLInputElement>(null)
+  useLayoutEffect(() => {
+    input.current!.focus()
+    input.current!.select()
+  }, [])
+  const name = draft.trim(), duplicated = taken(name)
+  function onSubmit(event: FormEvent) {
+    event.preventDefault()
+    if (name && !duplicated) save(name)
+  }
+  return <form className="sn-form" onSubmit={onSubmit}>
+    <label>{visible && <span>{label}</span>}
+      <input ref={input} type="text" required maxLength={nameLimit} autoComplete="off" aria-label={visible ? undefined : label} value={draft} aria-invalid={duplicated}
+        aria-describedby={duplicated ? error : undefined} onChange={event => setDraft(event.target.value)} />
+    </label>
+    {duplicated && <small id={error} role="alert">A session already has that name.</small>}
+    <div className="sn-buttons">
+      <button type="button" className="ghost" onClick={cancel}>Cancel</button>
+      <button type="submit" className="primary" disabled={!name || duplicated}>{submit}</button>
+    </div>
+  </form>
 }
 
-export function Sessions({ library, apply, headphones, pending, warning, damaged }: Props) {
+export function Sessions({ title: heading, library, apply, headphones, close, opening, pending, warning, damaged }: Props) {
   const { active, others } = library
-  const { session, legacyModel, title } = active
-  const { name, marks, choices, originalEQ } = session
-  const manualCount = session.manual?.length ?? 0
-  const reviews = session.reviews?.length ?? 0
-  const [form, setForm] = useState<'new' | 'rename' | 'delete'>()
-  const [returnTo, setReturnTo] = useState<typeof form>()
-  const [draft, setDraft] = useState('')
-  const nameError = useId()
+  const { session, legacyModel } = active
+  const { name, originalEQ } = session
+  const entries = useMemo(() => [active, ...others], [active, others])
+  const [form, setForm] = useState<Form>()
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [known, setKnown] = useState<string>()
   const file = useRef<HTMLInputElement>(null)
+  const body = useRef<HTMLDivElement>(null)
+  // Where the focus goes once the list has changed.
+  const focus = useRef<string>(undefined)
   const live = useRef(true)
   useLayoutEffect(() => {
     live.current = true
     return () => { live.current = false }
   }, [])
+  useLayoutEffect(() => {
+    if (!focus.current) return
+    const target = body.current?.closest('dialog')?.querySelector<HTMLElement>(focus.current)
+    focus.current = undefined
+    target?.focus()
+  })
   useEffect(() => {
     if (!legacyModel || legacyModel !== name || session.base.length || originalEQ?.base.length) return
     models().then(names => { if (names.includes(name)) setKnown(name) }, () => setError('Couldn’t check the old AutoEq model list.'))
   }, [name, legacyModel, session.base, originalEQ])
 
+  // Buttons stay enabled while a change is saved, or they would flicker and lose the focus.
+  const busy = pending || loading
+  async function run(next: Library, stay = false, target?: string, failed = '') {
+    if (busy) return
+    setError('')
+    if (await apply(next, stay)) {
+      if (!stay || !live.current) return
+      focus.current = target
+      setForm(undefined)
+    } else setError(failed)
+  }
+
   async function read(source?: File) {
+    if (busy) return
     setError('')
     setLoading(true)
     try {
@@ -66,114 +119,110 @@ export function Sessions({ library, apply, headphones, pending, warning, damaged
       }
       const next = source ? importSession(library, await source.text())
         : recover(library, { name, base: Array.from(await baseline(name)), startingTarget: 'AutoEq' })
-      if (live.current) apply(next)
+      if (live.current) void apply(next)
     } catch {
       setError(source ? 'Couldn’t import that file. Choose a session JSON saved from Unveil EQ.'
         : 'Couldn’t load the old AutoEq curve. Your session is unchanged.')
     } finally { setLoading(false) }
   }
 
-  function changeForm(next?: typeof form) {
+  function ask(next: Form) {
     setError('')
-    if (next === 'new') setDraft(nextSessionTitle(library))
-    if (next === 'rename') setDraft(title)
-    if (!next) setReturnTo(form)
     setForm(next)
   }
+  function cancel() {
+    if (!form) return
+    focus.current = form.kind === 'new' ? '.sn-new' : `#session-${form.id} .sn-${form.kind}`
+    setForm(undefined)
+  }
+  function remove(entry: Entry) {
+    const at = entries.indexOf(entry), next = entries[at + 1] ?? entries[at - 1]
+    void run(deleteSession(library, entry.id), true, next && entries.length > 2 ? `#session-${next.id} .sn-delete` : '.sn-new')
+  }
+  const taken = (id?: number) => (name: string) => entries.some(entry => entry.id !== id && entry.title === name)
+  const files = <input ref={file} type="file" hidden accept=".json,application/json" onChange={event => {
+    const source = event.target.files?.[0]
+    event.target.value = ''
+    if (source) void read(source)
+  }} />
 
-  const trimmed = draft.trim()
-  const duplicateTitle = !!trimmed && ((form === 'new' && title === trimmed) || others.some(entry => entry.title === trimmed))
-  return <fieldset className="sessions" disabled={pending || loading}>
-    {warning && <p role="alert">{warning} {warning !== stale && 'Download your session before leaving.'}</p>}
-    {damaged !== undefined && <button onClick={() => saveFile('original-session.json', damaged)}>
-      <Icon name="download" />Download original data
-    </button>}
-    {error && <p role="alert">{error}</p>}
-    {form === 'delete' ? <>
-      <h3>Delete “{title}”?</h3>
-      <p>This removes the session and its tuning from this browser. You can’t undo this.</p>
-      <div className="sessionButtons">
-        <button autoFocus onClick={() => changeForm()}>Cancel</button>
-        <button className="danger" onClick={() => apply(deleteSession(library, active.id), true).then(done => { if (done) changeForm() })}><Icon name="trash" />Delete session</button>
-      </div>
-    </> : form ? <form className="stack" onSubmit={async event => {
-      event.preventDefault()
-      if (!trimmed || duplicateTitle) return
-      setError('')
-      if (form === 'new') {
-        if (!await apply(newSession(library, trimmed))) setError('Couldn’t create the session.')
-      } else if (await apply({ ...library, active: { ...active, title: trimmed } }, true)) {
-        changeForm()
-      } else setError('Couldn’t rename the session.')
-    }}>
-      <label>{form === 'new' ? 'New session name' : 'Rename session'}
-        <input ref={selectName} autoFocus type="text" required value={draft} aria-invalid={duplicateTitle}
-          aria-describedby={duplicateTitle ? nameError : undefined} onChange={event => setDraft(event.target.value)} />
-      </label>
-      {duplicateTitle && <small id={nameError} role="alert">A session already has that name.</small>}
-      <div className="sessionButtons">
-        <button type="button" className="ghost" onClick={() => changeForm()}>Cancel</button>
-        <button type="submit" className="primary" disabled={!trimmed || duplicateTitle}>{form === 'new' ? 'Create session' : 'Save name'}</button>
-      </div>
-    </form> : <>
-      <div className="sessionCurrent">
-        <div className="sessionHeading">
-          <h3 className="eyebrow">Current session</h3>
-          <button className="ghost" autoFocus={returnTo === 'rename'} onClick={() => changeForm('rename')}>Rename</button>
-          <button className="ghost icon sessionDelete" aria-label="Delete" title="Delete session"
-            autoFocus={returnTo === 'delete'} onClick={() => changeForm('delete')}><Icon name="trash" /></button>
-        </div>
-        {others.length ? <label className="button sessionTitle sessionPicker">
-          <span aria-hidden>{title}</span><Icon name="chevron" />
-          <select aria-label="Switch session" value={active.id} onChange={event => {
-            const entry = others.find(item => item.id === Number(event.target.value))
-            if (entry) apply(switchSession(library, entry))
-          }}>
-            <option value={active.id}>{title}</option>
-            {others.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
-          </select>
-        </label> : <strong className="sessionTitle">{title}</strong>}
-        <small>
-          <strong>{marks.length}</strong> Sweep {marks.length === 1 ? 'mark' : 'marks'} · <strong>{choices.length}</strong> listening {choices.length === 1 ? 'choice' : 'choices'}
-          {reviews > 0 && <> · <strong>{reviews}</strong> Sweep {reviews === 1 ? 'check' : 'checks'}</>}
-          {manualCount > 0 && <> · <strong>{manualCount}</strong> manual {manualCount === 1 ? 'filter' : 'filters'}</>}
-        </small>
-        <div className="sessionButtons">
-          <button className="primary" autoFocus={returnTo === 'new'} onClick={() => changeForm('new')}><Icon name="plus" />New session</button>
-          <button onClick={() => apply(duplicate(library), true)}><Icon name="copy" size={16} />Duplicate</button>
-        </div>
-      </div>
-      <div className="sessionActions">
-        <SessionAction icon="headphones" label="Starting sound" onClick={headphones}>
-          {name && `${name} · `}{!name && !session.base.length ? 'Choose a headphone model and starting EQ.' : startingLabel(session)}
-          {session.startingTarget === 'Imported' && session.stereo && ' · L/R locked'}
-        </SessionAction>
-        <SessionAction icon="loop" label="Retry Balance" onClick={() => apply(retryBalance(library))}>
-          Start a copy with just your starting sound and sweep marks.
-        </SessionAction>
-        {originalEQ?.base.length ? <SessionAction icon="rewind" label="Open copy with previous EQ" onClick={() => apply(recover(library, originalEQ))}>
-          Restore the previous starting sound{originalEQ.name && ` for ${originalEQ.name}`} and keep your current {manualCount ? 'marks, listening choices and manual filters' : 'marks and listening choices'}.
-          {reviews > 0 && ' Sweep checks stay in this session.'}
-        </SessionAction> : known === name && <SessionAction icon="rewind" label="Reconstruct in a copy" onClick={() => read()}>
-          No previous EQ was saved. Try the old AutoEq curve for {name} with your current marks and choices. It may not match what you heard before.
-          {reviews > 0 && ' Sweep checks stay in this session.'}
-        </SessionAction>}
-      </div>
-      <div className="sessionFiles">
-        <h3>Session files</h3>
-        <small>{!warning && 'Sessions are saved in this browser. '}Files include settings and tuning, not music. Imports open as new sessions.</small>
-        <div className="sessionButtons">
-          <input ref={file} type="file" hidden accept=".json,application/json" onChange={event => {
-            const source = event.target.files?.[0]
-            event.target.value = ''
-            if (source) read(source)
-          }} />
-          <button className="ghost" onClick={() => file.current?.click()}><Icon name="upload" size={16} />Import session</button>
-          <button className="ghost" onClick={() => saveFile(`${title.replace(/[^\p{L}\p{N} -]/gu, '_')}.json`, sessionJSON(active))}>
-            <Icon name="download" size={16} />Download session
+  function row(entry: Entry) {
+    const { id, title, session } = entry, open = entry === active
+    const editing = form && form.kind !== 'new' && form.id === id ? form.kind : undefined
+    const about = details(entry)
+    // Without other sessions, deleting an empty one would only bring up another.
+    const removable = entries.length > 1 || hasTuning(session)
+    const tools = <div className="sn-tools">
+      <button className="icon ghost sn-rename" aria-label={`Rename ${title}`} title="Rename" onClick={() => ask({ kind: 'rename', id })}><Icon name="pencil" size={17} /></button>
+      {removable && <button className="icon ghost sn-delete" aria-label={`Delete ${title}`} title="Delete"
+        onClick={event => { if (hasTuning(session)) ask({ kind: 'delete', id }); else if (single(event)) remove(entry) }}><Icon name="trash" size={17} /></button>}
+    </div>
+    return <li key={id} id={`session-${id}`} data-open={open || undefined} data-editing={editing}>
+      <div className="sn-row">
+        <Shape graph={graphFor(session)} />
+        {editing === 'rename' ? <NameForm label="Rename session" submit="Save name" initial={title} taken={taken(id)} cancel={cancel}
+          save={name => name === title ? cancel() : void run(renameSession(library, id, name), true, `#session-${id} .sn-rename`, 'Couldn’t rename the session.')} /> : <>
+          <button className="sn-pick" aria-current={open || undefined} onClick={() => open ? close() : void run(switchSession(library, entry))}>
+            {open && <span className="sn-current">Current session</span>}
+            <strong>{title}</strong>
+            {about && <span>{about}</span>}
+            <span className="sn-progress"><Progress session={session} /></span>
           </button>
-        </div>
+          {!open && !editing && tools}
+        </>}
       </div>
-    </>}
-  </fieldset>
+      {editing === 'delete' ? <div className="sn-confirm">
+        <span id={`delete-${id}`}>Delete this session? You can’t undo this.</span>
+        <div className="sn-buttons">
+          <button className="ghost" autoFocus aria-describedby={`delete-${id}`} onClick={cancel}>Cancel</button>
+          <button className="danger" onClick={event => { if (single(event)) remove(entry) }}>Delete</button>
+        </div>
+      </div> : open && !editing && <>
+        <div className="sn-actions">
+          <button className="ghost" onClick={headphones}><Icon name="headphones" size={17} />Starting sound</button>
+          {session.choices.length > 0 && <button className="ghost" title="Start a copy with just your starting sound and sweep marks."
+            onClick={() => void run(retryBalance(library))}><Icon name="loop" size={17} />Retry Balance</button>}
+          <button className="ghost" onClick={() => {
+            const next = duplicate(library)
+            void run(next, true, `#session-${next.others[0].id} .sn-pick`)
+          }}><Icon name="copy" size={16} />Duplicate</button>
+          <button className="ghost" onClick={() => saveFile(`${title.replace(/[^\p{L}\p{N} -]/gu, '_')}.json`, sessionJSON(entry))}><Icon name="download" size={17} />Download</button>
+          {tools}
+        </div>
+        {recovery()}
+      </>}
+    </li>
+  }
+
+  function recovery(): ReactNode {
+    const filters = !!session.manual?.length
+    const checks = session.reviews?.length ? ' Sweep checks stay in this session.' : ''
+    if (originalEQ?.base.length) return <div className="sn-recover">
+      <p>Restore the previous starting sound{originalEQ.name && ` for ${originalEQ.name}`} and keep your current {filters ? 'marks, listening choices and manual filters' : 'marks and listening choices'}.{checks}</p>
+      <button onClick={() => void run(recover(library, originalEQ))}><Icon name="rewind" size={17} />Open copy with previous EQ</button>
+    </div>
+    return known === name && <div className="sn-recover">
+      <p>No previous EQ was saved. Try the old AutoEq curve for {name} with your current marks and choices. It may not match what you heard before.{checks}</p>
+      <button onClick={() => void read()}><Icon name="rewind" size={17} />Reconstruct in a copy</button>
+    </div>
+  }
+
+  return <Modal title={heading} close={close} back={form && cancel} action={!opening &&
+    <button className="primary sn-new" disabled={form?.kind === 'new'} onClick={() => ask({ kind: 'new' })}><Icon name="plus" size={17} />New session</button>}>
+    {opening ? <p role="status">Loading sessions…</p> : <div className="sn" ref={body} aria-busy={busy}>
+      {warning && <p role="alert">{warning} {warning !== stale && 'Download your session before leaving.'}</p>}
+      {damaged !== undefined && <button onClick={() => saveFile('original-session.json', damaged)}>
+        <Icon name="download" />Download original data
+      </button>}
+      {error && <p role="alert">{error}</p>}
+      {form?.kind === 'new' && <NameForm label="New session name" visible submit="Create session" initial={nextSessionTitle(library)} taken={taken()} cancel={cancel}
+        save={name => void run(newSession(library, name), false, undefined, 'Couldn’t create the session.')} />}
+      <ul className="sn-list scrolls">{entries.map(row)}</ul>
+      <div className="sn-foot">
+        {!warning && <small>Sessions are saved in this browser.</small>}
+        {files}
+        <button className="ghost" onClick={() => file.current?.click()}><Icon name="upload" size={17} />Import session</button>
+      </div>
+    </div>}
+  </Modal>
 }

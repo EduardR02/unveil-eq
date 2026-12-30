@@ -101,6 +101,25 @@ export function ownGraph({ base, choices, manual }: Session): number[] | null {
   return graph.some(tenths => tenths !== graph[0]) ? graph : null
 }
 
+const smooth = OCT / 6
+// Everything a saved session plays, smoothed for a small picture. Marks can be narrower than its steps.
+export function sessionGraph(session: Session): number[] {
+  const { choices, manual, upperHz, fit } = session
+  const { correction, compensation } = reviewedLayers(session, undefined, upperHz)
+  const played = add(correction, limitEQ(add(preference(choices), compensation), upperHz))
+  const gain = createManualLayer(fit.rate)(manual ?? []).gain
+  const curve = gain ? add(played, gain) : played
+  return toGraph(curve.map((_, i) => {
+    let sum = 0, weight = 0
+    for (let j = Math.max(0, i - smooth); j <= Math.min(curve.length - 1, i + smooth); j++) {
+      const share = 1 + smooth - Math.abs(i - j)
+      sum += share * curve[j]
+      weight += share
+    }
+    return sum / weight
+  }))
+}
+
 // How differently two graphs shape the sound, in dB. Overall gain doesn't count.
 export function graphDistance(a: number[], b: number[]) {
   let sum = 0, squares = 0

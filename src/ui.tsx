@@ -26,6 +26,7 @@ const paths = {
   peak:'M2 18c7 0 6-13 10-13s3 13 10 13',dip:'M2 6c7 0 6 13 10 13s3-13 10-13',
   people:'M9 11.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8M2 20.5a7 7 0 0 1 14 0M16 3.9a4 4 0 0 1 0 7.2M18.5 14.6a7 7 0 0 1 3.5 5.9',
   heart:'M12 20.5l-7.8-7.7a4.9 4.9 0 0 1 7-6.9l.8.8.8-.8a4.9 4.9 0 0 1 7 6.9Z',
+  pencil:'M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.5 4 20M14 6.5l3 3',
   trash:'M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3M10 10v7m4-7v7',
   info:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v5m0-9v.25',
   skip:'M5 5l11 7-11 7ZM19 5v14', search: 'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0M21 21l-5.2-5.2',
@@ -42,7 +43,8 @@ export function reveal(id: string) {
     block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
   }))
 }
-export function Modal({title, close, children}: {title:string; close:()=>void; children:ReactNode}) {
+// `back` leaves a form inside the dialog. Escape and the phone's back button do that before they close it.
+export function Modal({title, close, back, action, children}: {title:string; close:()=>void; back?:()=>void; action?:ReactNode; children:ReactNode}) {
   const ref = useRef<HTMLDialogElement>(null)
   const backdrop = useRef(false)
   useLayoutEffect(() => {
@@ -52,14 +54,20 @@ export function Modal({title, close, children}: {title:string; close:()=>void; c
     return () => dialog.close()
   }, [])
   return <dialog aria-label={title} ref={ref}
-    onCancel={event => { event.preventDefault(); event.stopPropagation(); close() }}
+    onCancel={event => {
+      if (event.target !== event.currentTarget) return // A dismissed file picker sends the same event.
+      event.preventDefault()
+      event.stopPropagation()
+      ;(back ?? close)()
+    }}
+    onKeyDown={event => { if (back && event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); back() } }}
     onPointerDown={e => { backdrop.current = e.target === ref.current }}
     onClick={e => {
       const fromBackdrop = backdrop.current
       backdrop.current = false
       if (fromBackdrop && e.target === ref.current) close()
     }}><div className="dialogBody stack">
-    <div className="row"><h2>{title}</h2><button className="icon" aria-label="Close" onClick={close}><Icon name="close" /></button></div>{children}
+    <div className="row"><h2>{title}</h2>{action}<button className="icon" aria-label="Close" onClick={close}><Icon name="close" /></button></div>{children}
   </div></dialog>
 }
 

@@ -475,7 +475,9 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
           active={(studio === 'open' || trying) && !dialog && (visible || player.playingLive)} />
       </div>}
     </main>
-    {dialog && <Modal key={dialog} title={trying && dialog === 'headphones' ? 'Your headphones' : titles[dialog]} close={close}>
+    {dialog === 'sessions' ? <Sessions {...{ library, apply, opening, pending, warning, close }} title={titles.sessions} damaged={store.damaged}
+      headphones={() => openDialog('headphones')} />
+    : dialog && <Modal key={dialog} title={trying && dialog === 'headphones' ? 'Your headphones' : titles[dialog]} close={close}>
       {dialog === 'guide' && visible && <><Guide />{output}</>}
       {dialog === 'headphones' && trying ? <div className="starting-sound"><ModelPicker selected={model ?? ''} choose={chooseModel} imported={false} tuning={false} keeps={!keepsNothing(session)} /></div>
         : dialog === 'headphones' && <StartingSound key={device} session={session} update={update} dialog={{ changeDevice, switchStartingEQ, close }} />}
@@ -495,9 +497,6 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
           <p>If you publish an EQ, everyone can see it with its name, your nickname and your headphone model. A cookie with a random ID lets you edit or delete it from this browser. With the same cookie, we store which published EQs this browser played, liked or reported, so each counts once.</p>
         </div>
       </details>}
-      {dialog === 'sessions' && (opening ? <p role="status">Loading sessions…</p>
-        : <Sessions {...{ library, apply, pending, warning }} damaged={store.damaged}
-          headphones={() => openDialog('headphones')} />)}
     </Modal>}
   </>
 }

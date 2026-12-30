@@ -33,6 +33,15 @@ export function useKnownModel(name: string) {
   return checked?.name !== name ? null : checked.known ? name : ''
 }
 
+// New headphones are at the end of the file. The rest is already in this order.
+export function alphabetical(list: string[]) {
+  return list.sort((a, b) => {
+    a = a.toLowerCase()
+    b = b.toLowerCase()
+    return a < b ? -1 : a > b ? 1 : 0
+  })
+}
+
 export type ModelEntry = { name: string; text: string; edges: Set<number> }
 
 export function indexModels(list: readonly string[]): ModelEntry[] {
@@ -58,10 +67,12 @@ export function matchModels(entries: readonly ModelEntry[], query: string, limit
   if (!terms.length) return []
   // Match HD600 as well as HD 600, and tolerate punctuation in model numbers.
   // Whole words come first, so HD 600 finds the Sennheiser before the AH-D600.
-  const ranked: string[][] = Array.from({ length: 2 * terms.length + 1 }, () => [])
+  // A space inside a word doesn't count against it, so he 600 finds the HE600.
+  const ranked: string[][] = Array.from({ length: 2 * terms.length + 1 }, () => []), joined = terms.join('')
   for (const entry of entries) {
     if (terms.every(term => entry.text.includes(term))) {
-      ranked[terms.reduce((sum, term) => sum + looseness(entry, term), 0)].push(entry.name)
+      const together = looseness(entry, joined), apart = terms.reduce((sum, term) => sum + looseness(entry, term), 0)
+      ranked[together < 2 ? Math.min(together, apart) : apart].push(entry.name)
     }
   }
   return ranked.flat().slice(0, limit)
@@ -74,7 +85,7 @@ export function ModelPicker({ selected, choose, imported, tuning = true, load = 
   const [list, setList] = useState<string[]>([])
   const [query, setQuery] = useState('')
   const [failed, setFailed] = useState(false)
-  useEffect(() => { load().then(setList).catch(() => setFailed(true)) }, [])
+  useEffect(() => { load().then(names => setList(alphabetical(names))).catch(() => setFailed(true)) }, [])
   const entries = useMemo(() => indexModels(list), [list])
   const hits = useMemo(() => matchModels(entries, query), [entries, query])
   return <div className="preset-search">

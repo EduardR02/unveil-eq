@@ -19,7 +19,7 @@
   /* A and B at equal lightness, so neither side of a comparison looks stronger. */
   --a-fill: #76dcba; --b-fill: #ffabc5;
   --on: #0b0d11; --tint: 18%;
-  --warn: #f0a596; --guard: #b3bfd0; --danger: #ffb1a7; --danger-bg: #3a2226;
+  --warn: #f0a596; --guard: #b3bfd0; --danger: #ffb1a7; --danger-bg: #3a2226; --danger-fill: #ff6f64; --on-danger: var(--on);
   --menu: #191d25; --well: var(--panel); --picked: var(--lift); --wash: #ffffff0c; --edge: #5d6876;
   --wave: #64707e; --wave-far: #4a5563; --spectrum: none; --veil: #06070acc; --veiled: #07080b;
   --shade: 0 18px 50px -12px #000; --pop: 0 24px 70px -8px #000, 0 0 0 1px #ffffff12;
@@ -47,7 +47,7 @@
   --balance: #175a94; --balance-line: #2f8dd6; --balance-fill: #8fcdff;
   --lilac: #5143ae; --lilac-line: #8074ea; --lilac-fill: #c0bbff;
   --a-fill: #6bdcb7; --b-fill: #ffb1ca; --tint: 32%;
-  --warn: #95401f; --guard: #94a0b6; --danger: #9b2c22; --danger-bg: #f8dcd8;
+  --warn: #95401f; --guard: #94a0b6; --danger: #9b2c22; --danger-bg: #f8dcd8; --danger-fill: #c93328; --on-danger: #fff;
   --menu: #fff; --well: #e4e2ee; --picked: #fff; --wash: #221b3a0c; --edge: #8a869b;
   --wave: #9c99ad; --wave-far: #c2bfcf; --spectrum: brightness(.62); --veil: #2b28388c; --veiled: #84818d;
   --shade: 0 16px 40px -16px #3b355a4d; --pop: 0 24px 60px -14px #2f2a4a59, 0 0 0 1px #221b3a12;
@@ -108,6 +108,9 @@ button, .button {
 }
 button:active:not(:disabled), .button:active { scale: .975 }
 .primary { background: var(--step-fill); color: var(--on); font-weight: 720 }
+/* As solid as the primary button, so it never looks switched off. */
+.danger { background: var(--danger-fill); color: var(--on-danger); font-weight: 720 }
+.danger:active:not(:disabled) { background-color: color-mix(in srgb, var(--danger-fill) 78%, #000) }
 .github { width: 20px; height: 20px; background: var(--soft); mask: center / contain no-repeat }
 .icon { width: 44px; padding: 0; flex: none }
 .ghost { background: transparent; color: var(--muted); padding-inline: 14px }
@@ -257,7 +260,6 @@ dialog::backdrop { background: var(--veil) }
 .dialogBody > .row:first-child { margin-top: -4px }
 .dialogBody h3 + p { margin-top: -10px }
 .dialogBody .notice { margin: 0 }
-.dialogBody .danger { color: var(--danger); background: var(--danger-bg) }
 
 .guideExamples { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
 .guideExamples button:first-child, .guideExamples small { grid-column: 1 / -1 }
@@ -335,6 +337,7 @@ input[aria-invalid='true'] { box-shadow: inset 0 0 0 1.5px var(--warn) }
   :where(button, .button):not(:disabled):hover { background-color: var(--lift) }
   .ghost:not(:disabled):hover { color: var(--fg); background-color: var(--wash) }
   .primary:not(:disabled):hover { background-color: color-mix(in srgb, var(--step-fill) 82%, var(--fg)) }
+  .danger:not(:disabled):hover:not(:active) { background-color: color-mix(in srgb, var(--danger-fill) 82%, var(--fg)) }
   .seg button:not(:disabled):not([aria-pressed='true']):hover { color: var(--fg); background-color: var(--wash) }
   .masthead nav button:not([aria-current]):hover { color: var(--step); background-color: color-mix(in srgb, var(--step-fill) 8%, transparent) }
 }

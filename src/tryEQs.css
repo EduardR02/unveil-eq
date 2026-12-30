@@ -77,7 +77,7 @@
 .te-like[aria-pressed='true'] svg { fill: currentColor }
 
 .te-actions { display: flex; align-items: center; gap: 4px; padding: 0 7px 12px 12px }
-.te-actions:has(.te-danger) { flex-wrap: wrap; gap: 8px }
+.te-actions:has(.danger) { flex-wrap: wrap; gap: 8px }
 .te-actions > span { flex: 1 1 150px; padding-left: 6px; text-wrap: balance; font-size: 14px; line-height: 1.4 }
 .te-actions button { min-height: 40px; font-size: 14px }
 .te-actions .icon { width: 40px; margin-left: auto }
@@ -87,7 +87,6 @@
 .te-actions .te-link { flex: 1 0 100%; order: 1; margin-right: 5px }
 .te-reported { flex: none; display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding-right: 11px; color: var(--soft) }
 .te-use { background: var(--side-fill); color: var(--on); font-weight: 700 }
-.te-danger { background: var(--danger-bg); color: var(--danger) }
 .te-link { flex: 1 1 200px }
 
 .te-more { display: flex; justify-content: center; margin-block: 4px }
@@ -117,7 +116,6 @@
   .te .te-pick:hover { background: none }
   .te .te-use:hover { background: color-mix(in srgb, var(--side-fill) 82%, #fff) }
   :is(.te, .te-publish, .te-published) .primary:not(:disabled):hover { background: color-mix(in srgb, var(--step-fill) 82%, #fff) }
-  .te .te-danger:not(:disabled):hover { background: color-mix(in srgb, var(--danger-bg) 88%, var(--danger)) }
   .te .te-model:hover { background: color-mix(in srgb, var(--step-fill) var(--tint), transparent) }
   .te .te-others:hover { background: none; color: var(--fg) }
   .te-sort:hover { color: var(--fg) }

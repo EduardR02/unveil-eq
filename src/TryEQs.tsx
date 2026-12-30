@@ -329,7 +329,7 @@ export function TryEQs({ model, own, linked, tried, sweep, headphone, setHeadpho
         {asking ? <>
           <span>{asking === 'delete' ? 'Delete this EQ? Its link will stop working.' : 'Report this EQ?'}</span>
           <button className="ghost" autoFocus onClick={e => { cancelled.current = !e.detail; setAsking(null) }}>Cancel</button>
-          <button className="te-danger" disabled={busy} onClick={e => confirm(id, !e.detail)}>{asking === 'delete' ? 'Delete' : 'Report'}</button>
+          <button className="danger" disabled={busy} onClick={e => confirm(id, !e.detail)}>{asking === 'delete' ? 'Delete' : 'Report'}</button>
         </> : <>
           <button className="te-use" title={`Open it as a new session${sweep ? ' with your sweep marks' : ''}`} onClick={() => use(tried)}>Use this EQ</button>
           {id && <CopyLink {...{ id, name }} compact />}

@@ -3,7 +3,7 @@ import { diamondSource, hasDiamond } from './diamond'
 import { ModelPicker, useModelName } from './ModelPicker'
 import { readEQFile } from './musicProfile'
 import type { Session, Update } from './session'
-import { hasWork } from './sessions'
+import { hasWork, keepsNothing } from './sessions'
 import { diamondPreset, importedPreset, modelPreset, replaceStartingEQ, restorablePreset, startingLabel, type StartingPreset } from './startingEQ'
 import { assets, countAction } from './traffic'
 import { Icon } from './ui'
@@ -200,7 +200,7 @@ export function StartingSound({ session, update, dialog }: Props) {
   const hint = savedDiamond ? 'Restores your saved EQ.' : diamondHint[status]
   return <div className="starting-sound">
     {choosing ? <>
-      <ModelPicker selected={model || ''} choose={choose} imported={imported} />
+      <ModelPicker selected={model || ''} choose={choose} imported={imported} keeps={!keepsNothing(session)} />
       {search && !model && <button onClick={() => setSearch(false)}>Back</button>}
     </> : <>
       <div className="preset-model">

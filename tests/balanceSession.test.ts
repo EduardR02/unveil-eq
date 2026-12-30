@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { focusDirection, preference, propose, rangeDirection } from '../src/inference'
 import { decodeSession, fresh, key, load, type Session } from '../src/session'
-import { duplicate, editSession, importSession, initialLibrary, sessionJSON } from '../src/sessions'
+import { retryBalance, editSession, importSession, initialLibrary, sessionJSON } from '../src/sessions'
 import { openSessions } from '../src/sessionStore'
 
 test('Balance resumes and undoes the same measurements across legacy choices, manual edits and changed limits', () => {
@@ -32,7 +32,7 @@ test('Retry Balance reuses a saved Sweep without changing the original tuning', 
     choices: [{ direction: focusDirection('low', 1), value: -0.5, balance: { version: 3, tracks: [3] } }] }
   const empty = initialLibrary(fresh())
   const original = importSession(empty, sessionJSON(initialLibrary(saved).active))
-  const retry = duplicate(original, true)
+  const retry = retryBalance(original)
   const { choices, seed, upperHz } = retry.active.session
   expect(choices).toEqual([])
   const first = propose(choices, seed, upperHz)

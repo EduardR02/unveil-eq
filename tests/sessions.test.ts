@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { focusDirection, preference } from '../src/inference'
 import { decodeSession, fresh, isUuidV4, key, load, type Session } from '../src/session'
-import { changeModel, changeStartingEQ, deleteActive, duplicate, editSession, finishOpening, hasWork, importSession, initialLibrary, newSession, nextSessionTitle, recover, sessionJSON, switchSession, type Library } from '../src/sessions'
+import { changeModel, changeStartingEQ, deleteSession, duplicate, editSession, finishOpening, hasTuning, hasWork, importSession, initialLibrary, newSession, nextSessionTitle, recover, renameSession, retryBalance, sessionJSON, switchSession, type Library } from '../src/sessions'
 import { coalesceSave, openSessions, stale, writeFailed, writer } from '../src/sessionStore'
 import { modelPreset, replaceStartingEQ } from '../src/startingEQ'
 import { remember, undo } from '../src/sweep-history'
@@ -36,10 +36,98 @@ test('the suggested session name avoids collisions with both active and saved na
   expect(copy.others[0]).toEqual(library.active)
 })
 
+test('a deleted session frees its name, and names start over with a number after Zither', () => {
+  let library = newSession(initialLibrary({ ...fresh(), name: 'A pair' }), 'Aria')
+  library = newSession(newSession(library, 'Ballad'), 'Cadence')
+  expect(nextSessionTitle(library)).toBe('Duet')
+  library = deleteSession(library, library.others.find(entry => entry.title === 'Ballad')!.id)
+  expect(nextSessionTitle(library)).toBe('Ballad')
+  for (let i = 0; i < 24; i++) library = newSession(library, nextSessionTitle(library))
+  expect(library.active.title).toBe('Zither')
+  library = newSession(library, nextSessionTitle(library))
+  expect(library.active.title).toBe('Aria (2)')
+  expect(nextSessionTitle(library)).toBe('Ballad (2)')
+  expect(new Set([library.active, ...library.others].map(entry => entry.id)).size).toBe(library.others.length + 1)
+})
+
+test('deleting another session leaves the open one untouched, and deleting the open one opens the last used', () => {
+  let library = initialLibrary(tuned())
+  library = newSession(newSession(library, 'Second'), 'Third')
+  const [second, first] = library.others
+  const without = deleteSession(library, second.id)
+  expect(without.active).toBe(library.active)
+  expect(without.others).toEqual([first])
+  expect(deleteSession(library, library.active.id)).toEqual({ active: second, others: [first] })
+  const last = deleteSession(initialLibrary(tuned()), 1)
+  expect(last.others).toEqual([])
+  expect(last.active.title).toBe('Aria')
+  expect(hasTuning(last.active.session)).toBe(false)
+})
+
+test('any session can be renamed without changing its tuning or the order', () => {
+  const library = newSession(initialLibrary(tuned()), 'Second')
+  const renamed = renameSession(library, 1, 'Evening')
+  expect(renamed.active).toBe(library.active)
+  expect(renamed.others).toEqual([{ ...library.others[0], title: 'Evening' }])
+  expect(renamed.others[0].session).toBe(library.others[0].session)
+  expect(renameSession(library, library.active.id, 'Late').active.session).toBe(library.active.session)
+})
+
+test('a duplicate stays beside the open session, and names of copies don’t chain', () => {
+  const library = initialLibrary(tuned())
+  const first = duplicate(library)
+  expect(first.active).toBe(library.active)
+  expect(first.others[0].title).toBe('A pair · Copy')
+  expect(duplicate(first).others[0].title).toBe('A pair · Copy (2)')
+  expect(duplicate(switchSession(first, first.others[0])).others[0].title).toBe('A pair · Copy (2)')
+  const retry = retryBalance(library)
+  expect(retry.active.title).toBe('A pair · Balance')
+  expect(retryBalance(retry).active.title).toBe('A pair · Balance (2)')
+  const unnamed = initialLibrary({ ...tuned(), name: '' })
+  const imported = changeStartingEQ(unnamed, { name: '', base: focusDirection('low', 1), startingTarget: 'Imported' }, false)
+  expect(imported.active.title).toBe('Aria · Imported EQ')
+  expect(changeStartingEQ({ ...imported, active: { ...imported.active, session: { ...tuned(), name: '' } } }, modelPreset(''), false).active.title).toBe('Aria · No starting EQ')
+})
+
+test('looking for the right model before tuning keeps one session, but never drops a tuning or an imported EQ', () => {
+  const empty = initialLibrary(fresh())
+  const named = editSession(empty, modelPreset('HD 600'))
+  const other = changeModel(named, 'HD 650', false)
+  expect(other.others).toEqual([])
+  expect(other.active).toMatchObject({ id: 1, title: 'Aria', session: { name: 'HD 650', base: [] } })
+  const model = initialLibrary({ ...fresh(), name: 'HD 600', base: focusDirection('low', 1), startingTarget: 'Diamond' })
+  expect(changeModel(model, 'HD 650', true)).toMatchObject({ active: { title: 'HD 650', session: { base: [], resume: 'Sweep' } }, others: [] })
+  expect(changeModel(renameSession(model, 1, 'Desk'), 'HD 650', false).active.title).toBe('Desk')
+  for (const session of [tuned(), { ...fresh(), name: 'HD 600', base: focusDirection('low', 1), startingTarget: 'Imported' as const },
+    { ...fresh(), name: 'HD 600', originalEQ: { name: 'HD 600', base: focusDirection('low', 1) } }]) {
+    const library = initialLibrary(session)
+    expect(changeModel(library, 'HD 650', false).others).toEqual([library.active])
+  }
+})
+
+test('starting over or importing reuses an empty session only if nobody named or set it up', () => {
+  const empty = initialLibrary({ ...fresh(), name: 'HD 600' })
+  expect(newSession(empty, '')).toMatchObject({ active: { id: 1, title: 'Aria' }, others: [] })
+  expect(importSession(empty, sessionJSON(initialLibrary(tuned()).active)).others).toEqual([])
+  expect(newSession(empty, 'Desk').others).toEqual([empty.active])
+  for (const kept of [renameSession(empty, 1, 'Desk'), initialLibrary(tuned()), editSession(empty, { settings: { ...fresh().settings, delay: 300 } }),
+    editSession(empty, { upperHz: 12000 }), editSession(empty, { manual: [{ type: 'PK', freq: 100, gain: 1, q: 1, enabled: false }] })]) {
+    expect(newSession(kept, '').others).toEqual([kept.active])
+  }
+})
+
+test('a new model chosen while sessions are still loading gets a free name', () => {
+  const active = initialLibrary({ ...fresh(), name: 'HD 600' }).active
+  const loaded = { active, others: [{ ...initialLibrary(tuned()).active, id: 2, title: 'HD 650' }] }
+  const merged = finishOpening(loaded, changeModel({ active, others: [] }, 'HD 650', false))
+  expect(merged.active).toMatchObject({ id: 1, title: 'HD 650 (2)' })
+  expect(merged.others).toBe(loaded.others)
+})
+
 test('Retry Balance starts from the same Sweep with independent undo and no guided or manual choices', () => {
   const source = tuned()
   const library = initialLibrary(source)
-  const retry = duplicate(library, true)
+  const retry = retryBalance(library)
   const session = retry.active.session
   expect(isUuidV4(session.researchId)).toBe(true)
   expect(session.researchId).not.toBe(source.researchId)
@@ -47,7 +135,7 @@ test('Retry Balance starts from the same Sweep with independent undo and no guid
   const revised = editSession(retry, { ...undo(session), choices: [{ direction: focusDirection('high', 1), value: 1 }] })
   expect(revised.active.session.marks).toEqual([])
   expect(switchSession(revised, revised.others[0]).active.session).toEqual(tuned())
-  expect(deleteActive(revised).active.session).toEqual(tuned())
+  expect(deleteSession(revised, revised.active.id).active.session).toEqual(tuned())
 })
 
 test('a v1 untagged starting curve and manual finish migrate once and downloads import as a new named session', () => {
@@ -73,12 +161,12 @@ test('session files and independent duplicates keep manual filters, but Retry Ba
   expect(isUuidV4(restored.active.session.researchId)).toBe(true)
   expect(restored.active.session.researchId).not.toBe(source.researchId)
   expect(restored.active.session).toEqual({ ...source, researchId: restored.active.session.researchId })
-  const copy = duplicate(restored)
-  expect(copy.active.session.researchId).not.toBe(source.researchId)
-  expect(copy.active.session.manual).toEqual(source.manual)
-  copy.active.session.manual![1].enabled = true
+  const [copy] = duplicate(restored).others
+  expect(copy.session.researchId).not.toBe(source.researchId)
+  expect(copy.session.manual).toEqual(source.manual)
+  copy.session.manual![1].enabled = true
   expect(restored.active.session.manual![1].enabled).toBe(false)
-  const retry = duplicate(restored, true)
+  const retry = retryBalance(restored)
   expect(retry.active.session.researchId).not.toBe(source.researchId)
   expect(retry.active.session).toEqual({ ...source, researchId: retry.active.session.researchId, choices: [], balanceEnd: undefined, manual: undefined, resume: 'Balance' })
   expect(retry.others[0].session).toEqual(restored.active.session)
@@ -105,11 +193,11 @@ test('reviewed correction and balance survive downloads and duplicates; Retry re
     last.direction, last.value!, session.upperHz, null, compensation)
   expect(preview).toEqual(add(limitEQ(correction, session.upperHz), preferred))
 
-  const copy = duplicate(restored).active.session
+  const copy = duplicate(restored).others[0].session
   expect(reviewedLayers(copy)).toEqual({ correction, compensation })
   copy.reviews![1].strength = 1
   expect(session.reviews![1].strength).toBe(0)
-  const retry = duplicate(restored, true)
+  const retry = retryBalance(restored)
   expect(retry.active.session.reviews).toBeUndefined()
   expect(reviewedLayers(retry.active.session)).toEqual(reviewedLayers(tuned()))
   expect(retry.others[0].session).toEqual(restored.active.session)
@@ -259,7 +347,7 @@ test('a new EQ, Retry or undoing music cannot resurrect stale checks from Sweep 
   const source: Session = { ...tuned(), reviews: [{ indices: [0], strength: 0, after: 2, guided: false }] }
   const removed = editSession(initialLibrary(source), remember(source, 0, []))
   const preset = modelPreset(source.name)
-  for (const changed of [duplicate(removed, true), recover(removed, preset), editSession(removed, preset),
+  for (const changed of [retryBalance(removed), recover(removed, preset), editSession(removed, preset),
     editSession(removed, { choices: source.choices.slice(0, -1) })]) {
     const saved = importSession(changed, sessionJSON(changed.active)).active.session
     const restored = undo(saved)
@@ -295,7 +383,7 @@ test('even bypassed manual-only work is backed up when changing starting sound a
   const reset = editSession(changed, { manual: undefined })
   expect(reset.others[0].session).toEqual(source)
   expect(recover(changed, modelPreset(source.name)).active.session.manual).toEqual(source.manual)
-  for (const next of [newSession(library, 'Clean'), changeModel(library, 'New pair', false), changeStartingEQ(library, preset, true), deleteActive(library)]) {
+  for (const next of [newSession(library, 'Clean'), changeModel(library, 'New pair', false), changeStartingEQ(library, preset, true), deleteSession(library, library.active.id)]) {
     expect(next.active.session.manual).toBeUndefined()
   }
 })
@@ -306,8 +394,8 @@ test('the upper EQ limit survives copies, retry and downloads without changing t
     const limited = editSession(source, { upperHz })
     const restored = importSession(source, sessionJSON(limited.active))
     expect(restored.active.session).toEqual({ ...tuned(), researchId: restored.active.session.researchId, upperHz })
-    expect(duplicate(restored).active.session.upperHz).toBe(upperHz)
-    expect(duplicate(restored, true).active.session.upperHz).toBe(upperHz)
+    expect(duplicate(restored).others[0].session.upperHz).toBe(upperHz)
+    expect(retryBalance(restored).active.session.upperHz).toBe(upperHz)
     expect(editSession(restored, { upperHz: undefined }).active.session).toEqual({ ...tuned(), researchId: restored.active.session.researchId })
   }
 })
@@ -343,7 +431,7 @@ test('turning off a starting EQ preserves the exact pre-change tuning separately
   expect(edited.active.session.base).toEqual([])
   expect(edited.active.session.originalEQ?.base).toEqual(source.base)
   expect(edited.others[0].session).toEqual(tuned())
-  expect(editSession(duplicate(off), { settings: fresh().settings }).others[0]).toEqual(off.active)
+  expect(duplicate(editSession(off, { settings: fresh().settings })).others[1]).toEqual(off.others[0])
 })
 
 test('only old name-only work is eligible for reconstruction, not new or intentionally uncorrected work', () => {
@@ -607,8 +695,8 @@ test('a rollback refuses tagged downloads and stored rows, while a retry remains
   const edited = editSession(store.library, { choices })
   expect(edited.active.session.version).toBe(3)
   const imported = importSession(edited, JSON.stringify({ ...tuned(), choices }))
-  const copy = duplicate(imported)
-  const retry = duplicate(copy, true)
+  const duplicated = duplicate(imported), copy = switchSession(duplicated, duplicated.others[0])
+  const retry = retryBalance(copy)
   await store.save!(retry)
 
   for (const entry of retry.others) {
@@ -753,13 +841,13 @@ test('mixed v1 records are repaired once so a rollback can read and edit every s
 
   const edited = editSession(switchSession(store.library, store.library.others[1]), { upperHz: 12000 })
   const dup = duplicate(edited)
-  expect(dup.active.session.researchId).not.toBe(edited.active.session.researchId)
+  expect(dup.others[0].session.researchId).not.toBe(edited.active.session.researchId)
   await store.save!(dup)
   expect(rollbackSession(data.get(3))).toEqual(edited.active.session)
-  expect(rollbackSession(data.get(4))).toEqual(dup.active.session)
+  expect(rollbackSession(data.get(4))).toEqual(dup.others[0].session)
   const reopened = await withMockBrowserStorage(factory, null, openSessions)
   expect(reopened.library.active.session).toEqual(dup.active.session)
-  expect(data.get(0)).toEqual({ revision: 5, ids: [4, 3, 2, 1] })
+  expect(data.get(0)).toEqual({ revision: 5, ids: [3, 4, 2, 1] })
 })
 
 test('repair quota failure preserves the database, downloads and the next save including unchanged packed rows', async () => {
@@ -772,7 +860,7 @@ test('repair quota failure preserves the database, downloads and the next save i
   const importedOther = importSession(store.library, sessionJSON(store.library.others[1])).active.session
   expect(importedOther.researchId).not.toBe(source.researchId)
   expect(importedOther).toEqual({ ...source, researchId: importedOther.researchId })
-  await store.save!(deleteActive(store.library))
+  await store.save!(deleteSession(store.library, store.library.active.id))
   expect(data.get(0)).toEqual({ revision: 4, ids: [1, 3] })
   expect(data.has(2)).toBe(false)
   expect(rollbackSession(data.get(3))).toEqual(source)
@@ -867,8 +955,8 @@ test('researchId persists across normal edits and decode, and regenerates on for
   expect(editSession(lib, { upperHz: 14000 }).active.session.researchId).toBe(source.researchId)
   // Forking or changing starting EQ / model assigns a fresh researchId.
   const dup = duplicate(lib)
-  expect(isUuidV4(dup.active.session.researchId)).toBe(true)
-  expect(dup.active.session.researchId).not.toBe(source.researchId)
+  expect(isUuidV4(dup.others[0].session.researchId)).toBe(true)
+  expect(dup.others[0].session.researchId).not.toBe(source.researchId)
   const changedModel = changeModel(lib, 'Other model', false)
   expect(isUuidV4(changedModel.active.session.researchId)).toBe(true)
   expect(changedModel.active.session.researchId).not.toBe(source.researchId)

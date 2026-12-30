@@ -78,8 +78,9 @@ export function matchModels(entries: readonly ModelEntry[], query: string, limit
   return ranked.flat().slice(0, limit)
 }
 
-export function ModelPicker({ selected, choose, imported, tuning = true, load = models }: {
+export function ModelPicker({ selected, choose, imported, tuning = true, keeps = true, load = models }: {
   selected: string; choose: (name: string) => void; imported: boolean; tuning?: boolean // false where only the model matters
+  keeps?: boolean // whether another model leaves a tuning behind in Sessions
   load?: () => Promise<string[]>
 }) {
   const [list, setList] = useState<string[]>([])
@@ -88,9 +89,10 @@ export function ModelPicker({ selected, choose, imported, tuning = true, load = 
   useEffect(() => { load().then(names => setList(alphabetical(names))).catch(() => setFailed(true)) }, [])
   const entries = useMemo(() => indexModels(list), [list])
   const hits = useMemo(() => matchModels(entries, query), [entries, query])
+  const help = selected ? keeps : tuning
   return <div className="preset-search">
     {!failed && <>
-      {(tuning || selected) && <p id="preset-search-help">{selected ? 'A different model opens a new session without EQ. Your current tuning stays in Sessions.'
+      {help && <p id="preset-search-help">{selected ? 'A different model opens a new session without EQ. Your current tuning stays in Sessions.'
         : imported ? 'Choose a model to see its measurement in Compare. Your imported EQ stays on.'
         : 'Choose your headphones to see their measurement in Compare or try PEQdB Diamond. Picking a model alone won’t change the sound.'}</p>}
       <input type="search" value={query} onChange={event => setQuery(event.target.value)} autoFocus={!!selected || imported || !tuning}
@@ -99,11 +101,11 @@ export function ModelPicker({ selected, choose, imported, tuning = true, load = 
           event.preventDefault()
           choose(hits[0])
         }}
-        placeholder="Search by brand or model" aria-label="Search headphones" aria-describedby="preset-search-help" />
+        placeholder="Search by brand or model" aria-label="Search headphones" aria-describedby={help ? 'preset-search-help' : undefined} />
     </>}
     {failed ? <small role="alert">Couldn’t load the headphone list.</small>
       : !list.length ? <small role="status">Loading headphones…</small>
-      : hits.length ? <div className="preset-results" key={query} role="group" aria-label="Matching headphones">
+      : hits.length ? <div className="preset-results scrolls" key={query} role="group" aria-label="Matching headphones">
         {hits.map(name => <button key={name} className="ghost" aria-current={name === selected} onClick={() => choose(name)}>
           <span>{name}</span>{name === selected && <small>Selected</small>}
         </button>)}

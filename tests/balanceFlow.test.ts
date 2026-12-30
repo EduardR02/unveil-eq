@@ -4,7 +4,7 @@ import { balanceFlow, finishRefining, revertRefinement, saveRefinement, stagePre
 import { audition, preference, propose, rangeDirection, roundLimit, type Choice } from '../src/inference'
 import { flat, hz } from '../src/grid'
 import { fresh, stages, type Session } from '../src/session'
-import { duplicate, editSession, importSession, initialLibrary, sessionJSON } from '../src/sessions'
+import { retryBalance, editSession, importSession, initialLibrary, sessionJSON } from '../src/sessions'
 import { ownGraph, toSharedEQ } from '../src/sharedSession'
 import { tuningPayload } from '../src/tuningResearch'
 
@@ -64,7 +64,7 @@ test('refinement survives a session switch, stops automatically, and Undo reopen
   const undone = reopen(edit(current, undoRefinement(current)))
   expect(balanceFlow(undone).plan).toEqual(balanceFlow(prior).plan)
   expect(preference(undone.choices)).toEqual(preference(prior.choices))
-  const retry = duplicate(initialLibrary(undone), true).active.session
+  const retry = retryBalance(initialLibrary(undone)).active.session
   expect(balanceFlow(retry).phase).toBe('normal')
   expect(retry.refining).toBeUndefined()
   expect(preference(retry.choices)).toEqual(flat())

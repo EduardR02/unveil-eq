@@ -20,7 +20,7 @@ import { StartingSound } from './StartingSound'
 import { idCurve, player, stages, type Session, type Stage, type Update } from './session'
 import { reviewedLayers } from './sweepReview'
 import { Sessions } from './SessionManager'
-import { add as addSession, changeModel, changeStartingEQ, editSession, finishOpening, hasWork, newSession, type Library } from './sessions'
+import { add as addSession, changeModel, changeStartingEQ, editSession, finishOpening, hasWork, keepsNothing, newSession, type Library } from './sessions'
 import { sameBase, type StartingPreset } from './startingEQ'
 import { coalesceSave, openSessions, stale, writeFailed, type SaveMode, type SessionStore } from './sessionStore'
 import { stagePreference, unrefined } from './balanceFlow'
@@ -349,20 +349,22 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
     setStudio(next.active.session.resume ? 'open' : stay ? 'hidden' : 'closed')
     window.scrollTo(0, 0)
   }
-  async function apply(next: Library, rename = false) {
+  // Renaming, duplicating or deleting another session doesn't touch the open one, so it keeps playing.
+  async function apply(next: Library, stay = false) {
     // If saving fails, still allow browsing existing sessions for download.
     setPending(true)
     const saved = await persist(next, 'transaction')
     setPending(false)
     if (!saved && !(library.others.includes(next.active) && next.others.includes(library.active))) return false
     if (saved && store.save) setUnsaved(false)
-    if (rename) {
+    if (next.active.session === library.active.session) {
       current.current = next
       setLibrary(next)
     } else {
-      activate(next)
-      setDialog(null)
+      activate(next, stay && trying)
+      if (stay && stage === 'Start' && !trying) setStudio('closed')
     }
+    if (!stay) setDialog(null)
     return true
   }
   function changeDevice(name: string) {
@@ -475,7 +477,7 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
     </main>
     {dialog && <Modal key={dialog} title={trying && dialog === 'headphones' ? 'Your headphones' : titles[dialog]} close={close}>
       {dialog === 'guide' && visible && <><Guide />{output}</>}
-      {dialog === 'headphones' && trying ? <div className="starting-sound"><ModelPicker selected={model ?? ''} choose={chooseModel} imported={false} tuning={false} /></div>
+      {dialog === 'headphones' && trying ? <div className="starting-sound"><ModelPicker selected={model ?? ''} choose={chooseModel} imported={false} tuning={false} keeps={!keepsNothing(session)} /></div>
         : dialog === 'headphones' && <StartingSound key={device} session={session} update={update} dialog={{ changeDevice, switchStartingEQ, close }} />}
       {dialog === 'settings' && <SettingsForm {...{ session, update, close }} />}
       {cloud && dialog === 'settings' && <details className="stats" ref={privacySection}>

@@ -4,12 +4,12 @@ import { saveFile } from './session'
 import { Icon } from './ui'
 import { stale } from './sessionStore'
 import { startingLabel } from './startingEQ'
-import { deleteActive, duplicate, importSession, newSession, nextSessionTitle, recover, sessionJSON, switchSession, type Library } from './sessions'
+import { deleteSession, duplicate, importSession, newSession, nextSessionTitle, recover, retryBalance, sessionJSON, switchSession, type Library } from './sessions'
 import './sessions.css'
 
 type Props = {
   library: Library
-  apply: (next: Library, rename?: boolean) => Promise<boolean>
+  apply: (next: Library, stay?: boolean) => Promise<boolean>
   headphones: () => void
   pending: boolean
   warning?: string
@@ -94,7 +94,7 @@ export function Sessions({ library, apply, headphones, pending, warning, damaged
       <p>This removes the session and its tuning from this browser. You can’t undo this.</p>
       <div className="sessionButtons">
         <button autoFocus onClick={() => changeForm()}>Cancel</button>
-        <button className="danger" onClick={() => apply(deleteActive(library))}><Icon name="trash" />Delete session</button>
+        <button className="danger" onClick={() => apply(deleteSession(library, active.id), true).then(done => { if (done) changeForm() })}><Icon name="trash" />Delete session</button>
       </div>
     </> : form ? <form className="stack" onSubmit={async event => {
       event.preventDefault()
@@ -140,7 +140,7 @@ export function Sessions({ library, apply, headphones, pending, warning, damaged
         </small>
         <div className="sessionButtons">
           <button className="primary" autoFocus={returnTo === 'new'} onClick={() => changeForm('new')}><Icon name="plus" />New session</button>
-          <button onClick={() => apply(duplicate(library))}><Icon name="copy" size={16} />Duplicate</button>
+          <button onClick={() => apply(duplicate(library), true)}><Icon name="copy" size={16} />Duplicate</button>
         </div>
       </div>
       <div className="sessionActions">
@@ -148,7 +148,7 @@ export function Sessions({ library, apply, headphones, pending, warning, damaged
           {name && `${name} · `}{!name && !session.base.length ? 'Choose a headphone model and starting EQ.' : startingLabel(session)}
           {session.startingTarget === 'Imported' && session.stereo && ' · L/R locked'}
         </SessionAction>
-        <SessionAction icon="loop" label="Retry Balance" onClick={() => apply(duplicate(library, true))}>
+        <SessionAction icon="loop" label="Retry Balance" onClick={() => apply(retryBalance(library))}>
           Start a copy with just your starting sound and sweep marks.
         </SessionAction>
         {originalEQ?.base.length ? <SessionAction icon="rewind" label="Open copy with previous EQ" onClick={() => apply(recover(library, originalEQ))}>

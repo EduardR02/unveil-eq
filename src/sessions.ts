@@ -1,4 +1,4 @@
-import { decodeSession, defaultSweepMode, fresh, newResearchId, sessionVersion, startingFit, type Session } from './session'
+import { decodeSession, defaults, defaultSweepMode, fresh, newResearchId, sessionVersion, startingFit, type Session } from './session'
 import { modelPreset, sameBase, startingLabel, type StartingPreset } from './startingEQ'
 import { retainedReviews, trimReviewUndo } from './sweep-history'
 import { finishRefining } from './balanceFlow'
@@ -43,25 +43,56 @@ function nextId({ active, others }: Library) {
   return others.reduce((max, item) => Math.max(max, item.id), active.id) + 1
 }
 
-export function nextSessionTitle(library: Library, title = '', id = nextId(library)) {
-  const { active, others } = library
-  const taken = (name: string) => active.title === name || others.some(item => item.title === name)
-  const start = (id - 1) % names.length
-  if (!title.trim()) {
-    for (let i = 0; i < names.length; i++) {
-      const candidate = names[(start + i) % names.length]
-      if (!taken(candidate)) return candidate
+const counter = / \(\d{1,2}\)$/
+
+// The first free name, so deleting a session frees its name again.
+export function nextSessionTitle({ active, others }: Library, title = '') {
+  const taken = new Set([active, ...others].map(item => item.title))
+  const wanted = title.trim()
+  if (!wanted) {
+    for (let n = 1; ; n++) for (const name of names) {
+      const candidate = n === 1 ? name : `${name} (${n})`
+      if (!taken.has(candidate)) return candidate
     }
   }
-  const name = title.trim() || names[start]
-  let unique = name
-  for (let n = 2; taken(unique); n++) unique = `${name} (${n})`
-  return unique
+  if (!taken.has(wanted)) return wanted
+  const name = wanted.replace(counter, '')
+  for (let n = 2; ; n++) if (!taken.has(`${name} (${n})`)) return `${name} (${n})`
+}
+
+const startingLabels = ['No starting EQ', 'PEQdB Diamond', 'Imported EQ', 'From Try EQs', 'Saved AutoEq', 'Saved EQ']
+
+// A copy of "Aria \u00B7 Copy" is "Aria \u00B7 Copy (2)", and a new starting EQ replaces the one in the name.
+function withSuffix(title: string, suffix: string) {
+  const at = title.lastIndexOf(' \u00B7 '), last = title.slice(at + 3).replace(counter, '')
+  const replaced = at > 0 && (last === suffix || startingLabels.includes(suffix) && startingLabels.includes(last))
+  return `${replaced ? title.slice(0, at) : title} · ${suffix}`
 }
 
 function entry(library: Library, session: Session, title: string, legacyModel?: string): Entry {
-  const id = nextId(library)
-  return versionedEntry({ id, title: nextSessionTitle(library, title, id), session, legacyModel })
+  return versionedEntry({ id: nextId(library), title: nextSessionTitle(library, title), session, legacyModel })
+}
+
+// Whether deleting it loses more than a name and a headphone model.
+export function hasTuning(s: Session) {
+  return hasWork(s) || !!s.base.length || !!s.originalEQ?.base.length
+}
+
+// An empty session nobody named or set up. The next one can take its place.
+function unused({ title, session }: Entry) {
+  const { settings, upperHz } = session, name = title.replace(counter, '')
+  return !hasTuning(session) && upperHz === undefined && (names.includes(name) || name === session.name)
+    && settings.linearSeconds === undefined && (Object.keys(defaults) as (keyof typeof defaults)[]).every(key => settings[key] === defaults[key])
+}
+
+// PEQdB Diamond can be chosen again, so a different model doesn't need to save it.
+export function keepsNothing(s: Session) {
+  return !hasTuning(s) || !hasWork(s) && !s.originalEQ?.base.length && s.startingTarget === 'Diamond'
+}
+
+// A name for the active session itself, so its present one doesn't count as taken.
+function retitled({ active, others }: Library, title: string) {
+  return nextSessionTitle({ active: { ...active, title: '' }, others }, title)
 }
 
 // Before the picker is ready, edits can also start a session or make a
@@ -69,7 +100,10 @@ function entry(library: Library, session: Session, title: string, legacyModel?: 
 // the complete index, without replaying edits or changing the open tuning.
 export function finishOpening(loaded: Library, draft: Library): Library {
   if (draft.active === loaded.active) return loaded
-  if (!draft.others.length) return { active: draft.active, others: loaded.others }
+  if (!draft.others.length) {
+    const { active } = draft
+    return { active: active.title === loaded.active.title ? active : { ...active, title: retitled(loaded, active.title) }, others: loaded.others }
+  }
   const known = { active: loaded.active, others: [...loaded.others] }
   function restore(item: Entry) {
     if (item.id === loaded.active.id) return item
@@ -80,24 +114,33 @@ export function finishOpening(loaded: Library, draft: Library): Library {
   return { active: restore(draft.active), others: [...draft.others.map(restore), ...loaded.others] }
 }
 
-// Opens a new session. The current one stays in Sessions.
+// Opens a new session. The current one stays in Sessions, unless it was never used.
 export function add(library: Library, session: Session, title: string, legacyModel?: string): Library {
-  return { active: entry(library, session, title, legacyModel), others: [library.active, ...library.others] }
+  const { active, others } = library
+  if (unused(active)) return { active: versionedEntry({ id: active.id, title: retitled(library, title), session, legacyModel }), others }
+  return { active: entry(library, session, title, legacyModel), others: [active, ...others] }
 }
 
-export function newSession(library: Library, title: string) {
-  return add(library, fresh(), title)
+// Asking for a session by name always keeps the current one too.
+export function newSession(library: Library, title: string): Library {
+  return title.trim() ? { active: entry(library, fresh(), title), others: [library.active, ...library.others] } : add(library, fresh(), '')
 }
 
-export function changeModel(library: Library, name: string, sweeping: boolean) {
-  const { settings, fit, upperHz } = library.active.session
-  return add(library, { ...fresh(), ...modelPreset(name), settings, fit: startingFit(fit, undefined), upperHz, resume: sweeping ? 'Sweep' : undefined }, name)
+export function changeModel(library: Library, name: string, sweeping: boolean): Library {
+  const { active, others } = library, { session, title } = active, { settings, fit, upperHz } = session
+  const next: Session = { ...fresh(), ...modelPreset(name), settings, fit: startingFit(fit, undefined), upperHz, resume: sweeping ? 'Sweep' : undefined }
+  // Trying a few models before tuning shouldn't leave a session behind for each one.
+  if (keepsNothing(session)) {
+    const named = !!session.name && [session.name, `${session.name} · ${startingLabel(session)}`].includes(title.replace(counter, ''))
+    return { active: { id: active.id, title: named ? retitled(library, name) : title, session: next }, others }
+  }
+  return add(library, next, name)
 }
 
 export function changeStartingEQ(library: Library, preset: StartingPreset, sweeping: boolean) {
   const { settings, fit, upperHz } = library.active.session
   const baseTitle = preset.name.trim() || library.active.title
-  const title = [baseTitle, startingLabel(preset)].filter(Boolean).join(' · ')
+  const title = withSuffix(baseTitle, startingLabel(preset))
   return add(library, { ...fresh(), ...preset, sweepMode: defaultSweepMode(preset.base), settings, fit: startingFit(fit, preset.startingTarget), upperHz, resume: sweeping ? 'Sweep' : undefined }, title)
 }
 
@@ -141,31 +184,45 @@ export function editSession(library: Library, changes: Partial<Session>): Librar
   if (baseChanged && hasWork(before)) {
     // Save the previous version under its own name. Keep the active session
     // and deck in place. Immutable edits can share the untouched history.
-    const backup = entry(library, before, `${active.title} · ${startingLabel(before)}`, active.legacyModel)
+    const backup = entry(library, before, withSuffix(active.title, startingLabel(before)), active.legacyModel)
     return { active: { id: active.id, title: active.title, session }, others: [backup, ...library.others] }
   }
   return { ...library, active: { ...active, session } }
 }
 
-export function duplicate(library: Library, retry = false) {
+// The copy goes next to the open session, which stays open.
+export function duplicate(library: Library): Library {
+  const { active, others } = library, { session, title, legacyModel } = active
+  const copy = entry(library, { ...structuredClone(session), researchId: newResearchId() }, withSuffix(title, 'Copy'), legacyModel)
+  return { active, others: [copy, ...others] }
+}
+
+export function retryBalance(library: Library) {
   const { session, title, legacyModel } = library.active
-  const copy = retry ? { ...session, choices: [], reviews: undefined, sweepUndo: trimReviewUndo(session.sweepUndo),
-    manual: undefined, balanceEnd: undefined, finishedEarly: undefined, refining: undefined, resume: 'Balance' as const } : session
-  return add(library, { ...structuredClone(copy), researchId: newResearchId() }, `${title} · ${retry ? 'Balance' : 'Copy'}`, legacyModel)
+  const copy = { ...session, choices: [], reviews: undefined, sweepUndo: trimReviewUndo(session.sweepUndo),
+    manual: undefined, balanceEnd: undefined, finishedEarly: undefined, refining: undefined, resume: 'Balance' as const }
+  return add(library, { ...structuredClone(copy), researchId: newResearchId() }, withSuffix(title, 'Balance'), legacyModel)
 }
 
 export function recover(library: Library, { name, base, stereo, startingTarget }: StartingPreset) {
   const { session, title } = library.active
   const restored = { ...session, name, base, stereo, startingTarget, fit: startingFit(session.fit, startingTarget), originalEQ: undefined,
     reviews: undefined, sweepUndo: trimReviewUndo(session.sweepUndo), researchId: newResearchId() }
-  return add(library, restored, `${title} · ${startingLabel(restored)}`)
+  return add(library, restored, withSuffix(title, startingLabel(restored)))
 }
 
 export function switchSession({ active, others }: Library, entry: Entry): Library {
   return { active: entry, others: [active, ...others.filter(other => other !== entry)] }
 }
 
-export function deleteActive({ others }: Library): Library {
+export function renameSession({ active, others }: Library, id: number, title: string): Library {
+  const rename = (item: Entry) => item.id === id ? { ...item, title } : item
+  return { active: rename(active), others: others.map(rename) }
+}
+
+// Deleting the open session opens the one used before it.
+export function deleteSession({ active, others }: Library, id: number): Library {
+  if (id !== active.id) return { active, others: others.filter(item => item.id !== id) }
   return others.length ? { active: others[0], others: others.slice(1) } : initialLibrary(fresh())
 }
 

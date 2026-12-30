@@ -336,6 +336,15 @@ test('answers are the same for everyone, and only you see which are yours', asyn
   expect(await stranger.mine()).toEqual([])
 })
 
+test('a new headphone can be published for, with or without a measurement', async () => {
+  const { browser } = setup(), a = browser()
+  for (const model of ['HIFIMAN HE600', 'HIFIMAN Ananda Unveiled', 'HIFIMAN Edition XV', other]) {
+    const { id } = await a.publish(`For ${model.slice(-4)}`, eq(4, model))
+    expect((await a.list(model)).eqs.map(eq => eq.id)).toEqual([id])
+  }
+  expect((await a.call('POST', '', { name: 'Warm', by: '', eq: eq(4, 'HIFIMAN HE601') })).status).toBe(422)
+})
+
 test('other headphones only lists what we can adjust', async () => {
   const without = models.find(model => !measured(model))!, { fetch } = globalThis
   globalThis.fetch = (async () => new Response(models.join('\n'))) as unknown as typeof fetch

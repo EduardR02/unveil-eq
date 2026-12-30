@@ -1,0 +1,179 @@
+# Headphones that AutoEq doesn’t have yet, so without a measurement. bun run headphones adds them to the list.
+# Each line has the name, a tab, and where the name was checked: its maker, a shop or review, or a database that measured it.
+# Spell brands as in public/autoeq.txt. Removing a line here doesn’t remove the model, because people may have saved it.
+7Hz Elua Ultra	https://www.iemranking.com/compare/7hz-elua-ultra--vs--7hz-x-crinacle-diablo
+7Hz Sonus II	https://squig.link/
+7Hz x Crinacle Diablo	https://hangout.audio/products/7hz-x-crinacle-salnotes-diablo
+7Hz x Crinacle Divine	https://mobileaudiophile.com/in-ear-earphones-iem-iems-reviews/7hz-crinacle-diablo-review/
+7Hz x Crinacle Zero 3	https://www.linsoul.com/products/7hz-x-crinacle-zero-3
+AFUL Dawn-X	https://hifigo.com/products/aful-dawn-x
+AFUL Performer 8S	https://headfonics.com/aful-performer-8s-review/
+Apple AirPods Max 2	https://www.apple.com/ae/newsroom/topics/airpods/
+Apple AirPods Pro 3	https://www.apple.com/newsroom/2025/09/introducing-airpods-pro-3-the-ultimate-audio-experience/
+Astro A20 X	https://gadgetrytech.squig.link/headsets/
+ASUS ROG Kithara	https://gadgetrytech.squig.link/headsets/
+Audeze CRBN2	https://audioxpress.com/index.php/news/audeze-announces-lcd-s20-closed-back-planar-magnetic-headphones-featuring-slam-technology
+Audeze LCD-5s	https://www.soundguys.com/audeze-upgrades-its-lcd-5-headphones-152044/
+Audeze LCD-S20	https://audeze.com/products/lcd-s20
+Audeze Maxwell 2	https://www.engadget.com/audio/headphones/audeze-has-unveiled-the-maxwell-2-gaming-headset-at-ces-2026-170056068.html
+Audeze Maxwell 2 ANC	https://audioxpress.com/news/audeze-launches-maxwell-2-anc-wireless-headphones
+Audeze MM-520	https://www.notebookcheck.net/Audeze-debuts-MM-520-planar-open-ear-monitoring-headphones-for-music-producers.1315093.0.html
+Audio-Technica ATH-ADX7000	https://www.soundguys.com/audio-technica-unveils-ath-adx7000-147193/
+Audio-Technica ATH-R30x	https://www.prosoundweb.com/audio-technica-adds-to-r-series-headphones-range-with-new-ath-r30x/
+AUNE AR3000	https://ish.squig.link/
+Austrian Audio The Arranger	https://kuulokenurkka.squig.link/
+Beyerdynamic Amiron 200	https://www.notebookcheck.net/Beyerdynamic-unveils-trio-of-mid-range-headphones-and-earphones-Aventho-200-Amiron-200-and-Amiron-Zero.1108213.0.html
+Beyerdynamic Amiron Zero	https://www.notebookcheck.net/Beyerdynamic-unveils-trio-of-mid-range-headphones-and-earphones-Aventho-200-Amiron-200-and-Amiron-Zero.1108213.0.html
+Beyerdynamic Aventho 200	https://www.notebookcheck.net/Beyerdynamic-unveils-trio-of-mid-range-headphones-and-earphones-Aventho-200-Amiron-200-and-Amiron-Zero.1108213.0.html
+Beyerdynamic Aventho 300	https://www.notebookcheck.net/Beyerdynamic-unveils-trio-of-mid-range-headphones-and-earphones-Aventho-200-Amiron-200-and-Amiron-Zero.1108213.0.html
+Beyerdynamic Aventho Y	https://audioxpress.com/news/beyerdynamic-introduces-aventho-y-versatile-anc-wireless-headphones
+Beyerdynamic DT 270 Pro	https://www.beyerdynamic.com/p/dt-270-pro
+Beyerdynamic DT 275 Pro	https://www.techpowerup.com/351139/beyerdynamic-introduces-the-new-dt-275-pro-headphones
+Beyerdynamic DT 770 Pro X	https://global.beyerdynamic.com/dt-770-pro-x.html
+Beyerdynamic DT 990 Pro X	https://global.beyerdynamic.com/dt-990-pro-x.html
+Beyerdynamic MMX 100 Wireless	https://www.soundguys.com/beyerdynamic-mmx-100-wireless-and-130-wireless-launch-161830/
+Beyerdynamic MMX 130 Wireless	https://www.soundguys.com/beyerdynamic-mmx-100-wireless-and-130-wireless-launch-161830/
+Binary Acoustics 1900	https://www.iemranking.com/compare/thieaudio-hype-4-mk-2--vs--binary-acoustics-1900
+Binary Acoustics EP321	https://audioamigo.squig.link/
+Bose QuietComfort Ultra Earbuds (2nd Gen)	https://www.bose.com/pressroom/bose-announces-the-quietcomfort-ultra-earbuds-2nd-gen
+Bose QuietComfort Ultra Headphones (2nd Gen)	https://www.bose.com/pressroom/bose-unveils-the-next-generation-of-the-quietcomfort-ultra-headphones
+Bowers & Wilkins Px8 S2	https://www.techpowerup.com/341301/bowers-wilkins-introduces-px8-s2-flagship-wireless-headphones
+CCA Phoenix	https://audioamigo.squig.link/
+CMF by Nothing Headphone Pro	https://www.techradar.com/audio/headphones/cmf-by-nothing-headphone-pro-launch
+Cozoy D1	https://audioamigo.squig.link/
+Cozoy D2	https://audioamigo.squig.link/
+CrinEar Nightfall	https://bloomaudio.com/products/crinear-nightfall
+CrinEar Project Monolith	https://hangout.audio/products/crinear-project-monolith
+CrinEar Reference	https://audioamigo.squig.link/
+Dan Clark Audio Aeon Core	https://danclarkaudio.com/headphones.html
+Dan Clark Audio Corina	https://danclarkaudio.com/headphones.html
+Dan Clark Audio Noire X Open	https://danclarkaudio.com/headphones.html
+Dita Project M2	https://audioamigo.squig.link/
+DUNU 242	https://audioamigo.squig.link/
+DUNU Titan X	https://mobileaudiophile.com/tag/dunu_titan_x/
+EPZ 550	https://audioamigo.squig.link/
+EPZ P40	https://www.iemranking.com/compare/simgot-eg280--vs--epz-p40
+Erand Resonance 5	https://audioamigo.squig.link/
+FiiO EH11	https://www.fiio.com/eh11
+FiiO EH13	https://www.fiio.com/eh13
+FiiO FT13	https://www.fiio.com/ft13
+FiiO FX17	https://www.fiio.com/fx17
+FiiO JT1	https://gadgetrytech.squig.link/headsets/
+FiiO JT3	https://www.fiio.com/jt3
+FiiO JT7	https://www.fiio.com/jt7
+FiiO Snowsky Wind Pro	https://fiio.com/windpro_picture
+Fosi Audio IM4	https://audioamigo.squig.link/
+Google Pixel Buds 2a	https://store.google.com/product/pixel_buds_2a
+Grado GW200	https://gradolabs.com/collections/headphones
+Grado HP100 SE	https://gradolabs.com/collections/headphones
+Grado Signature S150	https://gradolabs.com/collections/headphones
+Grado Signature S350	https://gradolabs.com/collections/headphones
+Grado Signature S550	https://gradolabs.com/collections/headphones
+Grado Signature S750	https://gradolabs.com/collections/headphones
+Grado Signature S950	https://gradolabs.com/collections/headphones
+Grell Audio OAE1	https://gadgetrytech.squig.link/headsets/
+Grell Audio OAE2	https://squig.link/headphones/
+HarmonicDyne Athena	https://sai.squig.link/
+HEDD HEDDphone D1	https://www.popsci.com/gear/hedd-audio-heddphone-dx-sendy-audio-peacock-pro-new-headphones-questyle-ibasso-sivga-esprit-product-news/
+HEDD HEDDphone DX	https://www.popsci.com/gear/hedd-audio-heddphone-dx-sendy-audio-peacock-pro-new-headphones-questyle-ibasso-sivga-esprit-product-news/
+Hercules Audio Noah	https://audioamigo.squig.link/
+Hidizs MP145 Pro	https://audioamigo.squig.link/
+HIFIMAN Ananda Unveiled	https://headphones.com/blogs/reviews/testing-all-hifimans-new-headphones-he600-edition-xv-ananda-unveiled-audivina-le
+HIFIMAN Arya WiFi	https://hometheaterhifi.com/press-releases/he1000-wifi-and-arya-wifi-herald-new-era-in-headphone-technology/
+HIFIMAN Audivina LE	https://headphones.com/blogs/reviews/testing-all-hifimans-new-headphones-he600-edition-xv-ananda-unveiled-audivina-le
+HIFIMAN Edition XV	https://headphones.com/blogs/reviews/testing-all-hifimans-new-headphones-he600-edition-xv-ananda-unveiled-audivina-le
+HIFIMAN HE1000 WiFi	https://hometheaterhifi.com/press-releases/he1000-wifi-and-arya-wifi-herald-new-era-in-headphone-technology/
+HIFIMAN HE6 Remastered	https://eu.hifiman.com/
+HIFIMAN HE600	https://headphones.com/blogs/reviews/testing-all-hifimans-new-headphones-he600-edition-xv-ananda-unveiled-audivina-le
+HIFIMAN Mini Shangri-La	https://gadgetrytech.squig.link/headsets/
+HIFIMAN Svanar Wireless 2	https://eu.hifiman.com/
+Hisenior Mega7	https://www.iemranking.com/compare/juzear-harrier--vs--hisenior-mega7
+HyperX Cloud Alpha 2 Wireless	https://www.hp.com/us-en/shop/tech-takes/top-5-hyperx-gaming-headsets
+JBL Live 680NC	https://www.rtings.com/headphones/tools/compare/nothing-headphone-a-vs-jbl-live-780nc/134083/134798
+JBL Live 780NC	https://www.rtings.com/headphones/tools/compare/nothing-headphone-a-vs-jbl-live-780nc/134083/134798
+Juzear Harrier	https://www.iemranking.com/compare/juzear-harrier--vs--hisenior-mega7
+Juzear Light Shuttle	https://www.ecoustics.com/reviews/juzear-light-shuttle/
+Juzear Nimbus	https://audioamigo.squig.link/
+KEFINE Klean SV	https://audioamigo.squig.link/
+Kiwi Ears Belle	https://theaudiostuff.com/reviews/kiwi-ears-belle-cadenza-orchestra/
+Kiwi Ears Cadenza II	https://www.linsoul.com/blogs/reviews/kiwi-ears-cadenza-ii-the-50-wide-bore-warrior
+Kiwi Ears Halcyon	https://www.linsoul.com/collections/kiwi-ears
+Kiwi Ears KE4 II	https://www.linsoul.com/products/kiwi-ears-ke4-ii
+Kiwi Ears Marcato	https://audioamigo.squig.link/
+Kiwi Ears Orchestra II	https://www.linsoul.com/products/kiwi-ears-orchestra-ii
+Kiwi Ears Stardust	https://www.linsoul.com/collections/kiwi-ears
+Letshuoer Astralis	https://www.linsoul.com/collections/letshuoer
+Letshuoer Ember	https://mobileaudiophile.com/in-ear-earphones-iem-iems-reviews/letshuoer-ember-review-planar/
+Letshuoer S12 Ultra	https://www.linsoul.com/collections/letshuoer
+Linsoul Avant	https://squig.link/
+Logitech G522 LIGHTSPEED	https://gadgetrytech.squig.link/headsets/
+Melody Wings Neptune	https://audioamigo.squig.link/
+Meze 105 Silva	https://www.gearpatrol.com/audio/meze-audio-99-classics-2nd-gen-headphones/
+Meze 99 Classics (2nd Gen)	https://mezeaudio.com/blogs/news/99-classics-2nd-gen-unique-by-nature
+Meze Astru	https://www.stereonet.com/uk/brands/meze-audio
+Meze Strada	https://mezeaudio.com/blogs/news/meze-audio-is-introducing-strada-a-new-path-to-musical-intimacy
+Moondrop Armature Art 12	https://moondroplab.com/en/products
+Moondrop Armature Art 24	https://moondroplab.com/en/products
+Moondrop Beautiful World	https://moondroplab.com/en/products
+Moondrop Chu III	https://moondroplab.com/en/products
+Moondrop Edge 2	https://moondroplab.com/en/products
+Moondrop Gaming Maestro 01 Pro	https://moondroplab.com/en/products
+Moondrop Golden Ages 2	https://moondroplab.com/en/products
+Moondrop Lan II	https://moondroplab.com/en/products
+Moondrop Old Fashioned	https://moondroplab.com/en/products
+Moondrop Pill	https://moondroplab.com/en/products
+Moondrop Pill2	https://moondroplab.com/en/products
+Moondrop Pill2 Pro	https://moondroplab.com/en/products
+Moondrop Position	https://moondroplab.com/en/products
+Moondrop Psyche	https://moondroplab.com/en/products
+Moondrop Pudding	https://moondroplab.com/en/products
+Moondrop Robin	https://moondroplab.com/en/products
+Moondrop Skyland	https://moondroplab.com/en/products
+Moondrop Space Travel 2 Ultra	https://moondroplab.com/en/products
+Moondrop Starfield 3	https://audioamigo.squig.link/
+Moondrop x Crinacle Silicon	https://audioamigo.squig.link/
+Mysticraft Myth	https://graph.hangout.audio/iem/5128/
+NiceHCK NX8 Ti	https://audioamigo.squig.link/
+NiceHCK Rockies	https://graph.hangout.audio/iem/5128/
+Nothing Headphone (1)	https://us.nothing.tech/products/headphone-1
+Nothing Headphone (a)	https://us.nothing.tech/products/headphone-a
+Pula Unicrom	https://squig.link/
+Punch Audio Portazo	https://audioamigo.squig.link/
+Razer BlackShark V3	https://www.techradar.com/gaming/razer-blackshark-v3-review
+Razer BlackShark V3 Pro	https://www.tomsguide.com/gaming/gaming-peripherals/razer-blackshark-v3-pro-review
+Samsung Galaxy Buds4	https://news.samsung.com/uk/samsung-unveils-all-new-galaxy-buds4-series
+Samsung Galaxy Buds4 Pro	https://news.samsung.com/uk/samsung-unveils-all-new-galaxy-buds4-series
+Sennheiser HD 480 Pro	https://ish.squig.link/
+Sennheiser HDB 630	https://us.sennheiser-hearing.com/
+Sennheiser Momentum 5 Wireless	https://us.sennheiser-hearing.com/
+Sennheiser Momentum True Wireless 5	https://us.sennheiser-hearing.com/
+Simgot Audio EG280	https://www.iemranking.com/compare/simgot-eg280--vs--epz-p40
+Simgot Audio SuperMix 5	https://www.linsoul.com/products/simgot-supermix-5
+SoftEars Edge	https://audioamigo.squig.link/
+SoftEars Karma	https://audioamigo.squig.link/
+Sony 1000X The ColleXion	https://www.sony.eu/presscentre/sony-unveils-1000x-the-collexion-where-iconic-sound-meets-refined-design
+Sony INZONE E9	https://sony.mediaroom.com/2025-08-19-Sony-Electronics-Expands-its-INZONE-Gaming-Gear-Range-with-New-Headsets,-In-Ear-Monitors,-and-Peripherals
+Sony INZONE H6 Air	https://www.sony.eu/presscentre/sony-expands-gaming-gear-range-with-inzone-h6-air-and-inzone-m10s-ii
+Sony INZONE H9 II	https://sony.mediaroom.com/2025-08-19-Sony-Electronics-Expands-its-INZONE-Gaming-Gear-Range-with-New-Headsets,-In-Ear-Monitors,-and-Peripherals
+Sony WF-1000XM6	https://www.sony.eu/presscentre/sony-launches-wf-1000xm6-truly-wireless-earbuds-the-best-noise-cancelling-with-premium-sound
+SteelSeries Arctis Nova Elite	https://www.rtings.com/headphones/reviews/steelseries/arctis-nova-elite
+Subtonic Storm	https://graph.hangout.audio/iem/5128/
+Tanchjim Force	https://audioamigo.squig.link/
+Tanchjim Soda	https://hbb.squig.link/
+ThieAudio Hype 4 MKII	https://www.iemranking.com/compare/thieaudio-hype-4-mk-2--vs--binary-acoustics-1900
+ThieAudio Monarch MKIV	https://headfonics.com/thieaudio-monarch-mkiv-review/
+ThieAudio x Elise Audio Vera	https://hbb.squig.link/
+TRN Starfish	https://audioamigo.squig.link/
+TRN Whale Shark	https://audioamigo.squig.link/
+Turtle Beach Stealth 700 Gen 3	https://www.soundguys.com/best-gaming-headsets/
+UGREEN Max5c	https://ish.squig.link/
+YU9 Audio Que	https://audioamigo.squig.link/
+ZiiGaat Crescent	https://www.ziigaat.com/
+ZiiGaat Horizon	https://www.ziigaat.com/
+ZiiGaat Pellepod	https://www.ziigaat.com/
+ZiiGaat x Fresh Reviews Arete II	https://www.ziigaat.com/
+ZiiGaat x Hangout.Audio Odyssey 2	https://www.ziigaat.com/
+ZiiGaat x Jay Audio Seraphim	https://www.ziigaat.com/
+ZiiGaat x Vivir Digital Rumba	https://www.ziigaat.com/
+ZiiGaat x Z Reviews Thunder	https://www.ziigaat.com/
+ZMF Caldera Closed	https://gadgetrytech.squig.link/headsets/

@@ -1,7 +1,7 @@
 import { models } from './baseline'
 import { at, flat, index, N, type Curve } from './grid'
 import { autoEqRepository, catalogFingerprint } from './measurementCatalog'
-import { alphabet, codes, fingerprint, fixtures, revision } from './measurementIndex'
+import { alphabet, codes, files, fingerprint, fixtures, revision } from './measurementIndex'
 
 const midStart = Math.ceil(index(300)), midEnd = Math.floor(index(3000))
 
@@ -114,10 +114,12 @@ export async function loadMeasurement(name: string, signal?: AbortSignal): Promi
   if (!fixture) throw new Error('No published AutoEq measurement for this model.')
   signal?.throwIfAborted()
   const [directory, key] = fixture
-  const path = directory.split('/').map(encodeURIComponent).join('/')
-  const file = encodeURIComponent(name)
+  // Directories in other repositories start with owner/name/revision.
+  const own = /^(?:measurements|results)\//.test(directory)
+  const path = (own ? `${autoEqRepository}/${revision}/${directory}` : directory).split('/').map(encodeURIComponent).join('/')
+  const file = encodeURIComponent(files[name] ?? name)
   const suffix = directory.startsWith('results/') ? `${file}/${file}.csv` : `${file}.csv`
-  const url = `https://raw.githubusercontent.com/${autoEqRepository}/${revision}/${path}/${suffix}`
+  const url = `https://raw.githubusercontent.com/${path}/${suffix}`
   const timeout = AbortSignal.timeout(15000)
   const response = await fetch(url, {
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,

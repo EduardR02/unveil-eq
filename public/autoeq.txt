@@ -6031,3 +6031,179 @@ Zoukbox ZLX30
 écoute Audio TH1 (ANC off, Harman curve)
 écoute Audio TH1 (ANC on, Harman curve)
 écoute Audio TH1 (passive)
+7Hz Elua Ultra
+7Hz Sonus II
+7Hz x Crinacle Diablo
+7Hz x Crinacle Divine
+7Hz x Crinacle Zero 3
+AFUL Dawn-X
+AFUL Performer 8S
+Apple AirPods Max 2
+Apple AirPods Pro 3
+Astro A20 X
+ASUS ROG Kithara
+Audeze CRBN2
+Audeze LCD-5s
+Audeze LCD-S20
+Audeze Maxwell 2
+Audeze Maxwell 2 ANC
+Audeze MM-520
+Audio-Technica ATH-ADX7000
+Audio-Technica ATH-R30x
+AUNE AR3000
+Austrian Audio The Arranger
+Beyerdynamic Amiron 200
+Beyerdynamic Amiron Zero
+Beyerdynamic Aventho 200
+Beyerdynamic Aventho 300
+Beyerdynamic Aventho Y
+Beyerdynamic DT 270 Pro
+Beyerdynamic DT 275 Pro
+Beyerdynamic DT 770 Pro X
+Beyerdynamic DT 990 Pro X
+Beyerdynamic MMX 100 Wireless
+Beyerdynamic MMX 130 Wireless
+Binary Acoustics 1900
+Binary Acoustics EP321
+Bose QuietComfort Ultra Earbuds (2nd Gen)
+Bose QuietComfort Ultra Headphones (2nd Gen)
+Bowers & Wilkins Px8 S2
+CCA Phoenix
+CMF by Nothing Headphone Pro
+Cozoy D1
+Cozoy D2
+CrinEar Nightfall
+CrinEar Project Monolith
+CrinEar Reference
+Dan Clark Audio Aeon Core
+Dan Clark Audio Corina
+Dan Clark Audio Noire X Open
+Dita Project M2
+DUNU 242
+DUNU Titan X
+EPZ 550
+EPZ P40
+Erand Resonance 5
+FiiO EH11
+FiiO EH13
+FiiO FT13
+FiiO FX17
+FiiO JT1
+FiiO JT3
+FiiO JT7
+FiiO Snowsky Wind Pro
+Fosi Audio IM4
+Google Pixel Buds 2a
+Grado GW200
+Grado HP100 SE
+Grado Signature S150
+Grado Signature S350
+Grado Signature S550
+Grado Signature S750
+Grado Signature S950
+Grell Audio OAE1
+Grell Audio OAE2
+HarmonicDyne Athena
+HEDD HEDDphone D1
+HEDD HEDDphone DX
+Hercules Audio Noah
+Hidizs MP145 Pro
+HIFIMAN Ananda Unveiled
+HIFIMAN Arya WiFi
+HIFIMAN Audivina LE
+HIFIMAN Edition XV
+HIFIMAN HE1000 WiFi
+HIFIMAN HE6 Remastered
+HIFIMAN HE600
+HIFIMAN Mini Shangri-La
+HIFIMAN Svanar Wireless 2
+Hisenior Mega7
+HyperX Cloud Alpha 2 Wireless
+JBL Live 680NC
+JBL Live 780NC
+Juzear Harrier
+Juzear Light Shuttle
+Juzear Nimbus
+KEFINE Klean SV
+Kiwi Ears Belle
+Kiwi Ears Cadenza II
+Kiwi Ears Halcyon
+Kiwi Ears KE4 II
+Kiwi Ears Marcato
+Kiwi Ears Orchestra II
+Kiwi Ears Stardust
+Letshuoer Astralis
+Letshuoer Ember
+Letshuoer S12 Ultra
+Linsoul Avant
+Logitech G522 LIGHTSPEED
+Melody Wings Neptune
+Meze 105 Silva
+Meze 99 Classics (2nd Gen)
+Meze Astru
+Meze Strada
+Moondrop Armature Art 12
+Moondrop Armature Art 24
+Moondrop Beautiful World
+Moondrop Chu III
+Moondrop Edge 2
+Moondrop Gaming Maestro 01 Pro
+Moondrop Golden Ages 2
+Moondrop Lan II
+Moondrop Old Fashioned
+Moondrop Pill
+Moondrop Pill2
+Moondrop Pill2 Pro
+Moondrop Position
+Moondrop Psyche
+Moondrop Pudding
+Moondrop Robin
+Moondrop Skyland
+Moondrop Space Travel 2 Ultra
+Moondrop Starfield 3
+Moondrop x Crinacle Silicon
+Mysticraft Myth
+NiceHCK NX8 Ti
+NiceHCK Rockies
+Nothing Headphone (1)
+Nothing Headphone (a)
+Pula Unicrom
+Punch Audio Portazo
+Razer BlackShark V3
+Razer BlackShark V3 Pro
+Samsung Galaxy Buds4
+Samsung Galaxy Buds4 Pro
+Sennheiser HD 480 Pro
+Sennheiser HDB 630
+Sennheiser Momentum 5 Wireless
+Sennheiser Momentum True Wireless 5
+Simgot Audio EG280
+Simgot Audio SuperMix 5
+SoftEars Edge
+SoftEars Karma
+Sony 1000X The ColleXion
+Sony INZONE E9
+Sony INZONE H6 Air
+Sony INZONE H9 II
+Sony WF-1000XM6
+SteelSeries Arctis Nova Elite
+Subtonic Storm
+Tanchjim Force
+Tanchjim Soda
+ThieAudio Hype 4 MKII
+ThieAudio Monarch MKIV
+ThieAudio x Elise Audio Vera
+TRN Starfish
+TRN Whale Shark
+Turtle Beach Stealth 700 Gen 3
+UGREEN Max5c
+YU9 Audio Que
+ZiiGaat Crescent
+ZiiGaat Horizon
+ZiiGaat Pellepod
+ZiiGaat x Fresh Reviews Arete II
+ZiiGaat x Hangout.Audio Odyssey 2
+ZiiGaat x Jay Audio Seraphim
+ZiiGaat x Vivir Digital Rumba
+ZiiGaat x Z Reviews Thunder
+ZMF Caldera Closed

@@ -35,9 +35,10 @@ export async function baseline(name: string): Promise<Curve> {
   presets ??= asset('bin').then(res => res.arrayBuffer()).then(buf => new Int8Array(buf))
     .catch(err => { presets = undefined; throw err })
   const data = await presets
-  const bins = 121 // scripts/autoeq.ts: tenths of a dB, logarithmic from 20 to 20480 Hz
-  if (data.length !== list.length * bins) throw new Error('Incomplete AutoEq library.')
+  const bins = 121 // tenths of a dB, logarithmic from 20 to 20480 Hz
   const start = model * bins
+  // Only the first headphones have a correction. Sessions saved before Diamond can use it.
+  if (start + bins > data.length) throw new Error(`No AutoEq correction for ${name}`)
   const curve = flat()
   for (let i = 0; i < N; i++) {
     const p = i * (bins - 1) / (N - 1)

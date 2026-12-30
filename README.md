@@ -47,6 +47,8 @@ Open [localhost:5173](http://127.0.0.1:5173/).
 
 `bun test` runs the tests. `bun run build` type-checks and writes a static site to `dist/`. Local and static builds have no analytics or research submissions. The hosted version has separate controls for both under **Settings → Privacy and sharing**. Audio processing stays in your browser.
 
+To update the list of headphones, run `bun run headphones`. It adds new models and measurements from AutoEq and the names in `scripts/models.txt`, then lists popular headphones that are still missing. It never removes a name, and stops before changing a measurement that’s already in use.
+
 Site statistics count coarse visits (by day, country, device type and referring domain), feature actions (such as playing a sweep, using pink noise, copying a preset or starting a download) and technical error counts. Counts are batched periodically, and your browser remembers the last day you used each feature so repeat visits and actions can be counted separately. These statistics don’t include your EQ. You can turn them off independently of sharing a tuning for research.
 
 ## Credits

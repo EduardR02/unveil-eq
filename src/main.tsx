@@ -349,7 +349,7 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
     setStudio(next.active.session.resume ? 'open' : stay ? 'hidden' : 'closed')
     window.scrollTo(0, 0)
   }
-  // Renaming, duplicating or deleting another session doesn't touch the open one, so it keeps playing.
+  // Renaming, duplicating or deleting another session leaves the open one and its music in place.
   async function apply(next: Library, stay = false) {
     // If saving fails, still allow browsing existing sessions for download.
     setPending(true)

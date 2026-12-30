@@ -5,27 +5,29 @@
 .starting-sound button { white-space: normal }
 .preset-search input[type='search'] { width: 100%; font-size: 16px }
 .preset-results {
-  max-height: clamp(130px, 32dvh, 300px); overflow-y: auto; overscroll-behavior: contain;
-  border-block: 1px solid var(--line); padding-block: 4px;
+  max-height: clamp(130px, 32dvh, 300px); margin-inline: -10px; overflow-y: auto; overscroll-behavior: contain;
 }
 .preset-results button {
   width: 100%; justify-content: space-between; text-align: left;
-  padding-inline: 10px; font-weight: 500; color: var(--fg);
+  padding-inline: 26px 18px; border-radius: 22px; font-weight: 550; color: var(--fg);
 }
+.preset-results [aria-current='true'] { color: var(--step) }
 .preset-results button:focus-visible { outline-offset: -2px }
 .preset-results small { flex: none; color: var(--step, var(--mint)) }
 .preset-model { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px }
 .preset-model h3 { outline: none }
 .preset-model .ghost { padding-inline: 8px; margin-right: -8px }
-.preset-options { border-block: 1px solid var(--line); padding-block: 6px }
+.preset-options { display: grid; gap: 2px; margin-inline: -16px }
 .preset-options label {
   display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px;
-  padding-block: 11px; line-height: 20px; font-weight: 600;
-  touch-action: manipulation; cursor: pointer;
+  padding: 13px 16px; border-radius: 24px; line-height: 20px; font-weight: 640;
+  touch-action: manipulation; cursor: pointer; transition: background-color .18s;
 }
-.preset-options input[type='radio'] { margin-top: 2px; accent-color: var(--step-fill, var(--mint-fill)) }
+.preset-options label:has(:checked) { background: color-mix(in srgb, var(--step-fill) calc(var(--tint) * .75), var(--panel)) }
+.preset-options label:has(:checked) small { color: var(--soft) }
+.preset-options input[type='radio'] { accent-color: var(--step-fill, var(--mint-fill)) }
 .preset-options label:has(:disabled) { color: var(--muted); cursor: default }
-.preset-options small { display: block; margin-top: 2px; font-weight: 400 }
+.preset-options small { display: block; margin-top: 3px; font-weight: 500; line-height: 1.5 }
 .preset-about { margin-block: -8px }
 .preset-about[open] { margin-bottom: 0 }
 .preset-about[open] summary svg { transform: rotate(180deg) }
@@ -36,8 +38,6 @@
 .preset-about p + p { margin-top: 10px }
 .preset-import, .preset-import form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px }
 :not(.preset-options) + .preset-import { border-top: 1px solid var(--line); padding-top: 16px }
-/* The results list already ends in a line. */
-.preset-search:has(.preset-results) + .preset-import { border-top: 0; padding-top: 0 }
 .preset-import-title { display: flex; align-items: center; margin-block: -6px }
 .preset-import-title small { font-weight: 500; white-space: nowrap }
 .preset-import-title button[aria-expanded='true'] { color: var(--step, var(--mint)) }
@@ -52,5 +52,6 @@
 .preset-import p strong { color: var(--fg) }
 @media (hover: hover) {
   .preset-about summary:hover { color: var(--fg) }
-  .preset-options label:has(:enabled:not(:checked)):hover { color: var(--step, var(--mint)) }
+  .preset-options label:has(:enabled:not(:checked)):hover { background: color-mix(in srgb, var(--step-fill) calc(var(--tint) * .4), var(--panel)) }
+  .preset-results .ghost:not(:disabled):hover { background: color-mix(in srgb, var(--step-fill) calc(var(--tint) * .5), var(--panel)) }
 }

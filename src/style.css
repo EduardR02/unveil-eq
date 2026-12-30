@@ -230,6 +230,29 @@ dialog {
   overscroll-behavior: contain;
 }
 dialog::backdrop { background: var(--veil) }
+/* In the dark theme a well has the dialog's own color, so the options in it look like loose text. */
+:root:not([data-theme='light']) dialog { --well: var(--bg) }
+/* A scrollbar that keeps clear of the round corners and doesn't move the content when it appears. */
+@supports selector(::-webkit-scrollbar) {
+  @media (hover: hover) {
+    dialog, dialog .scrolls { scrollbar-width: auto; scrollbar-color: auto }
+    dialog:not(:has(.sn)) { scrollbar-gutter: stable both-edges }
+    dialog:not(:has(.sn)) > .dialogBody { padding-inline: calc(clamp(20px, 4vw, 32px) - 8px) }
+    :is(dialog, dialog .scrolls)::-webkit-scrollbar { width: 8px }
+    dialog::-webkit-scrollbar-track { margin-block: 26px }
+    dialog .scrolls::-webkit-scrollbar-track { margin-block: 14px }
+    :is(dialog, dialog .scrolls)::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 8px; background: var(--lift) content-box }
+  }
+}
+/* Rows fade out at the ends of a list instead of being cut in half, as in Try EQs. */
+@supports (animation-timeline: scroll()) {
+  .scrolls {
+    --above: 0px; --below: 0px;
+    mask-image: linear-gradient(transparent, #000 var(--above), #000 calc(100% - var(--below)), transparent);
+    animation: te-above linear both, te-below linear both; animation-timeline: scroll(self); animation-range: 0 20px, calc(100% - 20px) 100%;
+    animation-duration: auto !important;
+  }
+}
 .dialogBody { padding: clamp(20px, 4vw, 32px) }
 .dialogBody > .row:first-child { margin-top: -4px }
 .dialogBody h3 + p { margin-top: -10px }
@@ -302,7 +325,7 @@ input[aria-invalid='true'] { box-shadow: inset 0 0 0 1.5px var(--warn) }
 .research label { font-size: 15px; margin-bottom: 4px }
 .research > p, .research > div { margin-left: 30px }
 .research > div { max-width: 80ch; margin-top: 8px }
-.research .ghost { padding: 6px 8px; color: var(--step); margin: 4px 0 0 19px }
+.research .ghost { padding: 6px 8px; color: var(--step); margin: 4px 0 0 22px }
 .research .ghost[aria-expanded=true] svg { transform: rotate(180deg) }
 @media (hover: hover) {
   .stats summary:hover { color: var(--step) }

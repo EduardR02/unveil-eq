@@ -1,5 +1,5 @@
 import { decodeSession, fresh, key, load } from './session'
-import { adoptEntries, entriesOf, initialLibrary, mergeEntries, sameEntry, versionedEntry, type Entry, type Library } from './sessions'
+import { adoptEntries, entriesOf, initialLibrary, mergeEntries, sameEntry, sameWork, versionedEntry, type Entry, type Library } from './sessions'
 
 export type SessionStore = {
   library: Library
@@ -154,11 +154,15 @@ export function writer(db: IDBDatabase, saved = nothing) {
       tx.oncomplete = () => { saved = current; resolve() }
       readLibrary(tx, saved, found => { if (found) current = found }, () => tx.abort())
     }),
+    // Whether this tuning is what's stored, and not changed or deleted by another tab.
+    has: (entry: Entry) => saved.entries.some(stored => stored.id === entry.id && sameWork(stored, entry)),
     // Only for a library without unsaved changes, because they're based on what it had before.
-    adopt(library: Library, keep?: number) {
+    // While other edits still wait to be saved, only the session being opened can be replaced.
+    adopt(library: Library, keep?: number, openOnly = false) {
       const shown = entriesOf(library)
       if (shown.length !== seen.length || shown.some((entry, i) => entry !== seen[i])) return
-      const adopted = adoptEntries(library, saved.entries, keep)
+      let adopted = adoptEntries(library, saved.entries, keep)
+      if (openOnly) adopted = { active: adopted.active, others: library.others }
       seen = entriesOf(adopted)
       return adopted
     },

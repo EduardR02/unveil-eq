@@ -217,7 +217,8 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
   const main = useRef<HTMLElement>(null)
   const previous = useRef<string>(view)
 
-  tab.inUse = studio !== 'closed'
+  // The steps, Settings and Starting sound have drafts made from the open session.
+  const inUse = tab.inUse = studio !== 'closed' || dialog === 'settings' || dialog === 'headphones'
   useLayoutEffect(() => {
     tab.show = show
     if (!opening) tab.open(store)
@@ -231,6 +232,7 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
       document.removeEventListener('visibilitychange', visit)
     }
   }, [tab])
+  useEffect(() => { if (!inUse) void tab.sync() }, [tab, inUse])
   useEffect(() => rememberOpen(library.active.id), [library.active.id])
   const update = useCallback<Update>(changes => {
     if (device !== generation.current) return
@@ -449,7 +451,7 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
         <Studio key={device} {...{ session, title, update, go }} shown={studio === 'open' || trying} open={openDialog} muted={level === 0}
           {...{ trying, sweep, setSweep, onHeard }} tried={trying && tried?.model === model ? tried : null} openEQ={cloud ? openEQs : undefined}
           published={published}
-          saved={stage === 'Export' && !!store.save && !unsaved && !warning}
+          saved={stage === 'Export' && !warning && tab.stored}
           active={(studio === 'open' || trying) && !dialog && (visible || player.playingLive)} />
       </div>}
     </main>

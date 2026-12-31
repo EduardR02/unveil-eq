@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { models } from '../baseline'
-import { index } from '../grid'
+import { clamp, index } from '../grid'
 import { loadMeasurement } from '../measurement'
 import { alphabetical, indexModels, matchModels, type ModelEntry } from '../ModelPicker'
 import { Ribbon } from '../Ribbon'
@@ -59,12 +59,18 @@ function Heard({ name, missing }: { name: string; missing: () => void }) {
   function paint({ ctx, width, height, token, node }: Sheet) {
     const t = time.current, box = node.getBoundingClientRect(), art = out.current!.getBoundingClientRect(), beside = width > 700
     if (!data) return
-    const from = beside ? { x: art.right - box.x - art.width * 0.17, y: art.y - box.y + art.height * 0.72 } : { x: art.x - box.x + art.width * 0.12, y: art.y - box.y + art.height * 0.7 }
+    const from = beside ? { x: art.right - box.x - art.width * 0.17, y: 0 } : { x: art.x - box.x + art.width * 0.12, y: art.y - box.y + art.height * 0.7 }
     const below = art.bottom - box.y
     // Fit any model between the headline and the labels.
     let top = 0, bottom = 0
     const low = beside ? 260 : 420, start = heardAt(data, index(low), fakeEar)
     for (let i = Math.round(index(low)); i < index(19000); i += 4) { const db = data.line[i] - start; top = Math.max(top, db + 2.5); bottom = Math.min(bottom, db - 1) }
+    // On wide pages the headphones hang where the line needs them, so that a falling treble has room too.
+    const floor = height - 38
+    if (beside) {
+      from.y = floor * clamp(top / (top - bottom), 0.46, 0.76)
+      out.current!.style.top = `${from.y - art.height * 0.72}px`
+    } else out.current!.style.top = ''
     const y = beside ? from.y : below + (height - 34 - below) * Math.min(0.72, top / (top - bottom + 1)) + 4
     const perDb = Math.min(beside ? 19 : 11, (beside ? y - 8 : y - below - 2) / top, (height - 40 - y) / -bottom)
     const place: Place = { x0: beside ? from.x : 30, x1: width + (beside ? 0 : 8), low, y: y + perDb * start, perDb }

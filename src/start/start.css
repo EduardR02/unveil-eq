@@ -121,12 +121,12 @@ main[data-step='Start']:has(.st) { display: block; min-height: 0; padding-block:
   .sc-chosen button:hover { background: var(--wash) }
 }
 .st-c:not([data-asking]) .st-how { margin-top: 14px }
-.sc-from { position: absolute; left: 0; top: 50%; height: min(84%, 330px); aspect-ratio: 400 / 352; transform: translateY(-50%) }
+.sc-from { position: absolute; left: 0; top: 12%; height: min(70%, 330px); aspect-ratio: 400 / 352 }
 .sc-from svg { width: 100%; height: 100%; animation: sc-from .8s both cubic-bezier(.2, .7, .2, 1) }
 @keyframes sc-from { from { opacity: 0; transform: translateX(60px) scale(.94) } }
 .sc-plot { position: absolute; inset-block: 0; left: 50%; width: 100vw; transform: translateX(-50%) }
 .sc-heard[data-none] .sc-label { display: none }
-.sc-heard[data-none] .sc-from { left: 50%; transform: translate(-50%, -50%) }
+.sc-heard[data-none] .sc-from { left: 50%; top: 50%; transform: translate(-50%, -50%) }
 .sc-label { position: absolute; bottom: 0; padding-top: 8px; border-top: 1.5px solid var(--lift); font-size: 14px; line-height: 20px; font-weight: 600; color: var(--muted); white-space: nowrap; opacity: 0 }
 .sc-label.is-yours { border-color: var(--pink-line); color: var(--fg) }
 @media (max-width: 1000px) and (min-width: 701px) { .sc-known { grid-template-columns: repeat(3, minmax(0, 176px)) } }

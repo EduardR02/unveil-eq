@@ -114,7 +114,7 @@ export function fading(mark: Mark, settings: Settings) {
 }
 
 export function guarded({ mark, override }: Review, settings: Settings): Mark {
-  const excluded = fading(mark, settings) || (!override && (mark.excluded || suspect(mark)))
+  const excluded = fading(mark, settings) || (!override && (mark.excluded || mark.db > 0 && suspect(mark)))
   return excluded === mark.excluded ? mark : { ...mark, excluded }
 }
 

@@ -258,17 +258,34 @@ test('resizing keeps explicit amounts, refinements and saved boosts even when th
   expect(resize(reviewMark(quiet.mark, 0), wide).db).toBe(1)
 })
 
-test('severe peaks and dips near 7.7 kHz default to protection until explicitly overridden', () => {
+test('severe dips near 7.7 kHz default to protection until explicitly overridden', () => {
   const ear = { ...peak, ...region(7700, 0.15, settings) }
-  for (const db of [-5, 5]) {
-    const review = { ...reviewMark(ear, 0), mark: { ...ear, db } }
-    const protectedSpot = guarded(review, settings)
-    expect(protectedSpot.db).toBe(db)
-    expect(protectedSpot.excluded).toBe(true)
-    expect(at(correction(flat(), [protectedSpot]), 7700)).toBeCloseTo(0)
-    const allowed = guarded({ ...review, override: true }, settings)
-    expect(at(correction(flat(), [allowed]), 7700) * Math.sign(db)).toBeGreaterThan(1)
+  const review = { ...reviewMark(ear, 0), mark: { ...ear, db: 5 } }
+  const protectedSpot = guarded(review, settings)
+  expect(protectedSpot).toMatchObject({ db: 5, excluded: true })
+  expect(at(correction(flat(), [protectedSpot]), 7700)).toBeCloseTo(0)
+  const allowed = guarded({ ...review, override: true }, settings)
+  expect(at(correction(flat(), [allowed]), 7700)).toBeGreaterThan(1)
+})
+
+test('a strong cut in the treble stays on while it gets stronger, unless the listener protects it', () => {
+  const ear = { ...peak, ...region(7700, 0.15, settings), db: 0 }
+  let review = describe(reviewMark(ear, 0), -1), last = 0
+  while (review.mark.db > -12) {
+    review = refine(review, -1)
+    const mark = guarded(review, settings), gain = at(correction(flat(), [mark]), 7700)
+    expect(mark).toMatchObject({ db: review.mark.db, excluded: false })
+    expect(gain).toBeLessThan(last)
+    last = gain
   }
+  // A cut that was saved as protected, by hand or automatically, opens and saves the same way.
+  const saved = { ...ear, db: -5, excluded: true }
+  expect(guarded(reviewMark(saved, 0), settings)).toBe(saved)
+  // The same amount as a boost is still protected, and turning it into a cut brings it back.
+  const boost = { ...reviewMark({ ...ear, db: 5 }, 0), override: false }
+  expect(guarded(boost, settings).excluded).toBe(true)
+  expect(guarded(describe(boost, -1), settings)).toMatchObject({ db: -5, excluded: false })
+  expect(guarded(describe(reviewMark({ ...ear, db: -5 }, 0), 1), settings)).toMatchObject({ db: 5, excluded: true })
 })
 
 test('tapping at the top of the sweep cannot bypass fade protection even with maximum reaction delay', () => {

@@ -655,7 +655,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
         </div>
         {(protectedSpot || suspect(selected)) && <div className="sw-warning">
           {(fadingOut || suspect(selected)) && <span role="status">{fadingOut ? 'The highest frequencies can fade out naturally, so Sweep won’t boost them here.' : sign > 0 ? trebleDip : treblePeak}</span>}
-          {!fadingOut && <button onClick={() => change({ ...review, override: !!protectedSpot, mark: { ...review.mark, excluded: false } })}>{protectedSpot ? suspect(selected) ? 'Adjust anyway' : 'Remove protection' : 'Protect instead'}</button>}
+          {!fadingOut && <button onClick={() => change({ ...review, override: !!protectedSpot, mark: { ...review.mark, excluded: !protectedSpot && sign < 0 } })}>{protectedSpot ? suspect(selected) ? 'Adjust anyway' : 'Remove protection' : 'Protect instead'}</button>}
         </div>}
       </div> :
         <div key="transport" className="sw-transport" inert={scrubbing}>

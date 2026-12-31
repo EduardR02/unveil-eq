@@ -1,8 +1,9 @@
 import { clamp, index } from './grid'
 import { minMarkRadius, type Mark } from './inference'
 
-// A deep dip can be a cancellation. A cut at the same frequency isn't
-// trying to fill a null, so only boosts are held back completely on music.
+// Strong changes here often move with fit, so Sweep warns about both. A deep
+// dip can also be a cancellation. A cut isn't trying to fill a null, so only
+// boosts are protected automatically and held back completely on music.
 export function suspect(m: Mark) {
   return Math.abs(m.db) >= 4 && m.hi >= 6500 && m.lo <= 10500
 }

@@ -1,12 +1,18 @@
 /* The short film above the music choices. SongStory.tsx paints it. */
-.song-story {
+.ss-stage {
   --ink: #e3e8ec; --skin: #6d5144; --hair-a: #33393d; --hair-b: #4d382e; --disc: #14181d; --groove: #66727a;
   --yours: var(--mint-line);
-  display: grid; gap: 8px; min-width: 0;
+  position: relative; min-width: 0; height: clamp(150px, 47svh - 136px, 280px);
 }
-[data-theme='light'] .song-story { --ink: #2f2b3a; --skin: #d9a988; --hair-a: #4a4552; --hair-b: #7d5a49; --disc: #2b2e35; --groove: #7f8890 }
-.song-story + .song-actions { margin-top: 0 }
-.ss-stage { position: relative; height: clamp(136px, 47svh - 172px, 250px) }
+[data-theme='light'] .ss-stage { --ink: #2f2b3a; --skin: #d9a988; --hair-a: #4a4552; --hair-b: #7d5a49; --disc: #2b2e35; --groove: #7f8890 }
+.ss-stage + .song-actions { margin-top: 0 }
+/* All lines share one place, as tall as the longest of them, so nothing below moves. */
+.ss-head { position: relative; display: grid }
+.ss-head > :not(button) {
+  grid-area: 1 / 1; margin: 0; font-size: clamp(30px, 3.8vw, 52px); font-weight: 640; line-height: 1.08; letter-spacing: -.05em; color: var(--fg); text-wrap: balance;
+  opacity: 0; transform: translateY(8px); transition: opacity .2s, transform .2s;
+}
+.ss-head > [data-on] { opacity: 1; transform: none; transition: opacity .4s .15s, transform .5s .15s cubic-bezier(.2, .7, .2, 1) }
 .ss-stage canvas { position: absolute; inset: 0; width: 100%; height: 100% }
 .ss-headphones { position: absolute; left: 0; top: 0; height: 100%; aspect-ratio: 400 / 352; overflow: visible }
 .ss-headphones g { transform-box: view-box }
@@ -14,28 +20,17 @@
 .ss-listener { position: absolute; left: 0; height: 50%; aspect-ratio: 1; padding-top: 4px }
 .ss-listener + .ss-listener { top: 50% }
 .ss-listener svg { width: 100%; height: 100% }
-/* Each one stands on its line. */
-.ss-stage p { position: absolute; left: 0; bottom: 68%; font-size: 15px; font-weight: 640; line-height: 1.3; white-space: nowrap; color: var(--fg) }
-.ss-stage p + p { bottom: 34% }
-.ss-caption {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px; min-height: 28px;
-}
-.ss-caption > div { display: grid }
-.ss-caption p { grid-area: 1 / 1; font-size: 16px; font-weight: 640; line-height: 1.4; color: var(--fg) }
-.ss-caption span { display: inline-block }
-.ss-caption :is(p, span) { opacity: 0; transition: opacity .2s }
-.ss-caption [data-on] { opacity: 1; transition: opacity .4s .15s }
-.ss-replay { min-height: 23px; padding: 0 2px; border-radius: 4px; background: transparent; color: var(--muted); font-size: 13.5px; font-weight: 560 }
+
+.ss-replay { position: absolute; right: 0; bottom: calc(100% + 8px); min-height: 21px; padding: 0 2px; border-radius: 4px; background: transparent; color: var(--muted); font-size: 13.5px; font-weight: 560 }
 @media (hover: hover) {
   .ss-replay:hover { background: transparent; color: var(--fg) }
 }
 @media (max-width: 920px) {
-  .ss-stage { height: clamp(112px, 24svh - 40px, 190px) }
-  .song-start:has(.song-story) .song-lead { display: none }
+  .ss-stage { height: clamp(124px, 24svh - 28px, 200px) }
+  .ss-replay { bottom: calc(100% + 6px) }
+  .song-start:has(.ss-stage) .song-lead { display: none }
 }
 @media (max-width: 540px) {
   .ss-stage { margin-right: calc(var(--gutter) * -1) }
-  .ss-caption { min-height: 42px }
-  .ss-caption p { font-size: 15px }
-  .ss-stage p { font-size: 14px }
+  .ss-head > :not(button) { font-size: min(30px, 8vw) }
 }

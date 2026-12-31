@@ -315,7 +315,7 @@ const Waveform = memo(function Waveform({ track, loop, playhead, select, seek }:
 const picked: { songs: File[]; index: number } = { songs: [], index: 0 }
 
 export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume'], curve: Curve, focus: ArrayLike<number>, comparison: Comparison, right?: Curve,
-  selection: ChoiceRange | null = null, alternate?: MusicProfile, firstBalance = false, reviewing = false, secondFocus?: Curve, blindCue?: symbol) {
+  selection: ChoiceRange | null = null, alternate?: MusicProfile, firstBalance = false, reviewing = false, secondFocus?: Curve, blindCue?: symbol, headphones = '') {
   const [songs, setSongs] = useState(picked.songs)
   const [index, setIndex] = useState(picked.index)
   const [musicView, setMusicView] = useState<'initial' | 'player' | 'guide'>(songs.length ? 'player' : 'initial')
@@ -912,7 +912,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   const filesButton = songs.length ? <button className="ghost dk-live-btn" onClick={() => choose(index)}>
     <Icon name="music" size={15} /><span>Return to files</span>
   </button> : <SongPicker add={addSongs} compact />
-  const panel = choosing ? <SongChoice add={addSongs} addPreview={addPreview} previewing={songs.some(isPreview)} back={back} captureTab={startTabCapture} liveError={liveError} />
+  const panel = choosing ? <SongChoice headphones={headphones} add={addSongs} addPreview={addPreview} previewing={songs.some(isPreview)} back={back} captureTab={startTabCapture} liveError={liveError} />
     : !hasSource ? <MusicPrompt add={addSongs} addPreview={addPreview} ended={tabEnded} captureTab={startTabCapture}
       resumeFiles={songs.length ? () => choose(index) : undefined} liveError={liveError} />
     : frozen ? <SongArea add={addSongs}>

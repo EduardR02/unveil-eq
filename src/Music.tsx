@@ -466,7 +466,7 @@ export function Music({ session, update, correction, rawPreference, compensation
     return () => { player.onDraft = undefined }
   }, [compare, direction, drafts])
   const deck = useDeck(active && !!curve && !idle, muted, resume, playing.curve, focus ?? idCurve, match, playing.right,
-    exploring ? selection : null, alternate, firstRound && !complete && !last && !manual, !!review || !!pad, pad?.vertical, blindCue)
+    exploring ? selection : null, alternate, firstRound && !complete && !last && !manual, !!review || !!pad, pad?.vertical, blindCue, session.name)
   // Record evidence with the audible side, before even a queued save can
   // use it. Changing research consent must not erase the local evidence.
   useLayoutEffect(() => {

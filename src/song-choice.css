@@ -7,7 +7,6 @@
 }
 .song-start { display: grid; gap: 18px }
 .song-start .eyebrow { margin-bottom: -10px }
-.song-start h1 { font-size: clamp(30px, 3.8vw, 52px); font-weight: 640; line-height: 1.08; letter-spacing: -.05em; color: var(--fg) }
 .song-start h1 span { color: var(--step) }
 .song-lead { font-size: clamp(14.5px, 1.3vw, 15.5px); color: var(--soft) }
 

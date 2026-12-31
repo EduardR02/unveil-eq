@@ -150,8 +150,8 @@ export function MusicPrompt({ add, addPreview, captureTab, resumeFiles, ended, l
   </SongArea>
 }
 
-export function SongChoice({ add, addPreview, previewing = false, back, captureTab, liveError }: {
-  add: AddSongs; addPreview: AddPreview; previewing?: boolean; back?: () => void; captureTab?: () => void; liveError?: string
+export function SongChoice({ headphones = '', add, addPreview, previewing = false, back, captureTab, liveError }: {
+  headphones?: string; add: AddSongs; addPreview: AddPreview; previewing?: boolean; back?: () => void; captureTab?: () => void; liveError?: string
 }) {
   const tabCapture = captureTab && canCaptureTab() ? captureTab : undefined
   const [searching, setSearching] = useState(previewing)
@@ -160,9 +160,9 @@ export function SongChoice({ add, addPreview, previewing = false, back, captureT
       {back ? <button className="ghost song-back" autoFocus onClick={back}>
         <Icon name="back" size={16} /> Back to Balance
       </button> : <p className="eyebrow">Step 2 · Balance</p>}
-      <h1>Choose a few songs <span>you know well</span></h1>
-      <p className="song-lead">You’ll blend between two EQ settings on the same song.</p>
-      <SongStory />
+      <SongStory headphones={headphones}>
+        <p className="song-lead">You’ll blend between two EQ settings on the same song.</p>
+      </SongStory>
       <div className="song-actions">
         <SongMethods add={add} captureTab={tabCapture} intro />
         {!tabCapture ? <p className="song-note">{tabGuidance}</p>

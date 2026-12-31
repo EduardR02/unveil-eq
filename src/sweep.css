@@ -11,6 +11,7 @@
   font-size: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: .25em;
 }
 .sw-examples.is-alone { margin-left: 0; padding-left: 0 }
+.sw-replay { margin-left: 12px }
 .sw-examples:hover:not(:disabled) { background: transparent !important; text-decoration-color: currentColor }
 
 /* The readout rides above the playhead, or above the spot under review. */

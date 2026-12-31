@@ -21,7 +21,14 @@ type Props = {
   warning?: string
   damaged?: string
 }
-type Form = { kind: 'new' } | { kind: 'rename' | 'delete'; id: number }
+type Form = { kind: 'new' } | { kind: 'rename' | 'delete'; id: number; session: Session }
+
+// Another tab can delete the session, or change the tuning you were asked to delete.
+export function stillAsked(form: Form | undefined, entries: Entry[]) {
+  if (!form || form.kind === 'new') return form
+  const entry = entries.find(entry => entry.id === form.id)
+  if (entry && (form.kind === 'rename' || entry.session === form.session)) return form
+}
 
 const nameLimit = 100
 // The second half of a double-click can land on a button that has just moved under the pointer.
@@ -71,7 +78,8 @@ export function Sessions({ title: heading, library, apply, headphones, close, op
   const { session, legacyModel } = active
   const { name, originalEQ } = session
   const entries = useMemo(() => [active, ...others], [active, others])
-  const [form, setForm] = useState<Form>()
+  const [asked, setForm] = useState<Form>()
+  const form = stillAsked(asked, entries)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [known, setKnown] = useState<string>()
@@ -153,9 +161,9 @@ export function Sessions({ title: heading, library, apply, headphones, close, op
     // Without other sessions, deleting an empty one would only bring up another.
     const removable = entries.length > 1 || hasTuning(session)
     const tools = <div className="sn-tools">
-      <button className="icon ghost sn-rename" aria-label={`Rename ${title}`} title="Rename" onClick={() => ask({ kind: 'rename', id })}><Icon name="pencil" size={17} /></button>
+      <button className="icon ghost sn-rename" aria-label={`Rename ${title}`} title="Rename" onClick={() => ask({ kind: 'rename', id, session })}><Icon name="pencil" size={17} /></button>
       {removable && <button className="icon ghost sn-delete" aria-label={`Delete ${title}`} title="Delete"
-        onClick={event => { if (hasTuning(session)) ask({ kind: 'delete', id }); else if (single(event)) remove(entry) }}><Icon name="trash" size={17} /></button>}
+        onClick={event => { if (hasTuning(session)) ask({ kind: 'delete', id, session }); else if (single(event)) remove(entry) }}><Icon name="trash" size={17} /></button>}
     </div>
     return <li key={id} id={`session-${id}`} data-open={open || undefined} data-editing={editing}>
       <div className="sn-row">

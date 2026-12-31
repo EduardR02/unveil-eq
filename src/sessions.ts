@@ -119,7 +119,7 @@ export function finishOpening(loaded: Library, draft: Library): Library {
 // Opens a new session. The current one stays in Sessions, unless it was never used.
 export function add(library: Library, session: Session, title: string, legacyModel?: string): Library {
   const { active, others } = library
-  if (unused(active)) return { active: versionedEntry({ id: active.id, title: retitled(library, title), session, legacyModel }), others }
+  if (unused(active)) return { active: versionedEntry({ id: newId(), title: retitled(library, title), session, legacyModel }), others }
   return { active: entry(library, session, title, legacyModel), others: [active, ...others] }
 }
 
@@ -273,7 +273,7 @@ export function mergeEntries(before: Entry[], mine: Entry[], theirs: Entry[]): E
   const listed = new Set(mine.map(entry => entry.id))
   const added = theirs.filter(entry => {
     const old = seen.get(entry.id)
-    return !listed.has(entry.id) && (!old || !sameWork(entry, old))
+    return !listed.has(entry.id) && (!old || entry.title !== old.title || !sameWork(entry, old))
   })
   const merged = [...kept.slice(0, 1), ...added, ...kept.slice(1)]
   if (!merged.length) return mine.slice(0, 1) // A library is never empty.
@@ -285,22 +285,25 @@ export function mergeEntries(before: Entry[], mine: Entry[], theirs: Entry[]): E
   return merged
 }
 
-// Applies a change made to an older copy of the library.
+// Moves a change made to an older copy of the library onto the current one. The session opened last stays open.
 export function rebase(before: Library, next: Library, current: Library): Library {
   if (before === current) return next
-  const [active, ...others] = mergeEntries(entriesOf(before), entriesOf(next), entriesOf(current))
+  if (before === next) return current
+  const [first, second] = current.active.id === before.active.id ? [next, current] : [current, next]
+  const [active, ...others] = mergeEntries(entriesOf(before), entriesOf(first), entriesOf(second))
   return { active, others }
 }
 
-// Shows what's stored, but leaves the tuning on screen alone, even if another tab changed or deleted it.
-// It's a conflict if the tuning was changed. Editing a deleted session saves it again.
-export function adoptEntries(library: Library, stored: Entry[]): { library: Library; conflict: boolean } {
+// Shows what's stored. The tuning of the session with the ID `keep` isn't replaced, even if another tab changed it.
+// A deleted session stays open, and is saved again if it's edited.
+export function adoptEntries(library: Library, stored: Entry[], keep?: number): Library {
   const { active } = library, now = stored.find(entry => entry.id === active.id)
   const others = stored.filter(entry => entry !== now)
-  const unchanged = others.length === library.others.length && others.every((entry, i) => entry === library.others[i])
-  if (unchanged && (!now || now === active)) return { library, conflict: false }
-  const shown = !now ? active : now.session === active.session ? now : now.title === active.title ? active : { ...active, title: now.title }
-  return { library: { active: shown, others }, conflict: !!now && !sameWork(now, active) }
+  const kept = now && (keep !== active.id || now.session === active.session) ? now : active
+  const title = now ? now.title : retitled({ active, others }, active.title)
+  const shown = kept.title === title ? kept : { ...kept, title }
+  const same = shown === active && others.length === library.others.length && others.every((entry, i) => entry === library.others[i])
+  return same ? library : { active: shown, others }
 }
 
 // Keep downloads compatible with the original single-session JSON format.

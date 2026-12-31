@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test'
 import { focusDirection, preference } from '../src/inference'
 import { decodeSession, fresh, isUuidV4, key, load, type Session } from '../src/session'
 import { changeModel, changeStartingEQ, deleteSession, duplicate, editSession, finishOpening, hasTuning, hasWork, importSession, initialLibrary, newSession, nextSessionTitle, recover, renameSession, retryBalance, sessionJSON, switchSession, type Library } from '../src/sessions'
-import { coalesceSave, openSessions, stale, writeFailed, writer } from '../src/sessionStore'
+import { LibraryTab } from '../src/libraryTab'
+import { openSessions, stale, writeFailed, writer } from '../src/sessionStore'
 import { modelPreset, replaceStartingEQ } from '../src/startingEQ'
 import { remember, undo } from '../src/sweep-history'
 import { withReview } from '../src/reviewRound'
@@ -107,7 +108,8 @@ test('looking for the right model before tuning keeps one session, but never dro
 
 test('starting over or importing reuses an empty session only if nobody named or set it up', () => {
   const empty = initialLibrary({ ...fresh(), name: 'HD 600' })
-  expect(newSession(empty, '')).toMatchObject({ active: { id: 1, title: 'Aria' }, others: [] })
+  expect(newSession(empty, '')).toMatchObject({ active: { title: 'Aria' }, others: [] })
+  expect(newSession(empty, '').active.id).not.toBe(1)
   expect(importSession(empty, sessionJSON(initialLibrary(tuned()).active)).others).toEqual([])
   expect(newSession(empty, 'Desk').others).toEqual([empty.active])
   for (const kept of [renameSession(empty, 1, 'Desk'), initialLibrary(tuned()), editSession(empty, { settings: { ...fresh().settings, delay: 300 } }),
@@ -851,64 +853,100 @@ test('a future-version row prevents any repair or overwrite of the library', asy
   expect(data).toEqual(records)
 })
 
+// A tab whose saves can be held back or fail. Each save is listed with its sessions' titles and limits.
+function slowTab(library: Library) {
+  const saves: string[] = [], held: (() => void)[] = []
+  const control = { hold: false, fail: undefined as string | undefined }
+  const tab = new LibraryTab(library)
+  tab.open({ library, async save(next) {
+    saves.push([next.active, ...next.others].map(({ title, session }) => `${title} ${session.upperHz}`).join(', '))
+    if (control.hold) await new Promise<void>(resolve => held.push(resolve))
+    if (control.fail) throw new Error(control.fail)
+  } })
+  return { tab, saves, control, release() { control.hold = false; held.splice(0).forEach(resolve => resolve()) } }
+}
+
 test('a failed duplicate cannot absorb queued edits behind an in-flight save', async () => {
   const { factory } = mockIndexedDB(new Map(), { abortWrite: call => call === 4 })
   const store = await withMockBrowserStorage(factory, JSON.stringify(tuned()), openSessions)
-  const enqueue = coalesceSave(store.save!)
-  const first = editSession(store.library, { upperHz: 12000 })
-  const inFlight = enqueue(first)
+  const tab = new LibraryTab(store.library)
+  tab.open(store)
+  const inFlight = tab.edit(editSession(tab.library, { upperHz: 12000 }))
   await Promise.resolve()
-  const latest = editSession(first, { upperHz: 15000 })
-  const edit = enqueue(latest)
-  const transaction = enqueue(duplicate(latest), 'transaction')
-  await expect(transaction).rejects.toThrow(writeFailed)
-  expect(await inFlight).toBe(first)
-  expect(await edit).toBe(latest)
+  await Promise.resolve()
+  const latest = editSession(tab.library, { upperHz: 15000 })
+  const edit = tab.edit(latest), transaction = tab.apply(tab.library, duplicate(tab.library))
+  expect(await Promise.all([inFlight, edit, transaction])).toEqual([true, true, false])
+  expect(tab.warning).toBe(writeFailed)
+  expect(tab.library).toEqual(latest)
   const reopened = await withMockBrowserStorage(factory, null, openSessions)
   expect(reopened.library).toEqual(latest)
 })
 
-test('transactions stay separate from subsequent edits even when queued synchronously', async () => {
-  const saved: number[] = []
-  const enqueue = coalesceSave<number>(async value => { saved.push(value) })
-  const results = await Promise.all([enqueue(1), enqueue(2, 'transaction'), enqueue(3), enqueue(4)])
-  expect(results).toEqual([1, 2, 4, 4])
-  expect(saved).toEqual([1, 2, 4])
+test('rapid edits share a save, and changes to the list have their own', async () => {
+  const { tab, saves, control, release } = slowTab(initialLibrary({ ...tuned(), name: 'A' }))
+  const limit = (upperHz: number) => tab.edit(editSession(tab.library, { upperHz }))
+  await Promise.all([limit(9000), limit(9001)])
+  expect(saves).toEqual(['A 9001'])
+  control.hold = true
+  const slow = limit(9002)
+  await Promise.resolve()
+  await Promise.resolve()
+  const rest = [limit(9003), limit(9004), tab.edit(newSession(tab.library, 'B'), true), limit(9005), limit(9006)]
+  release()
+  expect(await Promise.all([slow, ...rest])).toEqual(Array(6).fill(true))
+  expect(saves).toEqual(['A 9001', 'A 9002', 'A 9004', 'B undefined, A 9004', 'B 9006, A 9004'])
+  expect(tab.unsaved).toBe(false)
+
+  // A failed save is reported to its own edits only, and the next one includes them.
+  control.fail = stale
+  expect(await Promise.all([limit(9007), limit(9008)])).toEqual([false, false])
+  expect([tab.warning, tab.unsaved]).toEqual([stale, true])
+  control.fail = undefined
+  expect(await limit(9009)).toBe(true)
+  expect([tab.warning, tab.unsaved]).toEqual([undefined, false])
 })
 
-test('coalesceSave merges synchronous and in-flight rapid updates into minimal saves', async () => {
-  const saved: number[] = []
-  let releaseFirst!: () => void
-  const firstInFlight = new Promise<void>(resolve => { releaseFirst = resolve })
-  const enqueue = coalesceSave<number>(async value => {
-    saved.push(value)
-    if (saved.length === 1) await firstInFlight
-  })
+test('edits and new sessions made while the list is being saved keep both changes, in any order', async () => {
+  const model = (library: Library) => changeStartingEQ(library, { name: 'Mine', base: focusDirection('low', 1), startingTarget: 'Imported' }, false)
+  const start = newSession(initialLibrary({ ...tuned(), name: 'A' }), 'B')
+  const [a] = start.others
+  for (const [change, titles, opened] of [
+    [duplicate, ['A', 'B', 'B · Copy', 'Mine · Imported EQ'], 'Mine · Imported EQ'],
+    [(library: Library) => switchSession(library, a), ['A', 'B', 'Mine · Imported EQ'], 'Mine · Imported EQ'],
+    [(library: Library) => renameSession(library, a.id, 'C'), ['B', 'C', 'Mine · Imported EQ'], 'Mine · Imported EQ'],
+    [(library: Library) => deleteSession(library, a.id), ['B', 'Mine · Imported EQ'], 'Mine · Imported EQ'],
+    [(library: Library) => newSession(library, 'C'), ['A', 'B', 'C', 'Mine · Imported EQ'], 'Mine · Imported EQ'],
+  ] as const) {
+    const { tab, saves, control, release } = slowTab(start)
+    control.hold = true
+    const first = tab.apply(tab.library, change(tab.library))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(saves).toHaveLength(1)
+    const edit = tab.edit(editSession(tab.library, { upperHz: 9000 })), added = tab.edit(model(tab.library), true)
+    release()
+    expect(await Promise.all([first, edit, added])).toEqual([true, true, true])
+    const entries = [tab.library.active, ...tab.library.others]
+    expect(entries.map(entry => entry.title).sort()).toEqual([...titles])
+    expect(entries.find(entry => entry.title === 'B')!.session.upperHz).toBe(9000)
+    expect(tab.library.active.title).toBe(opened)
+    expect(saves.at(-1)).toBe(entries.map(({ title, session }) => `${title} ${session.upperHz}`).join(', '))
+    expect(tab.unsaved).toBe(false)
+  }
+})
 
-  // Dual synchronous edits collapse into a single save of the second value.
-  const p1 = enqueue(1)
-  const p2 = enqueue(2)
-  await Promise.resolve()
-  expect(saved).toEqual([2])
-
-  // Rapid edits while save(2) is in flight overwrite one queued slot (3, 4 skipped; 5 flushed once).
-  const p3 = enqueue(3)
-  const p4 = enqueue(4)
-  const p5 = enqueue(5)
-  releaseFirst()
-  expect(await Promise.all([p1, p2])).toEqual([2, 2])
-  expect(await Promise.all([p3, p4, p5])).toEqual([5, 5, 5])
-  expect(saved).toEqual([2, 5])
-
-  // Errors reject the coalesced batch callers without poisoning later saves.
-  let failOnce = true
-  const flaky = coalesceSave<string>(async value => {
-    if (failOnce) { failOnce = false; throw new Error(stale) }
-    void value
-  })
-  const results = await Promise.allSettled([flaky('a'), flaky('b')])
-  expect(results.map(r => r.status === 'rejected' && r.reason instanceof Error ? r.reason.message : null)).toEqual([stale, stale])
-  expect(await flaky('c')).toBe('c')
+test('without room for a change, only opening an existing session still works', async () => {
+  const start = newSession(initialLibrary({ ...tuned(), name: 'A' }), 'B')
+  const { tab, control } = slowTab(start)
+  control.fail = writeFailed
+  let opened = 0
+  for (const next of [duplicate(start), newSession(start, 'C'), renameSession(start, 1, 'C'), deleteSession(start, 1)]) {
+    expect(await tab.apply(start, next, () => { opened++ })).toBe(false)
+    expect(tab.library).toBe(start)
+  }
+  expect(await tab.apply(start, switchSession(start, start.others[0]), () => { opened++ })).toBe(true)
+  expect([tab.library.active.title, tab.unsaved, tab.warning, opened]).toEqual(['A', true, writeFailed, 1])
 })
 
 test('researchId persists across normal edits and decode, and regenerates on forks and new baselines', () => {

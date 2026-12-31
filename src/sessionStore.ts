@@ -37,31 +37,6 @@ function unpackCurves(session: { base: unknown; originalEQ?: { base: unknown }; 
   return packed
 }
 
-export type SaveMode = 'edit' | 'transaction'
-
-// Only adjacent, not-yet-started edits can share a save. A library transaction
-// must neither absorb an earlier edit nor be replaced by a later one.
-export function coalesceSave<T>(save: (value: T) => Promise<void>) {
-  let pending: Promise<unknown> = Promise.resolve()
-  let queued: { value: T; result: Promise<T> } | undefined
-  return (value: T, mode: SaveMode = 'edit') => {
-    if (mode === 'edit' && queued) {
-      queued.value = value
-      return queued.result
-    }
-    async function flush(): Promise<T> {
-      if (queued === batch) queued = undefined
-      await save(batch.value)
-      return batch.value
-    }
-    // A failed batch rejects its own callers, not the next batch.
-    const batch = { value, result: pending.then(flush, flush) }
-    queued = mode === 'edit' ? batch : undefined
-    pending = batch.result
-    return batch.result
-  }
-}
-
 function connect() {
   return new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open('overtone.sessions', 1)
@@ -180,11 +155,11 @@ export function writer(db: IDBDatabase, saved = nothing) {
       readLibrary(tx, saved, found => { if (found) current = found }, () => tx.abort())
     }),
     // Only for a library without unsaved changes, because they're based on what it had before.
-    adopt(library: Library) {
+    adopt(library: Library, keep?: number) {
       const shown = entriesOf(library)
       if (shown.length !== seen.length || shown.some((entry, i) => entry !== seen[i])) return
-      const adopted = adoptEntries(library, saved.entries)
-      seen = entriesOf(adopted.library)
+      const adopted = adoptEntries(library, saved.entries, keep)
+      seen = entriesOf(adopted)
       return adopted
     },
   }

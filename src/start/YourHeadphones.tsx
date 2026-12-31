@@ -140,15 +140,17 @@ export function YourHeadphones({ session, pick, choose: startingEQ, begin, back 
       : <div className="sc-chosen"><strong>{name}</strong><button type="button" onClick={() => setChanging(true)}>Change</button></div>}
     {asking ? <div className="st-stage sc-known" role="group" aria-label="Common headphones">
       <Ribbon />
-      {known.map(([model, label], i) => <button type="button" key={model} style={{ animationDelay: `${0.12 + i * 0.07}s` }} onClick={() => choose(model)}><Picture of={pictureOf(model)} />{label}</button>)}
+      {known.map(([model, label], i) => <button type="button" key={model} style={{ animationDelay: `${0.12 + i * 0.07}s` }} onClick={() => choose(model)}><Picture of={pictureOf(model)} /><span>{label}</span></button>)}
     </div> : <Heard key={name} name={name} missing={() => setMissing(name)} />}
     <p className="st-how">{asking ? name && !keepsNothing(session) ? 'A different model opens a new session without EQ. Your current tuning stays in Sessions.'
-      : 'See how they measure, and which part depends on your ears.'
+      : 'You can start with an EQ made for your model.'
       : missing === name ? 'There’s no measurement of this model, but you don’t need one.' : 'Unveil EQ evens out the loud and quiet spots you mark. Then tune with your own music.'}</p>
     <p className="st-off">Turn off any other equalizer (EQ) first.</p>
-    <button type="button" className="st-next" onClick={begin}>Start tuning<Icon name="next" size={22} /></button>
-    <div className="st-more">
-      <button type="button" aria-haspopup="dialog" onClick={startingEQ}>{base.length ? `Starting EQ: ${startingLabel(session)}` : 'Starting EQ'} <small>(optional)</small></button>
+    <div className="st-actions">
+      <button type="button" className="st-model" aria-haspopup="dialog" onClick={startingEQ}>
+        <Icon name="peak" size={21} />{base.length ? <><span>{startingLabel(session)}</span><small>Change</small></> : <span>Choose a starting EQ <small>(optional)</small></span>}
+      </button>
+      <button type="button" className="st-next" onClick={begin}>Start tuning<Icon name="next" size={22} /></button>
     </div>
   </section>
 }

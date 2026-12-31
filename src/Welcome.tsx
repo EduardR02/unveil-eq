@@ -9,6 +9,7 @@ import { hd600 } from './HD600'
 import { dt770 } from './DT770'
 import { airPodsMax } from './AirPodsMax'
 import { hd800 } from './HD800'
+import { wh1000xm } from './WH1000XM'
 import { Ribbon } from './Ribbon'
 import { Icon } from './ui'
 import { cloud } from './traffic'
@@ -27,6 +28,7 @@ const artwork = {
   dt770: illustration(dt770),
   airPodsMax: illustration(airPodsMax),
   hd800: illustration(hd800),
+  wh1000xm: illustration(wh1000xm),
 }
 
 export function Welcome({ session, title, go, choose, pick, startOver, privacy, openEQs, intro, introOver }: {
@@ -36,7 +38,7 @@ export function Welcome({ session, title, go, choose, pick, startOver, privacy, 
   const { name, base, resume } = session
   const selected = !!name || !!base.length
   const imported = session.startingTarget === 'Imported'
-  if (!resume || !progressOf(session).length) return <Start {...{ session, choose, pick, startOver, privacy, openEQs, intro, introOver }} begin={() => go('Sweep')} />
+  if (!resume || !progressOf(session).length) return <Start {...{ session, choose, pick, privacy, openEQs, intro, introOver }} begin={() => go('Sweep')} />
   const heading = /^Session \d+$/.test(title) ? 'Your headphone EQ' : title
   return <section className="start">
     <div className="start-setup">
@@ -72,8 +74,8 @@ export function Welcome({ session, title, go, choose, pick, startOver, privacy, 
           Resume {resume}<Icon name="next" size={22} />
         </button>
         <div className="start-secondary">
-          <button className="ghost" onClick={startOver} title="Keep this tuning in Sessions and start a new one">
-            <Icon name="rewind" size={17} />Start over
+          <button className="ghost" onClick={startOver} title="Open an empty session. Your current tuning stays in Sessions.">
+            <Icon name="plus" size={17} />Start a new session
           </button>
           {cloud && privacy && <button type="button" className="start-privacy" aria-haspopup="dialog" onClick={privacy}>Privacy</button>}
         </div>

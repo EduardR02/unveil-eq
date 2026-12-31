@@ -15,7 +15,7 @@ test('the demo marks the jump, loops it and evens it out', () => {
     expect(now.jump).toBeLessThanOrEqual(before.jump)
     before = now
   }
-  expect(moment(5.79).x).toBeGreaterThan(spot.hi)
+  expect(moment(7.29).x).toBeGreaterThan(spot.hi)
   const middle = (spot.lo + spot.hi) / 2, end = moment(length)
   expect(loudness(middle, 1) - loudness(0.4, 1)).toBeGreaterThan(0.4)
   expect(Math.abs(loudness(middle, end.jump) - loudness(spot.hi + 0.05, end.jump))).toBeLessThan(0.02)

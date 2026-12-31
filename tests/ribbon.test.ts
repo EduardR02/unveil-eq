@@ -57,8 +57,8 @@ test('the ribbon turns only while it runs and gives its context back', () => {
     for (let i = 0; i <= 60; i++) frame(start + i * 1000 / 60)
     expect(draws).toBe(62)
     expect(phases.every(phase => phase >= 0 && phase < 1)).toBe(true)
-    // One second takes every line 1.275 places further, however long it was away before.
-    expect((phases.at(-1)! - phases[1] + 1) % 1).toBeCloseTo(0.275, 6)
+    // One second takes every line 0.45 places further, however long it was away before.
+    expect((phases.at(-1)! - phases[1] + 1) % 1).toBeCloseTo(0.45, 6)
 
     wave.run(false)
     expect(frames.size).toBe(0)

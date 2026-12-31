@@ -6,6 +6,7 @@ import { hd800 } from './HD800'
 import { headphoneFamily } from './headphoneFamily'
 import { hifiMan } from './HiFiMan'
 import { ease, mix, songs, songStoryTimes as T, you, moreBass, lessBass, sharp, steps, type Shape } from './songStoryShapes'
+import { wh1000xm } from './WH1000XM'
 import './song-story.css'
 
 const seenKey = 'overtone.songStory'
@@ -25,8 +26,9 @@ const lines: { at: number; who?: string; text: string }[] = [
 const lineAt = (t: number) => t >= T.rest ? lines.length : lines.findLastIndex(({ at }) => t >= at + 0.35)
 
 /** Each drawing with the size of a record that fits between its cups. */
-const drawings: Record<string, { art: ReactNode; fit: number }> = {
+const drawings: Record<ReturnType<typeof headphoneFamily>, { art: ReactNode; fit: number }> = {
   hifiMan: { art: hifiMan, fit: 0.82 }, hd600: { art: hd600, fit: 0.86 }, hd800: { art: hd800, fit: 0.68 }, dt770: { art: dt770, fit: 0.68 }, airPodsMax: { art: airPodsMax, fit: 0.7 },
+  wh1000xm: { art: wh1000xm, fit: 0.72 },
 }
 
 function Listener({ tone, long }: { tone: string; long?: boolean }) {

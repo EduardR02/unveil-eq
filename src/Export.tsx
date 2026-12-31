@@ -258,7 +258,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
         <Icon name="check" size={16} />
         <span><strong>Saved in this browser.</strong> New EQs take some getting used to, so come back if something still sounds off.</span>
       </p>}
-      <aside className="ex-support" aria-label={research?.feedback ? 'Support and feedback' : 'Support Unveil EQ'}>
+      {!flat && <aside className="ex-support" aria-label={research?.feedback ? 'Support and feedback' : 'Support Unveil EQ'}>
         <p><strong>If your headphones sound better now, I’d&nbsp;appreciate your support.</strong></p>
         <div className="ex-support-actions">
           {research?.feedback}
@@ -266,7 +266,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
             Support on Ko-fi <Icon name="next" size={16} />
           </a>
         </div>
-      </aside>
+      </aside>}
     </div>
     {!flat && !text && !failed && <div className="ex-status row wrap" role="status">
       {blocked && limit !== undefined ? <>

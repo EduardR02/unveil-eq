@@ -9,6 +9,7 @@ import { capture, context, describe, fading, guarded, loopOffset, nudge, observe
 import { remember, undo, type Observations } from './sweep-history'
 import { SweepDisplay } from './SweepDisplay'
 import { countAction } from './traffic'
+import { startVariant } from './start/variant'
 import { Icon, Modal, SweepMode, useSweepSignal } from './ui'
 import './sweep.css'
 
@@ -542,7 +543,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
     {active && intro && <Modal title={pink ? 'New to pink noise sweeps?' : 'New to tone sweeps?'} close={dismissIntro}>
       <p>Listen for a sudden jump or dip in volume. <strong>Don’t try to make every frequency equally loud.</strong> If nothing stands out, you can go straight to Balance.</p>
       <p>Hold <strong>Mark spot</strong><span className="sw-shortcut"> or <kbd>Space</kbd></span> through any jump or dip. The spot then loops so you can say whether it got louder or quieter and even it out.</p>
-      <p>Set a low, comfortable volume and leave it there as the highest frequencies fade.</p>
+      <p>{startVariant && 'Put on your headphones in a quiet room and turn off any other EQ. '}Set a low, comfortable volume and leave it there as the highest frequencies fade.</p>
       <div className="row wrap">
         <button className="primary" aria-haspopup="dialog" onClick={() => { dismissIntro(); open('guide') }}>Hear examples</button>
         <button className="ghost" onClick={dismissIntro}>Go to sweep <Icon name="next" /></button>

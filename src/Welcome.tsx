@@ -14,7 +14,12 @@ import { Icon } from './ui'
 import { canCaptureTab } from './liveMatch'
 import { songSearchOn } from './SongSearch'
 import { cloud } from './traffic'
+import { startVariant } from './start/variant'
+import { EarStory } from './start/EarStory'
+import { HearNow } from './start/HearNow'
+import { YourHeadphones } from './start/YourHeadphones'
 import './Welcome.css'
+import './start/start.css'
 
 function illustration(headphones: ReactNode) {
   return <svg className="start-art" viewBox="0 0 400 352" fill="none" stroke="#a9b5b4" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -30,13 +35,19 @@ const artwork = {
   hd800: illustration(hd800),
 }
 
-export function Welcome({ session, title, go, choose, startOver, privacy, openEQs }: {
-  session: Session; title: string; go: (stage: Stage) => void; choose: () => void; startOver: () => void; privacy?: () => void; openEQs?: () => void
+export function Welcome({ session, title, go, choose, pick, startOver, privacy, openEQs }: {
+  session: Session; title: string; go: (stage: Stage) => void; choose: () => void; pick: (name: string) => void; startOver: () => void; privacy?: () => void; openEQs?: () => void
 }) {
   const { name, base, resume } = session
   const selected = !!name || !!base.length
   const imported = session.startingTarget === 'Imported'
   const hasProgress = !!resume && progressOf(session).length > 0
+  if (startVariant && !hasProgress) {
+    const props = { session, choose, pick, privacy, openEQs, begin: () => go('Sweep') }
+    if (startVariant === 'a') return <EarStory {...props} />
+    if (startVariant === 'b') return <HearNow {...props} />
+    return <YourHeadphones {...props} />
+  }
   const heading = /^Session \d+$/.test(title) ? 'Your headphone EQ' : title
   return <section className="start">
     <div className="start-setup">

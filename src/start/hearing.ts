@@ -1,0 +1,149 @@
+import { clamp, hz, index, N, type Curve } from '../grid'
+
+/** How one ear differs from the one the headphones were measured on. 0 is no difference, 1 a large one.
+ * A larger outer ear moves its peaks and dips to lower frequencies, as in measured ears (Middlebrooks 1999).
+ * The amounts are an illustration, not anyone's measurement. */
+export type Hearing = { size: number; depth: number; rise: number }
+export const fakeEar: Hearing = { size: 0, depth: 0, rise: 0 }
+
+const smooth = (x: number) => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t) }
+const from = index(1700), full = index(7500), octaves = 0.42
+// Bass and mids reach every ear about the same way.
+const share = Float64Array.from({ length: N }, (_, i) => smooth((i - from) / (full - from)))
+const hump = Float64Array.from({ length: N }, (_, i) => Math.exp(-0.5 * ((i - index(4300)) / 42) ** 2) * 3.4)
+
+function blurred(curve: ArrayLike<number>, width: number) {
+  const reach = Math.ceil(3 * width), out = new Float64Array(N)
+  for (let i = 0; i < N; i++) {
+    let sum = 0, weight = 0
+    for (let k = -reach; k <= reach; k++) {
+      const w = Math.exp(-0.5 * (k / width) ** 2), j = clamp(i + k, 0, N - 1)
+      sum += w * curve[j]
+      weight += w
+    }
+    out[i] = sum / weight
+  }
+  return out
+}
+
+/** A measurement, ready to be bent into what other ears would hear. */
+export type Response = { line: Float64Array; trend: Float64Array }
+export function response(curve: ArrayLike<number>, blur = 3.5): Response {
+  // Large ears move what lies above 20 kHz into view. Nobody measured that, so the end is mirrored.
+  const end = Math.floor(index(20000)) - 2, extended = (line: Float64Array) => Float64Array.from({ length: N + 60 }, (_, i) => line[i <= end ? i : 2 * end - i])
+  return { line: extended(blurred(curve, blur)), trend: extended(blurred(curve, 46)) }
+}
+
+/** Some measurements drop off a cliff near 20 kHz. Let them level out instead of running off the page. */
+export function levelled({ line, trend }: Response): Response {
+  let floor = Infinity
+  for (let i = Math.round(index(300)); i < index(12500); i++) floor = Math.min(floor, line[i])
+  floor -= 1
+  const soft = (db: number) => db > floor ? db : floor - 2.5 * (1 - Math.exp((db - floor) / 2.5))
+  return { line: line.map(soft), trend: trend.map(soft) }
+}
+
+export function heardAt({ line, trend }: Response, i: number, { size, depth, rise }: Hearing) {
+  const at = clamp(Math.round(i), 0, N - 1), w = share[at]
+  if (!w) { const j = Math.floor(i), t = i - j; return line[j] + t * ((line[j + 1] ?? line[j]) - line[j]) }
+  const p = clamp(i + 96 * octaves * size * w, 0, line.length - 1.001), j = Math.floor(p), t = p - j
+  const value = line[j] + t * (line[j + 1] - line[j]), middle = trend[j]
+  return middle + (value - middle) * (1 + 0.42 * depth * w) + rise * hump[at]
+}
+
+/** Where this ear hears a peak that was measured at `i`. */
+export function movedTo(i: number, { size }: Hearing) {
+  let at = i
+  for (let n = 0; n < 12; n++) at = i - 96 * octaves * size * share[clamp(Math.round(at), 0, N - 1)]
+  return at
+}
+
+/** The strongest peak above 5 kHz that stands out from both sides. */
+export function treblePeak({ line }: Response) {
+  let best = -1, most = 0
+  for (let i = Math.round(index(5000)); i < index(15500); i++) {
+    if (line[i] <= line[i - 1] || line[i] < line[i + 1]) continue
+    const side = (step: number) => { let drop = 0; for (let k = 1; k <= 52 && line[i + k * step] <= line[i]; k++) drop = Math.max(drop, line[i] - line[i + k * step]); return drop }
+    const by = Math.min(side(-1), side(1))
+    if (by > most) { most = by; best = i }
+  }
+  return best
+}
+
+/** A theme color (always #rrggbb) at `alpha`. */
+export const faded = (hex: string, alpha: number) => `${hex}${Math.round(255 * clamp(alpha, 0, 1)).toString(16).padStart(2, '0')}`
+
+// ---- Drawing ---------------------------------------------------------------------------------
+
+export type Place = { x0: number; x1: number; low: number; y: number; perDb: number }
+export const xOf = ({ x0, x1, low }: Place, i: number) => x0 + (x1 - x0) * Math.log2(hz(i) / low) / Math.log2(20000 / low)
+const lastBin = index(20000)
+
+/** One line across the plot. Wide steps where it is nearly flat, fine ones in the treble. */
+export function trace(path: Path2D | CanvasRenderingContext2D, place: Place, heard: (i: number) => number, first = index(place.low), last = lastBin, step = 3, fresh = true) {
+  for (let i = first, start = fresh; ; i = Math.min(last, i + step), start = false) {
+    const x = xOf(place, i), y = place.y - place.perDb * heard(i)
+    if (start) path.moveTo(x, y)
+    else path.lineTo(x, y)
+    if (i >= last) break
+  }
+}
+
+// Continuous in `u`, so neighboring lines belong to similar ears and together form a sheet.
+export function anyEar(u: number, spread: number): Hearing {
+  return { size: spread * 0.95 * (2 * u - 1), depth: spread * 0.55 * Math.sin(2 * Math.PI * u), rise: spread * 0.75 * Math.sin(Math.PI * (1.5 * u - 0.6)) }
+}
+export const splits = Math.floor(from)
+
+/** Many ears at once. They agree up to about 2 kHz and part above it. `phase` runs the fine lines through the sheet. */
+export function paintEars(ctx: CanvasRenderingContext2D, place: Place, data: Response, spread: number, alpha: number, phase: number, color: string | CanvasGradient, count = 30) {
+  if (alpha <= 0) return
+  ctx.strokeStyle = color
+  const outer = [0, 1]
+  for (let i = -outer.length; i < count; i++) {
+    const u = i < 0 ? outer[-1 - i] : (i + phase) / count
+    const ear = anyEar(u, spread)
+    ctx.beginPath()
+    trace(ctx, place, bin => heardAt(data, bin, ear), splits, lastBin, 3.5)
+    ctx.lineWidth = i < 0 ? 1.5 : 1.05
+    ctx.globalAlpha = alpha * (i < 0 ? 0.85 : 0.44 + 0.38 * Math.abs(2 * u - 1))
+    ctx.stroke()
+  }
+  ctx.globalAlpha = 1
+}
+
+/** The ribbon's own colors along the treble, running out at the end of the line. */
+export function earColors(ctx: CanvasRenderingContext2D, place: Place, token: (name: string) => string, width: number) {
+  const a = xOf(place, splits), end = Math.min(width, place.x1), color = ctx.createLinearGradient(a, 0, end, 0)
+  color.addColorStop(0, token('--r2'))
+  color.addColorStop(0.3, token('--r4'))
+  color.addColorStop(0.5, token('--r5'))
+  color.addColorStop(0.68, token('--r6'))
+  color.addColorStop(0.84, token('--r7'))
+  color.addColorStop(1, faded(token('--r7'), 0))
+  return color
+}
+
+/** The line from where the sound leaves, through everything this ear hears. On narrow pages it first runs back and down to its own row. */
+export function traceFrom(ctx: CanvasRenderingContext2D, from: { x: number; y: number }, place: Place, data: Response, hearing: Hearing, turn: boolean) {
+  const first = index(place.low), y = place.y - place.perDb * heardAt(data, first, hearing)
+  ctx.moveTo(from.x, from.y)
+  if (turn) {
+    ctx.arcTo(12, from.y, 12, y, 15)
+    ctx.arcTo(12, y, place.x0, y, 15)
+  }
+  trace(ctx, place, i => heardAt(data, i, hearing), first, lastBin, 3, false)
+}
+
+/** The line's ink. `open` dissolves its treble, where nobody has asked your ears yet. */
+export function lineInk(ctx: CanvasRenderingContext2D, place: Place, color: string, open: number) {
+  if (!open) return color
+  const split = xOf(place, splits), ink = ctx.createLinearGradient(split, 0, place.x1, 0)
+  ink.addColorStop(0, color)
+  ink.addColorStop(0.24, faded(color, 1 - open))
+  ink.addColorStop(0.8, faded(color, 1 - open))
+  ink.addColorStop(1, faded(color, 1 - Math.min(1, 2 * open)))
+  return ink
+}
+
+export type { Curve }

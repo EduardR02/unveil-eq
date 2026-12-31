@@ -1,0 +1,146 @@
+/* Prototypes of the Start page. Only loaded into the page when ?start= is set, but bundled with the rest. */
+:root:has(.topBar[data-first]) { --header-height: 64px }
+.topBar[data-first] .masthead { grid-template-columns: 1fr auto; grid-template-rows: 1fr; padding-top: 0 }
+.topBar[data-first] .wordmark span { position: static; width: auto; height: auto; overflow: visible; clip-path: none }
+main[data-step='Start']:has(.st) { display: block; min-height: 0; padding-block: 0 }
+
+.st {
+  --stage: 300px;
+  display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center;
+  height: calc(100svh - var(--header-height)); min-height: 520px; max-height: 1000px;
+  padding-block: clamp(4px, 2.2svh, 34px) max(clamp(10px, 2.4svh, 30px), env(safe-area-inset-bottom));
+}
+.st-a { grid-template-rows: auto auto minmax(0, 1fr) auto auto auto }
+.st-lead { display: grid; width: 100% }
+.st-lead > * {
+  grid-area: 1 / 1; margin: 0; font-size: clamp(32px, 4.5vw, 68px); font-weight: 650; line-height: 1.08; letter-spacing: -.05em; color: var(--fg); text-wrap: balance;
+  opacity: 0; transform: translateY(10px); transition: opacity .28s, transform .28s;
+}
+.st-lead > [data-on] { opacity: 1; transform: none; transition: opacity .5s .22s, transform .6s .22s cubic-bezier(.2, .7, .2, 1) }
+.st h1 + .st-lead, .st h1 + .sr-only + .st-lead { margin-top: 4px }
+.st-stage { position: relative; width: 100%; min-height: 0; pointer-events: none }
+.st-stage canvas { position: absolute; inset-block: 0; left: 50%; width: 100vw; height: 100%; transform: translateX(-50%) }
+.st-how { max-width: 60ch; font-size: 17px; color: var(--soft); text-wrap: balance }
+.st-next {
+  gap: 14px; min-height: 60px; margin-top: clamp(12px, 2.2svh, 22px); padding-inline: 34px 28px; background: var(--step-fill); color: var(--on); font-size: 18px; font-weight: 720;
+}
+.st-more { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 22px; margin-top: clamp(4px, 1.2svh, 12px) }
+.st-more button {
+  min-height: 36px; padding: 0; border-radius: 4px; background: transparent; color: var(--muted); font-size: 14px; font-weight: 560;
+}
+@media (hover: hover) {
+  .st .st-next:hover { background: color-mix(in srgb, var(--step-fill) 82%, var(--fg)) }
+  .st .st-more button:hover { background: transparent; color: var(--fg) }
+}
+
+/* A. The rig stands at the left and its line runs across the page. Below 700px it stands above the line. */
+.sa-rig { --ink: #e3e8ec; --plate: #161b20; --pale: 0%; position: absolute; left: 0; top: 46%; height: min(88%, 350px); transform: translateY(-50%) scaleX(-1) }
+.sa-rig g { transform-box: view-box }
+@media (max-width: 700px) {
+  .st-lead > * { font-size: clamp(27px, 9vw, 40px); line-height: 1.1 }
+  .st-how { font-size: 15px }
+  .st-next { width: 100%; max-width: 420px }
+  .sa-rig { left: 50%; top: 4%; height: 44%; transform: translateX(-46%) }
+}
+.sa-rig { overflow: visible }
+.st-lead > * { align-self: center }
+
+[data-theme='light'] .sa-rig { --ink: #2f2b3a; --plate: var(--panel); --pale: 52% }
+
+/* B. The wave is the instrument. What you've heard is lit. */
+.st-b { grid-template-rows: auto auto minmax(0, 1fr) auto auto auto }
+.st-b .st-how { max-width: none; margin-top: 10px }
+.st-b .st-lead > *, .st-b .st-how { animation: st-in .45s both }
+@keyframes st-in { from { opacity: 0; transform: translateY(6px) } }
+.sb-stage { margin-top: 18px; pointer-events: auto; user-select: none; -webkit-user-select: none; touch-action: pan-y; cursor: ew-resize }
+.sb-wave {
+  position: absolute; inset-block: 30px 34px; left: 50%; width: 100vw; transform: translateX(-50%); pointer-events: none;
+  --dim: rgb(0 0 0 / .3);
+  mask-image: linear-gradient(90deg, var(--dim) calc(var(--lo) - 60px), #000 var(--lo), #000 var(--hi), var(--dim) calc(var(--hi) + 40px));
+}
+.sb-wave .ribbon { --fade: 6vw }
+.sb-wave .ribbon-axis { width: min(100vw - var(--gutter) * 2, max(1200px, 74vw)) }
+.sb-axis { position: absolute; inset: auto 0 0; display: flex; justify-content: space-between; padding-top: 8px; font-size: 13px; line-height: 18px; font-weight: 550; color: var(--muted) }
+.sb-axis::before { content: ''; position: absolute; top: 0; left: 50%; width: 100vw; height: 1px; transform: translateX(-50%); background: linear-gradient(90deg, transparent, var(--lift) 16%, var(--lift) 84%, transparent) }
+.sb-head { position: absolute; inset-block: 24px 26px; left: 0; width: 0 }
+.sb-line { position: absolute; inset-block: 0; left: -1px; width: 2px; border-radius: 2px; background: var(--fg) }
+.sb-line:focus-visible { outline-offset: 5px }
+:is(.sb-line, .sb-knob)[data-quiet]:focus-visible { outline: none }
+.sb-knob {
+  position: absolute; left: 0; top: 50%; width: 64px; min-height: 64px; margin: -32px 0 0 -32px; padding: 0; border-radius: 50%;
+  background: var(--step-fill); color: var(--on); box-shadow: 0 0 0 6px var(--bg); touch-action: none; cursor: grab; transition: background-color .4s, color .4s, scale .16s;
+}
+.sb-knob svg { transform: translateX(0) }
+[data-mode=idle] .sb-knob svg { transform: translateX(2px) }
+.sb-knob::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--step-fill); opacity: 0; z-index: -1 }
+.st-b:not([data-heard])[data-mode=idle] .sb-knob::before { animation: sb-call 2.2s .9s 4 cubic-bezier(.2, .6, .3, 1) }
+@keyframes sb-call { from { transform: scale(1); opacity: .5 } 70%, to { transform: scale(1.9); opacity: 0 } }
+.sb-flag { position: absolute; top: -10px; left: 0; font-size: 26px; line-height: 34px; font-weight: 380; letter-spacing: -.04em; font-variant-numeric: tabular-nums; white-space: nowrap; opacity: 0; transition: opacity .2s; pointer-events: none }
+.sb-flag small { letter-spacing: 0 }
+.st-b:not([data-mode=idle]) .sb-flag { opacity: 1 }
+/* One thing at a time is mint: first the tone, then the next step. */
+.st-next { transition: background-color .4s, color .4s, scale .16s }
+.st-b:not([data-heard]) .st-next { background: var(--raise); color: var(--fg) }
+.st-b[data-heard] .sb-knob { background: var(--fg); color: var(--bg) }
+@media (hover: hover) {
+  .st .sb-knob:hover { background: color-mix(in srgb, var(--step-fill) 82%, var(--fg)) }
+  .st-b[data-heard] .sb-knob:hover { background: var(--soft) }
+  .st-b:not([data-heard]) .st-next:hover { background: var(--lift) }
+}
+@media (max-width: 700px) {
+  .sb-stage { margin-top: 22px }
+  .st-b .st-lead { min-height: 2.2em; font-size: clamp(27px, 9vw, 40px) }
+  .st-b .st-how { min-height: 3.2em; display: grid; place-items: center }
+}
+
+/* C. Your own headphones first. */
+.st-c { grid-template-rows: auto auto auto minmax(0, 1fr) auto auto auto }
+.st-c .st-lead > * { animation: st-in .45s both; outline: none }
+.sc-search, .sc-chosen { z-index: 2; height: 56px; margin-top: clamp(10px, 2svh, 20px) }
+.sc-search { position: relative; width: min(100%, 520px); text-align: left }
+.sc-search > svg { position: absolute; left: 22px; top: 18px; color: var(--muted); pointer-events: none }
+.sc-search input[type=search] { width: 100%; height: 56px; padding: 0 22px 0 54px; border-radius: 99px; background: var(--panel); box-shadow: inset 0 0 0 1.5px var(--lift); font-size: 17px; font-weight: 560 }
+.sc-search input[type=search]:focus { outline: none; box-shadow: inset 0 0 0 2px var(--step-line) }
+.sc-hits { position: absolute; top: 64px; inset-inline: 0; padding: 8px; border-radius: 26px; background: var(--menu); box-shadow: var(--pop) }
+.sc-hits > div { padding: 10px 16px; border-radius: 18px; font-weight: 560; cursor: pointer }
+.sc-hits > [aria-selected=true] { background: color-mix(in srgb, var(--step-fill) 15%, var(--menu)) }
+.sc-hits > small { display: block; padding: 10px 16px }
+.sc-chosen { display: flex; align-items: center; justify-content: center; gap: 4px; max-width: 100%; font-size: 18px; color: var(--soft) }
+.sc-chosen button { background: transparent; color: var(--step); padding-inline: 12px }
+.sc-known { display: grid; grid-template-columns: repeat(6, minmax(0, clamp(150px, 26svh, 230px))); justify-content: center; align-content: center; gap: 8px; pointer-events: auto }
+.sc-known { position: relative; width: 100% }
+.sc-known > .ribbon { z-index: -1; inset-block: 4% 0; height: 96%; opacity: .34 }
+.sc-known button {
+  display: grid; justify-items: center; gap: 12px; padding: 18px 10px 14px; border-radius: 26px; background: transparent; color: var(--soft); font-size: 15px; font-weight: 600;
+  animation: st-in .5s both;
+}
+.sc-known svg { width: 100%; transition: transform .35s cubic-bezier(.2, .7, .2, 1) }
+@media (hover: hover) {
+  .st .sc-known button:hover { background: var(--panel); color: var(--fg) }
+  .sc-known button:hover svg { transform: translateY(-4px) scale(1.04) }
+  .sc-chosen button:hover { background: var(--wash) }
+}
+.st-c:not([data-asking]) .st-how { margin-top: 14px }
+.sc-from { position: absolute; left: 0; top: 50%; height: min(84%, 330px); aspect-ratio: 400 / 352; transform: translateY(-50%) }
+.sc-from svg { width: 100%; height: 100%; animation: sc-from .8s both cubic-bezier(.2, .7, .2, 1) }
+@keyframes sc-from { from { opacity: 0; transform: translateX(60px) scale(.94) } }
+.sc-plot { position: absolute; inset-block: 0; left: 50%; width: 100vw; transform: translateX(-50%) }
+.sc-heard[data-none] .sc-label { display: none }
+.sc-heard[data-none] .sc-from { left: 50%; transform: translate(-50%, -50%) }
+.sc-label { position: absolute; bottom: 0; padding-top: 8px; border-top: 1.5px solid var(--lift); font-size: 14px; line-height: 20px; font-weight: 600; color: var(--muted); white-space: nowrap; opacity: 0 }
+.sc-label.is-yours { border-color: var(--pink-line); color: var(--fg) }
+@media (max-width: 1000px) and (min-width: 701px) { .sc-known { grid-template-columns: repeat(3, minmax(0, 176px)) } }
+@media (max-width: 700px) {
+  .sc-known { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 4px }
+  .sc-known button { gap: 4px; padding: 8px 2px; font-size: 12.5px; border-radius: 18px }
+  .sc-known > .ribbon { opacity: .2 }
+  .sc-known svg { width: auto; max-width: 84%; height: clamp(52px, 11.5svh, 104px) }
+  .sc-from { left: 50%; top: 0; height: 40%; transform: translateX(-50%) }
+  .sc-heard[data-none] .sc-from { top: 50%; height: 64% }
+  .sc-label { font-size: 12.5px }
+  .sc-chosen { height: 44px; margin-top: 2px; font-size: 16px }
+}
+@media (max-width: 380px) {
+  .st-more { gap: 0 15px }
+  .st-more button { font-size: 13px }
+}

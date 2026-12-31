@@ -13,14 +13,6 @@ main[data-step='Start'] {
   font-size: clamp(38px, 5vw, 76px); font-weight: 640; line-height: 1.04; letter-spacing: -.055em; overflow-wrap: anywhere; color: var(--fg);
   margin-bottom: calc(14px - var(--spacing));
 }
-.start h1 span { color: var(--mint); white-space: nowrap }
-.start-intro { font-size: 17px; color: var(--soft); max-width: 58ch }
-.start-steps {
-  display: grid; grid-template-columns: max-content 1fr; gap: 12px 24px;
-  margin: 0; line-height: 1.55;
-}
-.start-steps dt { color: var(--step); font-weight: 720 }
-.start-steps dd { margin: 0; color: var(--soft); text-wrap: pretty }
 .start-progress { display: flex; flex-wrap: wrap; gap: 6px 20px; font-variant-numeric: tabular-nums }
 .start-progress strong { font-size: 18px; color: var(--step) }
 .start-choices { justify-self: start; display: grid; width: min(100%, 460px); border-radius: 34px; background: var(--panel) }
@@ -39,7 +31,6 @@ main[data-step='Start'] {
 }
 .start-action .ghost { padding-inline: 14px }
 .start-secondary { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px 18px }
-.start-meta { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 6px }
 .start-privacy {
   position: relative; min-height: 0; padding: 2px 0; border-radius: 2px;
   background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; line-height: 1.6;
@@ -80,9 +71,7 @@ main[data-step='Start'] {
 }
 @media (max-width: 480px) {
   /* Keep Start tuning on the first screen. */
-  .start-setup > p:not(.start-intro, .start-progress) { order: 1 }
-  .start-intro { font-size: 15px }
-  .start-steps { gap: 10px 14px }
+  .start-setup > p:not(.start-progress) { order: 1 }
   .start-model { --gap: 8px; font-size: 14px }
   .start-action { justify-content: space-between }
   .start-next { font-size: 16px; gap: 8px }

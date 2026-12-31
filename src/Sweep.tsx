@@ -466,7 +466,8 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
     if (event.defaultPrevented || document.querySelector('dialog[open]')) return
     if (event.key === 'Escape') { pause(); return }
     if (scrubbing || event.altKey || event.ctrlKey || event.metaKey) return
-    if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable=true]')) return
+    // A slider keeps the focus after a drag. It needs the arrow keys, but not Space.
+    if (event.target instanceof HTMLElement && event.target.closest(`input${event.code === 'Space' ? ':not([type=range])' : ''}, textarea, select, [contenteditable=true]`)) return
     if (review && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault()
       shift(event.key === 'ArrowLeft')

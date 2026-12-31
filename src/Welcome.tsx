@@ -11,15 +11,9 @@ import { airPodsMax } from './AirPodsMax'
 import { hd800 } from './HD800'
 import { Ribbon } from './Ribbon'
 import { Icon } from './ui'
-import { canCaptureTab } from './liveMatch'
-import { songSearchOn } from './SongSearch'
 import { cloud } from './traffic'
-import { startVariant } from './start/variant'
-import { EarStory } from './start/EarStory'
-import { HearNow } from './start/HearNow'
-import { YourHeadphones } from './start/YourHeadphones'
+import { Start } from './start/Start'
 import './Welcome.css'
-import './start/start.css'
 
 function illustration(headphones: ReactNode) {
   return <svg className="start-art" viewBox="0 0 400 352" fill="none" stroke="#a9b5b4" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -35,36 +29,21 @@ const artwork = {
   hd800: illustration(hd800),
 }
 
-export function Welcome({ session, title, go, choose, pick, startOver, privacy, openEQs }: {
+export function Welcome({ session, title, go, choose, pick, startOver, privacy, openEQs, intro, introOver }: {
   session: Session; title: string; go: (stage: Stage) => void; choose: () => void; pick: (name: string) => void; startOver: () => void; privacy?: () => void; openEQs?: () => void
+  intro: boolean; introOver: () => void
 }) {
   const { name, base, resume } = session
   const selected = !!name || !!base.length
   const imported = session.startingTarget === 'Imported'
-  const hasProgress = !!resume && progressOf(session).length > 0
-  if (startVariant && !hasProgress) {
-    const props = { session, choose, pick, privacy, openEQs, begin: () => go('Sweep') }
-    if (startVariant === 'a') return <EarStory {...props} />
-    if (startVariant === 'b') return <HearNow {...props} />
-    return <YourHeadphones {...props} />
-  }
+  if (!resume || !progressOf(session).length) return <Start {...{ session, choose, pick, startOver, privacy, openEQs, intro, introOver }} begin={() => go('Sweep')} />
   const heading = /^Session \d+$/.test(title) ? 'Your headphone EQ' : title
   return <section className="start">
     <div className="start-setup">
-      <h1>{hasProgress ? heading : <>Find your EQ <span>by ear</span></>}</h1>
-      {hasProgress ? <p className="start-progress">
+      <h1>{heading}</h1>
+      <p className="start-progress">
         <Progress session={session} />
-      </p> : <>
-        <p className="start-intro">Even a preset for your exact model can miss peaks and dips in the treble, because they depend on your ears and how your headphones fit. Here you find them by listening and correct them yourself.</p>
-        <dl className="start-steps">
-          <dt data-step="Sweep">Sweep</dt>
-          <dd>Mark sudden jumps or dips. Unveil EQ works out the corrections.</dd>
-          <dt data-step="Balance">Balance</dt>
-          <dd>Play {canCaptureTab() || songSearchOn ? 'a song' : 'a music file'} you know and move the slider until it sounds right.</dd>
-          <dt data-step="Fine tune">Fine tune</dt>
-          <dd>Adjust specific ranges by ear, then compare before you export.</dd>
-        </dl>
-      </>}
+      </p>
       <div className="start-choices">
         <button className="start-model" onClick={choose} aria-haspopup="dialog">
           <Icon name="headphones" size={19} />
@@ -89,18 +68,15 @@ export function Welcome({ session, title, go, choose, pick, startOver, privacy, 
       </div>
       <p>Put on your headphones in a quiet room and turn off any other EQ. Set the volume so you can hear details comfortably.</p>
       <div className="start-action">
-        <button className="start-next" onClick={() => go(hasProgress ? resume : 'Sweep')}>
-          {hasProgress ? `Resume ${resume}` : 'Start tuning'}<Icon name="next" size={22} />
+        <button className="start-next" onClick={() => go(resume)}>
+          Resume {resume}<Icon name="next" size={22} />
         </button>
-        {hasProgress || selected ? <div className="start-secondary">
+        <div className="start-secondary">
           <button className="ghost" onClick={startOver} title="Keep this tuning in Sessions and start a new one">
             <Icon name="rewind" size={17} />Start over
           </button>
           {cloud && privacy && <button type="button" className="start-privacy" aria-haspopup="dialog" onClick={privacy}>Privacy</button>}
-        </div> : <small className="start-meta">
-          ~15 min
-          {cloud && privacy && <><span aria-hidden="true">·</span><button type="button" className="start-privacy" aria-haspopup="dialog" onClick={privacy}>Privacy</button></>}
-        </small>}
+        </div>
       </div>
     </div>
     <Ribbon className="start-ribbon" />

@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import './style.css'
 import { Welcome } from './Welcome'
-import { firstVisit, startVariant } from './start/variant'
+import { firstVisit } from './start/firstVisit'
 import { Sweep } from './Sweep'
 import { Music } from './Music'
 import { Export } from './Export'
@@ -208,6 +208,8 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
   const view = trying ? tryEQs : stage
   const stats = useTraffic(trying ? 'Start' : stage, session)
   const researchEnabled = useResearchEnabled()
+  const [intro, setIntro] = useState(() => firstVisit(library)) // the start page tells its story once, before anything else asks for attention
+  const introOver = useCallback(() => setIntro(false), [])
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [privacyOpen, setPrivacyOpen] = useState(false)
   const privacySection = useRef<HTMLDetailsElement>(null)
@@ -423,22 +425,20 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
       onChange={event => volume(event.target.valueAsNumber)} />
     <span aria-hidden>{level}%</span>
   </div>
-  // A first visit to a new Start page has nothing to navigate to yet.
-  const bare = !!startVariant && view === 'Start' && firstVisit(library)
   return <>
-    <header className="topBar" data-first={bare || undefined}>
+    <header className="topBar" data-intro={intro && view === 'Start' || undefined}>
       <div className="masthead">
         <div className="wordmark">{mark}<span>Unveil EQ</span></div>
-        <nav aria-label="Tuning steps" hidden={bare}>{stages.map(name =>
+        <nav aria-label="Tuning steps">{stages.map(name =>
           <button key={name} data-step={trying && name === 'Compare' ? tryEQs : name} onClick={() => go(name)}
             aria-current={(trying ? name === 'Compare' : stage === name) ? 'step' : undefined}>
             {name}
           </button>)}
           {cloud && <button className="navTry" data-step={tryEQs} aria-current={trying ? 'page' : undefined} onClick={() => openEQs()}>{tryEQs}</button>}
         </nav>
-        <div className="appControls">{(!bare || startVariant === 'b') && output}
-          {!bare && <><button className="ghost sessionsButton" aria-haspopup="dialog" onClick={sessions}>Sessions</button>
-          <button className="icon ghost" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={() => openDialog('settings')}><Icon name="settings" size={20} /></button></>}
+        <div className="appControls">{output}
+          <button className="ghost sessionsButton" aria-haspopup="dialog" onClick={sessions}>Sessions</button>
+          <button className="icon ghost" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={() => openDialog('settings')}><Icon name="settings" size={20} /></button>
           <ThemeButton />
           <a className="button icon ghost" href="https://github.com/EduardR02/unveil-eq" target="_blank" rel="noopener noreferrer"
             title="View source on GitHub" aria-label="View source on GitHub">
@@ -449,7 +449,7 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
     </header>
     <main ref={main} tabIndex={-1} aria-label={view} data-step={view}>
       {warning && <p className="notice" role="alert">{warning} {warning !== stale && 'Download your work in Sessions before leaving.'}</p>}
-      {view === 'Start' && <Welcome {...{ session, go, title, startOver }} pick={chooseModel} choose={() => openDialog('headphones')} privacy={openPrivacy} openEQs={cloud ? () => openEQs() : undefined} />}
+      {view === 'Start' && <Welcome {...{ session, go, title, startOver, intro, introOver }} pick={chooseModel} choose={() => openDialog('headphones')} privacy={openPrivacy} openEQs={cloud ? () => openEQs() : undefined} />}
       {studio !== 'closed' && <div hidden={studio === 'hidden' && !trying}>
         <Studio key={device} {...{ session, title, update, go }} shown={studio === 'open' || trying} open={openDialog} muted={level === 0}
           {...{ trying, sweep, setSweep, onHeard }} tried={trying && tried?.model === model ? tried : null} openEQ={cloud ? openEQs : undefined}

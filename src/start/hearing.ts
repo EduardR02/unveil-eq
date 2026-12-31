@@ -4,7 +4,7 @@ import { clamp, hz, index, N, type Curve } from '../grid'
  * A larger outer ear moves its peaks and dips to lower frequencies, as in measured ears (Middlebrooks 1999).
  * The amounts are an illustration, not anyone's measurement. */
 export type Hearing = { size: number; depth: number; rise: number }
-export const fakeEar: Hearing = { size: 0, depth: 0, rise: 0 }
+export const artificialEar: Hearing = { size: 0, depth: 0, rise: 0 }
 
 const smooth = (x: number) => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t) }
 const from = index(1700), full = index(7500), octaves = 0.42
@@ -79,8 +79,10 @@ export type Place = { x0: number; x1: number; low: number; y: number; perDb: num
 export const xOf = ({ x0, x1, low }: Place, i: number) => x0 + (x1 - x0) * Math.log2(hz(i) / low) / Math.log2(20000 / low)
 const lastBin = index(20000)
 
+type Pen = Pick<CanvasRenderingContext2D, 'moveTo' | 'lineTo' | 'arcTo'>
+
 /** One line across the plot. Wide steps where it is nearly flat, fine ones in the treble. */
-export function trace(path: Path2D | CanvasRenderingContext2D, place: Place, heard: (i: number) => number, first = index(place.low), last = lastBin, step = 3, fresh = true) {
+export function trace(path: Pen, place: Place, heard: (i: number) => number, first = index(place.low), last = lastBin, step = 3, fresh = true) {
   for (let i = first, start = fresh; ; i = Math.min(last, i + step), start = false) {
     const x = xOf(place, i), y = place.y - place.perDb * heard(i)
     if (start) path.moveTo(x, y)
@@ -95,14 +97,21 @@ export function anyEar(u: number, spread: number): Hearing {
 }
 export const splits = Math.floor(from)
 
-/** Many ears at once. They agree up to about 2 kHz and part above it. `phase` runs the fine lines through the sheet. */
-export function paintEars(ctx: CanvasRenderingContext2D, place: Place, data: Response, spread: number, alpha: number, phase: number, color: string | CanvasGradient, count = 30) {
+/** The sheet at rest never quite stops. Like an accordion it closes a little and opens again, and its folds follow
+ * one after another. `rest` is in seconds and begins without a jump. */
+function folded(u: number, spread: number, rest: number) {
+  const turn = 2 * Math.PI * rest / 7, on = smooth(rest / 3)
+  return anyEar(u + 0.03 * on * Math.sin(2 * Math.PI * u - turn), spread * (1 - 0.1 * (1 - Math.cos(turn))))
+}
+
+/** Many ears at once. They agree up to about 2 kHz and part above it. */
+export function paintEars(ctx: CanvasRenderingContext2D, place: Place, data: Response, spread: number, alpha: number, rest: number, color: string | CanvasGradient, count = 30) {
   if (alpha <= 0) return
   ctx.strokeStyle = color
   const outer = [0, 1]
   for (let i = -outer.length; i < count; i++) {
-    const u = i < 0 ? outer[-1 - i] : (i + phase) / count
-    const ear = anyEar(u, spread)
+    const u = i < 0 ? outer[-1 - i] : i / count
+    const ear = folded(u, spread, rest)
     ctx.beginPath()
     trace(ctx, place, bin => heardAt(data, bin, ear), splits, lastBin, 3.5)
     ctx.lineWidth = i < 0 ? 1.5 : 1.05
@@ -125,7 +134,7 @@ export function earColors(ctx: CanvasRenderingContext2D, place: Place, token: (n
 }
 
 /** The line from where the sound leaves, through everything this ear hears. On narrow pages it first runs back and down to its own row. */
-export function traceFrom(ctx: CanvasRenderingContext2D, from: { x: number; y: number }, place: Place, data: Response, hearing: Hearing, turn: boolean) {
+export function traceFrom(ctx: Pen, from: { x: number; y: number }, place: Place, data: Response, hearing: Hearing, turn: boolean) {
   const first = index(place.low), y = place.y - place.perDb * heardAt(data, first, hearing)
   ctx.moveTo(from.x, from.y)
   if (turn) {
@@ -133,6 +142,30 @@ export function traceFrom(ctx: CanvasRenderingContext2D, from: { x: number; y: n
     ctx.arcTo(12, y, place.x0, y, 15)
   }
   trace(ctx, place, i => heardAt(data, i, hearing), first, lastBin, 3, false)
+}
+
+/** The same line drawn up to `part` of its real length, so that the pen never jumps. */
+export function strokeFrom(ctx: CanvasRenderingContext2D, from: { x: number; y: number }, place: Place, data: Response, hearing: Hearing, turn: boolean, part: number) {
+  if (part <= 0) return
+  if (part < 1) {
+    let length = 0, x = 0, y = 0
+    const lineTo = (a: number, b: number) => { length += Math.hypot(a - x, b - y); x = a; y = b }
+    traceFrom({
+      moveTo(a, b) { x = a; y = b },
+      lineTo,
+      arcTo(a, b, c, d, r) { // a right angle
+        lineTo(a - r * Math.sign(a - x), b - r * Math.sign(b - y))
+        length += r * Math.PI / 2
+        x = a + r * Math.sign(c - a)
+        y = b + r * Math.sign(d - b)
+      },
+    }, from, place, data, hearing, turn)
+    ctx.setLineDash([length * part, 1e5])
+  }
+  ctx.beginPath()
+  traceFrom(ctx, from, place, data, hearing, turn)
+  ctx.stroke()
+  ctx.setLineDash([])
 }
 
 /** The line's ink. `open` dissolves its treble, where nobody has asked your ears yet. */

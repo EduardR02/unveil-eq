@@ -9,6 +9,7 @@ import { hd600 } from './HD600'
 import { dt770 } from './DT770'
 import { airPodsMax } from './AirPodsMax'
 import { hd800 } from './HD800'
+import { wh1000xm } from './WH1000XM'
 import { Ribbon } from './Ribbon'
 import { Icon } from './ui'
 import { cloud } from './traffic'
@@ -27,6 +28,7 @@ const artwork = {
   dt770: illustration(dt770),
   airPodsMax: illustration(airPodsMax),
   hd800: illustration(hd800),
+  wh1000xm: illustration(wh1000xm),
 }
 
 export function Welcome({ session, title, go, choose, pick, startOver, privacy, openEQs, intro, introOver }: {

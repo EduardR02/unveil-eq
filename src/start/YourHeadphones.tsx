@@ -14,7 +14,7 @@ import { between, glide, still, useFrames, useSheet, type Sheet } from './useShe
 
 // Well known, and drawn here. Anything else is one search away.
 const known: [name: string, label: string][] = [
-  ['Apple Airpods Pro 2', 'AirPods Pro 2'], ['Sennheiser HD 600', 'HD 600'], ['Sennheiser HD 800 S', 'HD 800 S'],
+  ['Apple Airpods Pro 2', 'AirPods Pro 2'], ['Sennheiser HD 600', 'HD 600'], ['Sony WH-1000XM5', 'WH-1000XM5'],
   ['Beyerdynamic DT 990 Pro', 'DT 990 Pro'], ['Apple AirPods Max', 'AirPods Max'], ['HIFIMAN HE1000 Stealth', 'HE1000 Stealth'],
 ]
 const T = { line: 0.55, drawn: 2.1, fan: 2.2, end: 3.9 }

@@ -5,6 +5,7 @@ import { hd600 } from '../HD600'
 import { dt770 } from '../DT770'
 import { airPodsMax } from '../AirPodsMax'
 import { hd800 } from '../HD800'
+import { wh1000xm } from '../WH1000XM'
 
 const buds = <>
   <defs>
@@ -25,7 +26,7 @@ const buds = <>
   <use href="#buds-one" color="var(--pink-line)" transform="translate(434 34) scale(-1 1) rotate(-7 110 140) scale(1.16)" />
 </>
 
-const drawings: Record<string, ReactNode> = { hifiMan, hd600, dt770, airPodsMax, hd800, buds }
+const drawings: Record<string, ReactNode> = { hifiMan, hd600, dt770, airPodsMax, hd800, wh1000xm, buds }
 
 /** The nearest drawing for a model. `inEar` comes with its measurement. */
 export function pictureOf(name: string, inEar = /airpods(?! max)|buds|\bin-ear/i.test(name)) {

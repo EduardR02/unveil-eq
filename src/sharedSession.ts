@@ -133,11 +133,11 @@ export function graphDistance(a: number[], b: number[]) {
 
 export const curveProblem = 'This EQ is too extreme to publish.'
 
+// A missing model isn't one of them. People choose it before they publish.
 export function publishProblem(session: Session, eq: SharedEQ): string | undefined {
   const { base, startingTarget, choices, sharedManual } = session
   if (base.length && eq.start === 'none' && startingTarget !== 'Shared') return 'EQs that start from an imported or saved EQ can’t be published.'
   if (sharedManual && !choices.length && JSON.stringify(activeFilters(sharedManual)) === JSON.stringify(eq.manual)) return 'Change something in Balance or Fine tune first.'
-  if (!eq.model) return 'Choose your headphone model on the Start page first.'
   const curve = sharedCurve(eq)
   if (!eq.manual.length && !eq.preference.some(Boolean) || swing(curve) < leastSwing) return 'There’s nothing to publish yet. Your sweep isn’t included.'
   if (!safeCurve(curve)) return curveProblem

@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { useKnownModel } from './ModelPicker'
+import { ModelPicker, useKnownModel } from './ModelPicker'
 import type { Session } from './session'
 import { byLimit, cleanName, nameKey, nameLimit, graphOf, type PublishError } from './sharedEQ'
 import { loadOwn, publishEQ, SharedError } from './sharedAPI'
@@ -23,7 +23,7 @@ const problems: Record<PublishError | 'limit' | 'failed', string> = {
   failed: 'Couldn’t publish your EQ. Try again.',
 }
 
-export function Publish({ session, close, openEQ }: { session: Session; close: () => void; openEQ: (id: string) => void }) {
+export function Publish({ session, setModel, close, openEQ }: { session: Session; setModel: (name: string) => void; close: () => void; openEQ: (id: string) => void }) {
   const model = useKnownModel(session.name)
   const eq = useMemo(() => ({ ...toSharedEQ(session), model: model ?? session.name }), [session, model])
   const reason = useMemo(() => publishProblem(session, eq), [session, eq])
@@ -35,8 +35,9 @@ export function Publish({ session, close, openEQ }: { session: Session; close: (
   const [sending, setSending] = useState(false)
   const [published, setPublished] = useState<Awaited<ReturnType<typeof publishEQ>>>()
   const hint = useId(), first = useRef(null as HTMLInputElement | null)
+  const choosing = !reason && model === ''
   // On a phone, the keyboard would cover the graph.
-  useEffect(() => { if (matchMedia('(pointer: fine)').matches) first.current?.focus() }, [])
+  useEffect(() => { if (!choosing && matchMedia('(pointer: fine)').matches) first.current?.focus() }, [choosing])
 
   useEffect(() => {
     if (!reason) loadOwn().catch(() => { /* Publishing still works without the prefilled name. */ })
@@ -68,7 +69,10 @@ export function Publish({ session, close, openEQ }: { session: Session; close: (
         <CopyLink id={published.id} name={published.name} />
         <button className="primary" data-step={tryEQs} autoFocus onClick={() => openEQ(published.id)}>Open {tryEQs}</button>
       </div>
-    </> : reason ? <p>{reason}</p> : <form className="te-publish stack" onSubmit={event => {
+    </> : reason ? <p>{reason}</p> : choosing ? <div className="starting-sound">
+      <h3>Your headphones</h3>
+      <ModelPicker selected="" choose={setModel} imported={false} tuning={false} />
+    </div> : <form className="te-publish stack" onSubmit={event => {
       event.preventDefault()
       if (!sending) void submit()
     }}>

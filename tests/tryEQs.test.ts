@@ -228,7 +228,9 @@ test('says why a session can’t be published', () => {
   const base = Array.from(diamondA)
   expect(problem(listener({ base, startingTarget: 'Imported' }))).toContain('imported or saved')
   expect(problem(listener({ base }))).toContain('imported or saved')
-  expect(problem(listener({ name: '' }))).toContain('headphone model')
+  // The publish dialog asks for a missing model itself.
+  expect(problem(listener({ name: '' }))).toBeUndefined()
+  expect(problem(listener({ name: '', choices: [], manual: undefined }))).toContain('nothing to publish')
   for (const start of [{}, { base, startingTarget: 'Diamond' as const }]) {
     expect(problem(listener({ choices: [], manual: undefined, ...start }))).toContain('nothing to publish')
   }

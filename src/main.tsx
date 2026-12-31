@@ -179,7 +179,7 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
         session={listeningSession} correction={corrected} filters={filters} onFilters={onFilters} manual={manual.gain} />
     </div>
     {exporting && <Export {...curves} {...{ session, title, upperHz, scope, setScope, go, failed, blocked, saved, openEQ }} onImport={comparison.onImport}
-      setUpperHz={upperHz => update({ upperHz })} configure={fit => update({ fit })} onSessionId={researchId => update({ researchId })} />}
+      setUpperHz={upperHz => update({ upperHz })} configure={fit => update({ fit })} onSessionId={researchId => update({ researchId })} setModel={name => update({ name })} />}
   </>
 })
 

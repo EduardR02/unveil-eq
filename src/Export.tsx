@@ -23,6 +23,7 @@ type Props = {
   upperHz?: number; setUpperHz: (upperHz?: number) => void
   onSessionId?: (id: string) => void
   openEQ?: (id: string) => void // Only where EQs can be published.
+  setModel: (name: string) => void // Names the headphones without changing the tuning.
 }
 type Trace = { label: string; tone: 'fit' | 'target' | 'fit-right' | 'target-right' | 'correction' | 'preference' | 'manual' | 'error'; curve: Curve }
 
@@ -70,7 +71,7 @@ function LimitForm({ upperHz, setUpperHz, hasManual, imported }: Pick<Props, 'up
   </form>
 }
 
-export function Export({ session, saved, title, correction, preference, manual, compiled, failed, blocked, configure, go, onImport, scope, setScope, upperHz, setUpperHz, onSessionId, openEQ }: Props) {
+export function Export({ session, saved, title, correction, preference, manual, compiled, failed, blocked, configure, go, onImport, scope, setScope, upperHz, setUpperHz, onSessionId, openEQ, setModel }: Props) {
   const imported = session.startingTarget === 'Imported'
   const canSplit = imported && scope === 'both'
   const stereo = imported && (scope === 'both' || scope === 'correction') ? session.stereo : undefined
@@ -400,6 +401,6 @@ export function Export({ session, saved, title, correction, preference, manual, 
       <p>The file includes a preamp. Turn off other EQs and apply this file only once. Restore your backup to undo.</p>
     </details>}
     {!flat && onImport && <CompareFile onImport={onImport} />}
-    {publishing && openEQ && <Publish session={session} close={() => setPublishing(false)} openEQ={openEQ} />}
+    {publishing && openEQ && <Publish session={session} setModel={setModel} close={() => setPublishing(false)} openEQ={openEQ} />}
   </div>
 }

@@ -498,6 +498,62 @@ test('switching while another tab’s work is still being looked up opens the ne
   await first.mark(2002)
 })
 
+test('a switch with an edit waiting behind it opens the newest tuning, and the edit is checked on its own', async () => {
+  for (const conflict of [false, true]) {
+    const { disk, first, second } = await twoTabs()
+    await first.sync()
+    await second.mark(2001)
+    if (conflict) await (await Tab.start(disk, first.active.id)).mark(1111)
+    let opened: number[] = []
+    const switching = first.apply(first.library, switchSession(first.library, first.named('Two')), () => { opened = spots(first.active) })
+    await Promise.resolve()
+    await Promise.resolve()
+    const edit = first.edit(editSession(first.library, { upperHz: 9000 }))
+    expect(await Promise.all([switching, edit])).toEqual([true, !conflict])
+    expect(opened).toEqual([2000, 2001])
+    expect(first.active.title).toBe('Two')
+    expect(first.named('One').session.upperHz).toBe(9000)
+    expect(first.warning).toBe(conflict ? stale : undefined)
+    expect(spots(disk.titled('One')!)).toEqual(conflict ? [1000, 1111] : [1000])
+    if (!conflict) await first.mark(2002)
+  }
+})
+
+test('settings changed in an open dialog never replace what another tab saved meanwhile', async () => {
+  const { disk, first } = await twoTabs()
+  const second = await Tab.start(disk, first.active.id)
+  const { settings, upperHz } = first.active.session // What the dialog starts with.
+  await second.change({ upperHz: 15000 })
+  await first.sync()
+  await expect(first.change({ settings: { ...settings, delay: 330 }, upperHz })).rejects.toThrow(stale)
+  expect(disk.titled('One')!.session).toMatchObject({ upperHz: 15000, settings: { delay: 190 } })
+  expect(first.active.session.settings.delay).toBe(330)
+})
+
+test('only a tuning that’s in storage counts as stored', async () => {
+  const { disk, first, second } = await twoTabs()
+  await second.sync()
+  expect(first.stored).toBe(true)
+  await first.change({ resume: 'Export' })
+  expect(first.stored).toBe(true)
+  const copy = await Tab.start(disk, first.active.id)
+  await copy.change({ resume: 'Balance' })
+  await first.sync()
+  expect(first.stored).toBe(true) // Only the step differs.
+  await second.save(deleteSession(second.library, first.active.id))
+  await second.save(newSession(second.library, 'One'))
+  await first.sync()
+  expect([first.active.title, first.stored]).toEqual(['One (2)', false])
+  await first.mark(1001)
+  expect(first.stored).toBe(true)
+  await (await Tab.start(disk, first.active.id)).mark(1002)
+  await first.sync()
+  expect(first.stored).toBe(false)
+  disk.full = true
+  await expect(second.mark(2001)).rejects.toThrow(writeFailed)
+  expect(second.stored).toBe(false)
+})
+
 test('a Delete question closes when another tab changes that tuning, and stays for any other session', async () => {
   const { first, second } = await twoTabs()
   await first.sync()
@@ -556,7 +612,9 @@ test('no order of saves, failures and visits in three tabs loses an accepted mar
     const accepted = new Map<number, Set<number>>() // Marks that must be in each session.
     let hz = 5000
     async function act(at: number) {
-      const tab = tabs[at], { active, library } = tab, entries = entriesOf(library), target = entries[random(entries.length)]
+      const tab = tabs[at], { active, library } = tab
+      tab.inUse = random(4) > 0
+      const entries = entriesOf(library), target = entries[random(entries.length)]
       const action = random(12)
       try {
         if (action < 5) {
@@ -569,8 +627,15 @@ test('no order of saves, failures and visits in three tabs loses an accepted mar
           accepted.set(active.id, new Set([...accepted.get(active.id) ?? [], mark]))
           if (added) expect(tab.titles.some(title => title.startsWith('New'))).toBe(true)
         }
-        else if (action === 7 && target !== active) await tab.save(switchSession(library, target))
-        else if (action === 8) await tab.save(renameSession(library, target.id, `Name ${hz++}`))
+        else if (action === 7 || action === 8) {
+          const change = action === 8 ? renameSession(library, target.id, `Name ${hz++}`) : target === active ? duplicate(library) : switchSession(library, target)
+          const saved = tab.save(change)
+          for (let i = random(4); i; i--) await Promise.resolve()
+          const { id } = tab.active, mark = hz++
+          const [listed, marked] = await Promise.allSettled([saved, tab.mark(mark)])
+          if (marked.status === 'fulfilled') accepted.set(id, new Set([...accepted.get(id) ?? [], mark]))
+          for (const result of [listed, marked]) if (result.status === 'rejected') throw result.reason
+        }
         else if (action === 9 && target !== active) {
           // The user deleted what they saw. Anything newer has to survive.
           const seen = spots(target)

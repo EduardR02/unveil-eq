@@ -239,7 +239,7 @@ function equal(a: unknown, b: unknown): boolean {
 }
 
 // Decoding fills in defaults, so a session in use equals its stored copy. The open step isn't work.
-function sameWork(a: Entry, b: Entry) {
+export function sameWork(a: Entry, b: Entry) {
   if (a.session === b.session) return true
   const [x, y] = [a, b].map(entry => ({ ...decodeSession(versionedEntry(entry).session), resume: undefined }))
   return equal(x, y)

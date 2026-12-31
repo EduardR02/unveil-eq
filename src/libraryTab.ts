@@ -15,7 +15,7 @@ type Save = {
 export class LibraryTab {
   warning?: string
   unsaved = false
-  inUse = false // Whether the studio is open. The tuning in it isn't replaced by another tab's.
+  inUse = false // Whether the open session is being worked on. Then another tab's version doesn't replace it.
   show = () => {}
   private store?: SessionStore
   private waiting: Save[] = []
@@ -48,6 +48,8 @@ export class LibraryTab {
     const from = this.library
     return this.queue({ library: rebase(seen, next, from), from, opened })
   }
+
+  get stored() { return !this.unsaved && !!this.store?.has?.(this.library.active) }
 
   // Looks for sessions other tabs saved.
   async sync() {
@@ -102,7 +104,9 @@ export class LibraryTab {
   private land({ from, library, opened }: Omit<Save, 'done'>, saved = false) {
     const open = this.library.active.id
     if (from) {
-      const move = (later: Library) => rebase(from, library, later)
+      const opens = saved && library.active.id !== from.active.id
+      const next = opens && this.store?.adopt?.(library, undefined, true) || library
+      const move = (later: Library) => rebase(from, next, later)
       this.library = move(this.library)
       for (const later of this.waiting) {
         later.library = move(later.library)

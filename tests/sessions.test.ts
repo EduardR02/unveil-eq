@@ -467,39 +467,8 @@ test('changing starting EQ or model opens a clean session while preserving upper
 })
 
 test('concurrent IndexedDB writes serialize in order without false stale conflicts', async () => {
-  const data = new Map<number, unknown>()
-  const db = {
-    transaction() {
-      const tx: {
-        onabort?: () => void
-        oncomplete?: () => void
-        aborted: boolean
-        abort: () => void
-        objectStore: () => { get: (k: number) => { result?: unknown; onsuccess?: () => void }; put: (v: unknown, k: number) => void; delete: (k: number) => void }
-      } = {
-        aborted: false,
-        abort() { this.aborted = true; queueMicrotask(() => this.onabort?.()) },
-        objectStore() {
-          return {
-            get(k: number) {
-              const req: { result?: unknown; onsuccess?: () => void } = {}
-              queueMicrotask(() => {
-                req.result = data.get(k)
-                req.onsuccess?.()
-                if (!tx.aborted) setTimeout(() => tx.oncomplete?.(), 5)
-              })
-              return req
-            },
-            put(v: unknown, k: number) { data.set(k, v) },
-            delete(k: number) { data.delete(k) },
-          }
-        },
-      }
-      return tx
-    },
-  } as unknown as IDBDatabase
-
-  const save = writer(db, 0, [])
+  const { data, db } = mockIndexedDB()
+  const { save } = writer(db)
   const first = initialLibrary(tuned())
   const second = editSession(first, { upperHz: 15000 })
   const third = editSession(second, { upperHz: 16000 })
@@ -507,8 +476,9 @@ test('concurrent IndexedDB writes serialize in order without false stale conflic
   expect((data.get(0) as { revision: number }).revision).toBe(3)
   expect((data.get(third.active.id) as { session: Session }).session.upperHz).toBe(16000)
 
-  // An external tab advancing the revision still triggers stale.
+  // Another tab changing the same tuning still triggers stale.
   data.set(0, { revision: 99, ids: [third.active.id] })
+  data.set(third.active.id, editSession(third, { upperHz: 12000 }).active)
   await expect(save(editSession(third, { upperHz: 17000 }))).rejects.toThrow(stale)
 })
 
@@ -570,7 +540,7 @@ function mockIndexedDB(initial = new Map<number, unknown>(), options: {
         abort() { this.aborted = true; queueMicrotask(() => this.onabort?.()) },
         objectStore() {
           return {
-            count: () => ({ result: data.size }),
+              count: () => ({ get result() { return data.size } }),
             get(k: number) {
               const req: { result?: unknown; onsuccess?: () => void } = {}
               pending++
@@ -772,27 +742,32 @@ test('an edit during startup cannot overwrite a concurrent change or detach inac
   const merged = finishOpening(store.library, draft)
   expect(merged.others).toEqual([other])
   expect(merged.active.session.upperHz).toBe(14000)
+  const changed = { ...active, session: { ...active.session, upperHz: 9000 } }
   data.set(0, { revision: 4, ids: [2, 1] })
+  data.set(1, changed)
   await expect(store.save!(merged)).rejects.toThrow(stale)
-  expect(data.get(1)).toBe(active)
+  expect(data.get(1)).toBe(changed)
   expect(JSON.parse(sessionJSON(merged.active)).upperHz).toBe(14000)
 })
 
-test('a concurrent repair cannot transplant startup edits onto a different active session', async () => {
+test('startup edits stay with their session when another tab opens a different one during the repair', async () => {
   const { records, recovery } = packedLibrary()
   const { data, factory } = mockIndexedDB(records, {
     onInitialWrite() { data.set(0, { revision: 4, ids: [1, 2, 3] }) },
   })
+  const { plain, source } = packedLibrary()
   let draft!: Library
   const store = await withMockBrowserStorage(factory, null, () => openSessions(library => {
     draft = editSession(library, { upperHz: 16000 })
   }))
-  expect(store.warning).toBe(stale)
+  expect(store.warning).toBeUndefined()
   const merged = finishOpening(store.library, draft)
   expect(merged.active.session).toEqual({ ...recovery, upperHz: 16000 })
   expect(merged.others.map(entry => entry.id)).toEqual([1, 3])
-  await expect(store.save!(merged)).rejects.toThrow(stale)
-  expect(data.get(2)).toBe(records.get(2))
+  await store.save!(merged)
+  expect(rollbackSession(data.get(2))).toEqual({ ...recovery, upperHz: 16000 })
+  expect(rollbackSession(data.get(3))).toEqual(source)
+  expect(data.get(1)).toEqual(plain)
 })
 
 test('an invalid inactive session leaves early edits and their starting-sound backup downloadable, never writable', async () => {
@@ -844,10 +819,10 @@ test('mixed v1 records are repaired once so a rollback can read and edit every s
   expect(dup.others[0].session.researchId).not.toBe(edited.active.session.researchId)
   await store.save!(dup)
   expect(rollbackSession(data.get(3))).toEqual(edited.active.session)
-  expect(rollbackSession(data.get(4))).toEqual(dup.others[0].session)
+  expect(rollbackSession(data.get(dup.others[0].id))).toEqual(dup.others[0].session)
   const reopened = await withMockBrowserStorage(factory, null, openSessions)
   expect(reopened.library.active.session).toEqual(dup.active.session)
-  expect(data.get(0)).toEqual({ revision: 5, ids: [3, 4, 2, 1] })
+  expect(data.get(0)).toEqual({ revision: 5, ids: [3, dup.others[0].id, 2, 1] })
 })
 
 test('repair quota failure preserves the database, downloads and the next save including unchanged packed rows', async () => {

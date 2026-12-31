@@ -1,12 +1,11 @@
 import { decodeSession, fresh, key, load } from './session'
-import { initialLibrary, versionedEntry, type Entry, type Library } from './sessions'
+import { adoptEntries, entriesOf, initialLibrary, mergeEntries, sameEntry, versionedEntry, type Entry, type Library } from './sessions'
 
 export type SessionStore = {
   library: Library
-  save?: (next: Library) => Promise<void>
   warning?: string
   damaged?: string
-}
+} & Partial<ReturnType<typeof writer>>
 
 const unavailable = 'Browser storage is unavailable. Changes are only in this tab.'
 export const writeFailed = 'Changes weren’t saved. Browser storage may be full.'
@@ -79,100 +78,130 @@ function connect() {
   })
 }
 
-export function writer(db: IDBDatabase, revision: number, saved: Entry[], packed?: Set<number>) {
-  let pending: Promise<void> = Promise.resolve()
-  // Read and compare *inside* the same readwrite transaction. IndexedDB
-  // serializes these across tabs, and chaining serializes them within one tab
-  // so rapid edits never race ahead of the previous transaction's oncomplete.
-  return (next: Library) => {
-    const write = pending.catch(() => {}).then(() => new Promise<void>((resolve, reject) => {
-      const tx = db.transaction('sessions', 'readwrite')
-      const store = tx.objectStore('sessions')
-      const read = store.get(0)
-      const entries = [next.active, ...next.others]
-      let conflict = false
-      tx.onabort = () => reject(new Error(conflict ? stale : writeFailed))
-      tx.oncomplete = () => {
-        saved = entries
-        packed = undefined
-        revision++
-        resolve()
+type Saved = { revision: number; entries: Entry[]; packed: Set<number> }
+const nothing: Saved = { revision: 0, entries: [], packed: new Set() }
+
+// A reload opens the same session again. A new tab opens the one saved last.
+const openKey = 'overtone.open'
+export function rememberOpen(id: number) {
+  try { sessionStorage.setItem(openKey, String(id)) } catch { /* A reload opens the one saved last. */ }
+}
+function lastOpen() {
+  try { return Number(sessionStorage.getItem(openKey)) } catch { return 0 }
+}
+
+// Reads the whole library in one transaction, or nothing before the first save.
+// Issue just one row request per success event so large histories aren't cloned
+// in one batch. Only a fully validated library is safe to write to. Rows that
+// are still the same keep their known entry, so changes are found by identity.
+function readLibrary(tx: IDBTransaction, known: Saved, done: (found?: Saved) => void, fail: () => void, showActive?: (library: Library) => void) {
+  const store = tx.objectStore('sessions')
+  const count = store.count()
+  const index = store.get(0)
+  index.onsuccess = () => {
+    if (!count.result) return done()
+    const record: Index | undefined = index.result
+    if (known.revision && record?.revision === known.revision) return done(known)
+    if (!record || !Number.isSafeInteger(record.revision) || record.revision <= 0
+      || !Array.isArray(record.ids) || !record.ids.length || record.ids.length + 1 !== count.result
+      || new Set(record.ids).size !== record.ids.length
+      || record.ids.some(id => !Number.isSafeInteger(id) || id <= 0)) return fail()
+    const { revision, ids } = record, entries: Entry[] = [], packed = new Set<number>()
+    const before = new Map(known.entries.map(entry => [entry.id, entry]))
+    const open = known === nothing ? lastOpen() : 0
+    if (ids.includes(open)) ids.unshift(...ids.splice(ids.indexOf(open), 1))
+    function readNext() {
+      const id = ids[entries.length]
+      const row = store.get(id)
+      row.onsuccess = () => {
+        const entry: Entry | undefined = row.result
+        if (!entry || entry.id !== id || typeof entry.title !== 'string' || !entry.title.trim()) return fail()
+        try {
+          if (unpackCurves(entry.session)) packed.add(id)
+          entry.session = decodeSession(entry.session)
+          const same = before.get(id)
+          entries.push(same && sameEntry(same, entry) ? same : entry)
+        } catch { return fail() }
+        if (entries.length === ids.length) return done({ revision, entries, packed })
+        if (entries.length === 1) showActive?.({ active: entry, others: [] })
+        readNext()
       }
-      read.onsuccess = () => {
-        if (revision ? read.result?.revision !== revision : read.result !== undefined) {
-          conflict = true
-          tx.abort()
-          return
-        }
-        const existing = new Map(saved.map(entry => [entry.id, entry]))
-        for (const entry of entries) {
-          if (existing.get(entry.id) !== entry || packed?.has(entry.id)) store.put(versionedEntry(entry), entry.id)
-          existing.delete(entry.id)
-        }
-        for (const id of existing.keys()) store.delete(id)
-        store.put({ revision: revision + 1, ids: entries.map(entry => entry.id) }, 0)
-      }
-    }))
-    pending = write
-    return write
+    }
+    readNext()
   }
 }
 
-// Keep one snapshot across the first render and all subsequent reads. Issue
-// just one row request per success event so large histories aren't cloned in
-// one batch. Only a fully validated library can acquire a writer.
+// Read and compare *inside* the same readwrite transaction. IndexedDB
+// serializes these across tabs, and chaining serializes them within one tab
+// so rapid edits never race ahead of the previous transaction's oncomplete.
+export function writer(db: IDBDatabase, saved = nothing) {
+  // `saved` is what's stored. `seen` is what this tab's sessions are based on,
+  // which stays behind when another tab saves, until this one shows the change.
+  let seen = saved.entries
+  let pending: Promise<void> = Promise.resolve()
+  function queue(run: (resolve: () => void, reject: (error: unknown) => void) => void) {
+    pending = pending.catch(() => {}).then(() => new Promise<void>(run))
+    return pending
+  }
+  return {
+    // Saves this tab's changes on top of whatever other tabs have saved.
+    save: (next: Library) => queue((resolve, reject) => {
+      const tx = db.transaction('sessions', 'readwrite')
+      const mine = entriesOf(next)
+      let conflict = false, written = saved
+      function fail() { conflict = true; tx.abort() }
+      tx.onabort = () => reject(new Error(conflict ? stale : writeFailed))
+      tx.oncomplete = () => {
+        saved = written
+        seen = mine
+        resolve()
+      }
+      readLibrary(tx, saved, found => {
+        // Someone else's first save, or a library that has disappeared.
+        if (!found !== !saved.revision) return fail()
+        const { revision, entries: stored, packed } = found ?? nothing
+        let entries: Entry[]
+        try { entries = mergeEntries(seen, mine, stored) } catch { return fail() }
+        const store = tx.objectStore('sessions'), unchanged = new Set(stored), ids = entries.map(entry => entry.id)
+        for (const entry of entries) {
+          if (!unchanged.has(entry) || packed.has(entry.id)) store.put(versionedEntry(entry), entry.id)
+        }
+        for (const { id } of stored) if (!ids.includes(id)) store.delete(id)
+        store.put({ revision: revision + 1, ids }, 0)
+        written = { revision: revision + 1, entries, packed: nothing.packed }
+      }, fail)
+    }),
+    // Looks for changes from other tabs. `adopt` brings them into this one.
+    refresh: () => queue((resolve, reject) => {
+      const tx = db.transaction('sessions')
+      let current = saved
+      tx.onabort = () => reject(tx.error)
+      tx.oncomplete = () => { saved = current; resolve() }
+      readLibrary(tx, saved, found => { if (found) current = found }, () => tx.abort())
+    }),
+    // Only for a library without unsaved changes, because they're based on what it had before.
+    adopt(library: Library) {
+      const shown = entriesOf(library)
+      if (shown.length !== seen.length || shown.some((entry, i) => entry !== seen[i])) return
+      const adopted = adoptEntries(library, saved.entries)
+      seen = entriesOf(adopted.library)
+      return adopted
+    },
+  }
+}
+
+// Keep one snapshot across the first render and all subsequent reads.
 function readStore(db: IDBDatabase, showActive?: (library: Library) => void) {
   return new Promise<(SessionStore & { repair: boolean }) | null>((resolve, reject) => {
     const tx = db.transaction('sessions')
-    const store = tx.objectStore('sessions')
-    const count = store.count()
-    const index = store.get(0)
-    const entries: Entry[] = []
-    const packed = new Set<number>()
+    let found: Saved | undefined
     tx.onabort = () => reject(tx.error)
     tx.oncomplete = () => {
-      if (!entries.length) return resolve(null)
-      resolve({
-        library: { active: entries[0], others: entries.slice(1) },
-        save: writer(db, index.result.revision, entries, packed),
-        repair: packed.size > 0,
-      })
+      if (!found) return resolve(null)
+      const [active, ...others] = found.entries
+      resolve({ library: { active, others }, ...writer(db, found), repair: found.packed.size > 0 })
     }
-    index.onsuccess = () => {
-      if (!count.result) return
-      const record: Index | undefined = index.result
-      if (!record || !Number.isSafeInteger(record.revision) || record.revision <= 0
-        || !Array.isArray(record.ids) || !record.ids.length || record.ids.length + 1 !== count.result
-        || new Set(record.ids).size !== record.ids.length
-        || record.ids.some(id => !Number.isSafeInteger(id) || id <= 0)) {
-        tx.abort()
-        return
-      }
-      const { ids } = record
-      function readNext() {
-        const id = ids[entries.length]
-        const row = store.get(id)
-        row.onsuccess = () => {
-          const entry: Entry | undefined = row.result
-          if (!entry || entry.id !== id || typeof entry.title !== 'string' || !entry.title.trim()) {
-            tx.abort()
-            return
-          }
-          try {
-            if (unpackCurves(entry.session)) packed.add(id)
-            entry.session = decodeSession(entry.session)
-          } catch {
-            tx.abort()
-            return
-          }
-          entries.push(entry)
-          if (entries.length === ids.length) return
-          if (entries.length === 1) showActive?.({ active: entry, others: [] })
-          readNext()
-        }
-      }
-      readNext()
-    }
+    readLibrary(tx, nothing, library => { found = library }, () => tx.abort(), showActive)
   })
 }
 
@@ -211,9 +240,9 @@ export async function openSessions(showActive?: (library: Library) => void): Pro
   if (!db) return { library, warning }
   // Repair only packed rows in one revision-checked transaction. On quota
   // failure keep the decoded library available and retry on the next save.
-  const save = repair?.save ?? writer(db, 0, [])
+  const storage = repair ?? writer(db)
   try {
-    await save(library)
+    await storage.save!(library)
   } catch (error) {
     if (error instanceof Error && error.message === stale) {
       // Another tab may already have initialized or repaired this database.
@@ -229,5 +258,5 @@ export async function openSessions(showActive?: (library: Library) => void): Pro
       warning = writeFailed
     }
   }
-  return { library, save, warning }
+  return { ...storage, library, warning }
 }

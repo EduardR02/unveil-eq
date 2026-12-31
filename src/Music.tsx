@@ -880,6 +880,7 @@ export function Music({ session, update, correction, rawPreference, compensation
       }}>{mode}</button>)}
   </div>
 
+  const canResume = !refined && !proposal?.done && rounds < roundLimit
   // Only undo the latest decision on the stage that recorded it.
   const canUndoBalance = refining ? flow.completed > 0 : !lastReview && last && !last.fineTune
   const canUndoFine = !!lastReview || !!last?.fineTune
@@ -1007,7 +1008,7 @@ export function Music({ session, update, correction, rawPreference, compensation
     </> : complete ? <section className="mu-complete">
       <div className="row mu-decide">
         <div>
-          <h2 ref={question} tabIndex={-1}>{unchanged ? 'Your tuning matches the original' : !rounds ? 'Your current tuning' : 'Balance complete'}</h2>
+          <h2 ref={question} tabIndex={-1}>{unchanged ? 'Your tuning matches the original' : !rounds ? 'Your current tuning' : canResume ? 'Balance paused' : 'Balance complete'}</h2>
           {!unchanged && audibleMarks.some(Boolean) && <p>If a sweep correction sounds unnatural in music, you can turn it down in Fine tune.</p>}
         </div>
         <div className="row mu-actions">
@@ -1016,7 +1017,7 @@ export function Music({ session, update, correction, rawPreference, compensation
         </div>
       </div>
       <div className="row wrap mu-history">
-        {!refined && !proposal?.done && rounds < roundLimit ? <button className="ghost" onClick={() => update({ balanceEnd: undefined })}>Resume guided rounds</button>
+        {canResume ? <button className="ghost" onClick={() => update({ balanceEnd: undefined })}>Resume guided rounds</button>
           : !lastReview && proposal?.reason === 'ties' && <small>Balance stopped after two ties.</small>}
       </div>
       {(offer || refined) && <div className="mu-options" role="group" aria-label="Optional listening checks">

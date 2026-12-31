@@ -516,7 +516,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
       return 'Adjust until this spot blends evenly with both sides.'
     }
     if (complete) return marks.some(m => !m.excluded && m.db) ? 'Sweep again in the other direction to check your corrections, or continue to Balance.' :
-      'Nothing marked yet. Sweep again, or go straight to Balance.'
+      `${!marks.length ? 'Nothing marked yet.' : marks.length === 1 ? 'One protected spot.' : `${marks.length} protected spots.`} Sweep again, or go straight to Balance.`
     return low < 3000 && high >= 2000
       ? 'Mark sudden jumps or dips in volume. A gradual rise around 2–3 kHz is normal.'
       : 'Mark sudden jumps or dips in volume. Ignore gradual changes.'

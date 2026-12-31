@@ -157,10 +157,9 @@ export function SongChoice({ headphones = '', add, addPreview, previewing = fals
   const [searching, setSearching] = useState(previewing)
   return <SongArea add={add} intro>
     <div className="song-start">
-      {back ? <button className="ghost song-back" autoFocus onClick={back}>
+      <SongStory headphones={headphones} top={back ? <button className="ghost song-back" autoFocus onClick={back}>
         <Icon name="back" size={16} /> Back to Balance
-      </button> : <p className="eyebrow">Step 2 · Balance</p>}
-      <SongStory headphones={headphones}>
+      </button> : <p className="eyebrow">Step 2 · Balance</p>}>
         <p className="song-lead">You’ll blend between two EQ settings on the same song.</p>
       </SongStory>
       <div className="song-actions">

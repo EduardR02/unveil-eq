@@ -5,30 +5,35 @@ import { hd600 } from './HD600'
 import { hd800 } from './HD800'
 import { headphoneFamily } from './headphoneFamily'
 import { hifiMan } from './HiFiMan'
-import { ease, mix, songs, songStoryTimes as T, you, moreBass, lessBass, sharp, steps, type Shape } from './songStoryShapes'
+import { ease, elsewhere, mix, sharp, songs, songStoryTimes as T, steps, theirs, you, type Shape } from './songStoryShapes'
 import { wh1000xm } from './WH1000XM'
 import './song-story.css'
 
 const seenKey = 'overtone.songStory'
-const seen = () => { try { return !!localStorage.getItem(seenKey) } catch { return false } }
+let seenHere = false // where nothing can be saved
+/** True once. From then on the picture opens as it ends. */
+function firstTime() {
+  if (seenHere || typeof window === 'undefined') return false
+  try { return !localStorage.getItem(seenKey) } catch { return true }
+}
 const still = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
-// The headline tells the story. Each line comes once the picture has begun to change, and stays while it holds.
-const lines: { at: number; who?: string; text: string }[] = [
-  { at: 0, text: 'Some people like more bass than others' },
-  { at: T.headphones, text: 'These headphones sound too sharp to you' },
-  { at: T.move, text: 'Move the slider until the music sounds right' },
-  { at: T.first, who: 'First song', text: 'This song has very few high notes' },
-  { at: T.second, who: 'Second song', text: 'The cymbals sound harsh on this song' },
-  { at: T.all, text: 'Only one of these songs sounds harsh' },
+// The headline tells the story, always in two rows. Each line comes once the picture has begun to change, and stays while it holds.
+const lines: { at: number; text: [string, string] }[] = [
+  { at: 0, text: ['Different people', 'prefer different sounds'] },
+  { at: T.headphones, text: ['Your headphones may not', 'sound the way you like'] },
+  { at: T.move, text: ['In Balance, move', 'the slider until they do'] },
+  { at: T.one, text: ['But one song can', 'give you the wrong idea'] },
+  { at: T.any, text: ['Those cymbals might sound', 'harsh on any headphones'] },
+  { at: T.other, text: ['Check another song before', 'you turn down the highs'] },
 ]
-/** How many lines have come. One more is the headline that stays. */
-const lineAt = (t: number) => t >= T.rest ? lines.length : lines.findLastIndex(({ at }) => t >= at + 0.35)
+/** Which line is told. After the last one, the headline that stays. */
+const lineAt = (t: number) => t >= T.choose + 0.35 ? lines.length : lines.findLastIndex(({ at }) => t >= at + 0.35)
 
 /** Each drawing with the size of a record that fits between its cups. */
 const drawings: Record<ReturnType<typeof headphoneFamily>, { art: ReactNode; fit: number }> = {
-  hifiMan: { art: hifiMan, fit: 0.82 }, hd600: { art: hd600, fit: 0.86 }, hd800: { art: hd800, fit: 0.68 }, dt770: { art: dt770, fit: 0.68 }, airPodsMax: { art: airPodsMax, fit: 0.7 },
-  wh1000xm: { art: wh1000xm, fit: 0.72 },
+  hd600: { art: hd600, fit: 0.86 }, airPodsMax: { art: airPodsMax, fit: 0.7 }, hifiMan: { art: hifiMan, fit: 0.82 },
+  hd800: { art: hd800, fit: 0.68 }, dt770: { art: dt770, fit: 0.68 }, wh1000xm: { art: wh1000xm, fit: 0.72 },
 }
 
 function Listener({ tone, long }: { tone: string; long?: boolean }) {
@@ -61,42 +66,68 @@ function Disc({ tone }: { tone: string }) {
   </>
 }
 
-/** Why one song isn't enough to judge your headphones, told by the page's headline. Plays once by itself. `children` stay below the headline. */
-export function SongStory({ headphones: name, children }: { headphones: string; children: ReactNode }) {
-  const { art: drawing, fit } = drawings[headphoneFamily(name)]
-  const [first] = useState(() => typeof localStorage !== 'undefined' && !still() && !seen())
+/** How much of the picture belongs to each of the two other headphones the harsh song is tried on. */
+function awayAt(t: number) {
+  const first = ease(t, T.any, T.any + 0.6), second = ease(t, T.any + 1.8, T.any + 2.4), home = ease(t, T.other - 0.9, T.other - 0.3)
+  return [first * (1 - second), second * (1 - home)]
+}
+
+/** Why one song isn't enough to judge your headphones, told by the page's headline. Plays once by itself.
+ * `top` shares its row with Replay, and `children` stay below the headline. */
+export function SongStory({ headphones: name, top, children }: { headphones: string; top: ReactNode; children: ReactNode }) {
+  const family = headphoneFamily(name)
+  const sets = [drawings[family], ...Object.entries(drawings).filter(([other]) => other !== family).slice(0, 2).map(([, other]) => other)]
+  const [first] = useState(() => !still() && firstTime())
   const [run, setRun] = useState(first ? 1 : 0) // 0 is the picture it ends with
   const [line, setLine] = useState(first ? -1 : lines.length)
-  const canvas = useRef<HTMLCanvasElement>(null), art = useRef<SVGSVGElement>(null), headphones = useRef<SVGGElement>(null)
-  const people = useRef<(HTMLDivElement | null)[]>([]), records = useRef<(SVGGElement | null)[]>([])
+  const canvas = useRef<HTMLCanvasElement>(null), art = useRef<HTMLDivElement>(null)
+  const people = useRef<(HTMLDivElement | null)[]>([]), records = useRef<(SVGSVGElement | null)[]>([]), headphones = useRef<(SVGSVGElement | null)[]>([])
 
-  useEffect(() => { try { localStorage.setItem(seenKey, 'seen') } catch { /* It plays again next time. */ } }, [])
+  useEffect(() => {
+    seenHere = true
+    try { localStorage.setItem(seenKey, 'seen') } catch { /* It stays seen until the page closes. */ }
+  }, [])
 
   useEffect(() => {
     const node = canvas.current!, ctx = node.getContext('2d')
     if (!ctx) return
-    let width = 0, height = 0, from = { listener: 0, headphones: 0 }
+    let width = 0, height = 0, unit = 1, from = { listener: 0, headphones: 0 }
     let time = run ? 0 : T.rest, last = 0, id = 0, visible = true, tokens: Record<string, string> = {}
     const token = (name: string) => tokens[name] ??= getComputedStyle(node).getPropertyValue(name).trim()
     const fade = (hex: string, alpha: number) => hex + Math.round(255 * Math.min(1, Math.max(0, alpha))).toString(16).padStart(2, '0')
+    const fits = sets.map(({ fit }) => fit)
 
-    // The parts that are drawings.
-    function pose(t: number) {
+    // The drawings only move and fade, and only what changed is written.
+    const written = new Map<Element, Record<string, string>>()
+    function put(el: HTMLElement | SVGElement, name: string, value: string) {
+      let was = written.get(el)
+      if (!was) written.set(el, was = {})
+      if (was[name] === value) return
+      was[name] = value
+      el.style.setProperty(name, value)
+    }
+    function show(el: HTMLElement | SVGElement, opacity: number) {
+      put(el, 'opacity', opacity.toFixed(3))
+      put(el, 'visibility', opacity > 0.001 ? 'visible' : 'hidden')
+    }
+    function pose(t: number, [a, b]: number[]) {
       const gone = ease(t, T.headphones - 0.15, T.headphones + 0.4), on = ease(t, T.headphones, T.headphones + 0.7)
       people.current.forEach((el, i) => {
         const from = i * T.listener, p = ease(t, from, from + 0.5)
-        el!.style.opacity = String(p * (1 - gone))
-        el!.style.transform = `translateY(${8 * (1 - p)}px)`
+        show(el!, p * (1 - gone))
+        put(el!, 'transform', `translateY(${(8 * (1 - p)).toFixed(2)}px)`)
       })
-      headphones.current!.style.opacity = String(on)
-      headphones.current!.style.transform = `translateY(${-46 * (1 - on)}px)`
+      const mine = 1 - a - b
+      ;[on * mine, a, b].forEach((opacity, i) => show(headphones.current[i]!, opacity))
+      put(headphones.current[0]!, 'transform', on < 1 ? `translateY(${(-46 * unit * (1 - on)).toFixed(2)}px)` : 'none')
       // They turn mint once they sound the way you like.
-      headphones.current!.style.setProperty('--pads', `${100 * ease(t, T.move + 1.5, T.move + 2.4)}%`)
-      const starts = [T.first, T.all, T.second], all = ease(t, T.all, T.all + 0.9)
+      put(headphones.current[0]!, '--pads', `${Math.round(100 * ease(t, T.move + 1.5, T.move + 2.4))}%`)
+      const all = ease(t, T.choose, T.choose + 0.9), room = fits[0] * mine + fits[1] * a + fits[2] * b
+      const starts = [T.choose, T.other, T.one]
       records.current.forEach((el, i) => {
-        const p = ease(t, starts[i], starts[i] + 0.6), out = i ? 0 : ease(t, T.second, T.second + 0.5) * (1 - all)
-        el!.style.opacity = String(p * (1 - out))
-        el!.style.transform = `translate(200px, ${240 + 70 * (1 - p) - 90 * out - all * discs[i].up}px) scale(${mix(fit, Math.min(fit, 0.78), all)}) rotate(${(t * 38 + i * 50) % 360}deg)`
+        const p = ease(t, starts[i], starts[i] + 0.6), out = i === 2 ? ease(t, T.other, T.other + 0.5) * (1 - all) : 0
+        show(el!, p * (1 - out))
+        if (p) put(el!, 'transform', `translateY(${(unit * (70 * (1 - p) - 90 * out - all * discs[i].up)).toFixed(2)}px) scale(${mix(room, Math.min(fits[0], 0.78), all).toFixed(4)}) rotate(${((t * 38 + i * 50) % 360).toFixed(2)}deg)`)
       })
     }
 
@@ -109,13 +140,16 @@ export function SongStory({ headphones: name, children }: { headphones: string; 
       paint.addColorStop(1, fade(color, 0))
       return paint
     }
-    function trace(at: (i: number) => number, left: number, y: number, scale: number, upTo = 1) {
+    /** `line`, plus `amount` of `more`. */
+    function trace(line: Shape, left: number, y: number, scale: number, upTo = 1, more?: Shape, amount = 0) {
+      const wide = (width - left) / steps, tall = height * scale, end = upTo * steps
       ctx!.beginPath()
-      for (let i = 0; i <= upTo * steps; i++) ctx!.lineTo(left + (width - left) * i / steps, y - height * scale * at(i))
+      for (let i = 0; i <= end; i++) ctx!.lineTo(left + wide * i, y - tall * (more ? line[i] + amount * more[i] : line[i]))
       ctx!.stroke()
     }
 
-    function paint(t: number) {
+    const other: Shape = new Float32Array(steps + 1), swayed: Shape = new Float32Array(steps + 1)
+    function paint(t: number, [a, b]: number[]) {
       ctx!.clearRect(0, 0, width, height)
       ctx!.lineCap = ctx!.lineJoin = 'round'
       const wide = width > 450, x0 = from.headphones, base = 0.57 * height, bold = wide ? 3.6 : 3
@@ -126,59 +160,79 @@ export function SongStory({ headphones: name, children }: { headphones: string; 
       if (out > 0) {
         ctx!.lineWidth = bold
         ctx!.strokeStyle = ink(sky, out, from.listener)
-        trace(i => moreBass[i], from.listener, 0.4 * height, 0.62, ease(t, 0.2, 1.2))
+        trace(theirs, from.listener, 0.38 * height, 0.8, ease(t, 0.2, 1.2))
       }
       const match = ease(t, T.move + 0.8, T.move + 2.3), left = mix(from.listener, x0, grow)
+
+      // Other headphones have a line of their own. What the song adds stays.
+      const elsewhereNow = a + b
+      let heard = you
+      if (elsewhereNow) {
+        heard = other
+        for (let i = 0; i <= steps; i++) other[i] = you[i] + a * elsewhere[0][i] + b * elsewhere[1][i]
+      }
 
       // The difference between two lines is a sheet: what is too sharp here, and what a song adds.
       function sheet(shape: Shape, amount: number, color: string, alpha: number, phase: number, sway = 0.07) {
         if (amount * alpha <= 0.01) return
         const count = wide ? 11 : 8
+        for (let i = 0; i <= steps; i++) swayed[i] = amount * shape[i] * (1 + sway * Math.sin(i / steps * 7 - t * 1.5 + phase))
         ctx!.strokeStyle = ink(color, 1, x0, 0)
         for (let n = 1; n <= count; n++) {
           const u = n / count
           ctx!.lineWidth = n === count ? 2.2 : 1.1
           ctx!.globalAlpha = alpha * (n === count ? 1 : 0.3 + 0.3 * u)
-          trace(i => you[i] + amount * u * shape[i] * (1 + sway * Math.sin(i / steps * 7 - t * 1.5 + phase)), x0, base, 1)
+          trace(heard, x0, base, 1, 1, swayed, u)
         }
         ctx!.globalAlpha = 1
       }
       const drawn = ease(t, T.headphones + 0.4, T.headphones + 1.3)
       if (match < 1) sheet(sharp, 1 - match, pink, ease(t, T.headphones + 1, T.headphones + 1.5), 0, 0)
 
-      const all = ease(t, T.all, T.all + 0.9), dim = 1 - 0.38 * all
-      sheet(songs[0], ease(t, T.first + 0.25, T.first + 1) * (1 - ease(t, T.second, T.second + 0.6) * (1 - all)), sky, dim, 0)
-      sheet(songs[1], all, sky, dim, 2)
-      sheet(songs[2], ease(t, T.second + 0.25, T.second + 1), pink, 1, 4)
+      const all = ease(t, T.choose, T.choose + 0.9), dim = 1 - 0.38 * all
+      sheet(songs.dull, all, sky, dim, 0)
+      sheet(songs.warm, ease(t, T.other + 0.5, T.other + 1.2), sky, dim, 2)
+      sheet(songs.harsh, ease(t, T.one + 0.4, T.one + 1.2) * (1 - ease(t, T.other, T.other + 0.6) * (1 - all)), pink, 1, 4)
 
       ctx!.lineWidth = bold
-      ctx!.strokeStyle = ink(mint, 1, left)
-      trace(i => mix(lessBass[i], you[i], grow), left, mix(0.8 * height, base, grow), mix(0.62, 1, grow), ease(t, T.listener + 0.2, T.listener + 1.2))
+      ctx!.strokeStyle = ink(mint, 1 - elsewhereNow, left)
+      trace(heard, left, mix(0.84 * height, base, grow), mix(0.8, 1, grow), ease(t, T.listener + 0.2, T.listener + 1.2))
+      if (elsewhereNow) {
+        ctx!.strokeStyle = ink(fg, elsewhereNow, x0)
+        trace(heard, x0, base, 1)
+      }
       if (drawn > 0 && match < 1) {
         ctx!.strokeStyle = ink(fg, 1 - ease(match, 0.6, 1), x0)
-        trace(i => you[i] + (1 - match) * sharp[i], x0, base, 1, drawn)
+        trace(you, x0, base, 1, drawn, sharp, 1 - match)
       }
 
       // The slider you'll move in Balance.
-      const slider = ease(t, T.move, T.move + 0.5) * (1 - ease(t, T.first - 0.2, T.first + 0.2))
+      const slider = ease(t, T.move, T.move + 0.5) * (1 - ease(t, T.one - 0.2, T.one + 0.2))
       if (slider > 0) {
-        const a = x0 + 0.1 * (width - x0), b = x0 + 0.52 * (width - x0), y = 0.89 * height, x = mix(a, b, match)
+        const start = x0 + 0.1 * (width - x0), end = x0 + 0.52 * (width - x0), y = 0.89 * height, x = mix(start, end, match)
         ctx!.globalAlpha = slider
         ctx!.lineWidth = 4
-        for (const [end, color] of [[b, token('--lift')], [x, sky]] as const) {
+        for (const [to, color] of [[end, token('--lift')], [x, sky]] as const) {
           ctx!.strokeStyle = color
-          ctx!.beginPath(); ctx!.moveTo(a, y); ctx!.lineTo(end, y); ctx!.stroke()
+          ctx!.beginPath(); ctx!.moveTo(start, y); ctx!.lineTo(to, y); ctx!.stroke()
         }
         ctx!.fillStyle = sky
         ctx!.beginPath(); ctx!.arc(x, y, wide ? 9 : 7, 0, 7); ctx!.fill()
         ctx!.globalAlpha = 1
       }
     }
-    const draw = () => { if (width) { pose(time); paint(time) } }
+    function draw() {
+      if (!width) return
+      const away = awayAt(time)
+      pose(time, away)
+      paint(time, away)
+    }
 
     function measure() {
       width = node.clientWidth; height = node.clientHeight
-      from = { listener: people.current[0]!.clientWidth + 6, headphones: art.current!.clientWidth * 0.93 }
+      const drawing = art.current!.clientWidth
+      unit = drawing / 400
+      from = { listener: people.current[0]!.clientWidth + 6, headphones: drawing * 0.93 }
       const scale = Math.min(3, Math.max(2, devicePixelRatio))
       node.width = Math.round(width * scale); node.height = Math.round(height * scale)
       ctx!.setTransform(scale, 0, 0, scale, 0, 0)
@@ -192,8 +246,8 @@ export function SongStory({ headphones: name, children }: { headphones: string; 
 
     function next(now: number) {
       id = requestAnimationFrame(next)
-      // At rest it only sways, so half the frames are enough.
-      if (time >= T.rest && last && now - last < 30) return
+      // 60 frames a second are enough, and half of them at rest, where it only sways.
+      if (last && now - last < (time >= T.rest ? 30 : 14)) return
       time += last ? Math.min(0.1, (now - last) / 1000) : 0
       last = now
       draw()
@@ -218,23 +272,26 @@ export function SongStory({ headphones: name, children }: { headphones: string; 
       for (const observer of [size, theme, sight]) observer.disconnect()
       motion.removeEventListener('change', settle)
     }
-  }, [run, fit])
+  }, [run, family])
 
   const told = line === lines.length
   return <>
-    <div className="ss-head">
-      <h1 data-on={told || undefined}>Choose a few songs <span>you know well</span></h1>
-      {lines.map(({ text }, i) => <p key={text} aria-hidden data-on={line === i || undefined}>{text}</p>)}
+    <div className="ss-top">
+      {top}
       {told && !still() && <button type="button" className="ss-replay" onClick={() => { setLine(-1); setRun(run + 1) }}>Replay</button>}
     </div>
+    <div className="ss-head">
+      <h1 data-on={told || undefined}>Choose a few songs <span>you know well</span></h1>
+      {lines.map(({ at, text }, i) => <p key={at} aria-hidden data-on={line === i || undefined}>{text[0]} <span>{text[1]}</span></p>)}
+    </div>
     {children}
-    <ul className="sr-only">{lines.map(({ who, text }) => <li key={text}>{who && `${who}: `}{text}</li>)}</ul>
+    <p className="sr-only">{lines.map(({ text }) => `${text.join(' ')}.`).join(' ')}</p>
     <div className="ss-stage" aria-hidden>
       <canvas ref={canvas} />
-      <svg ref={art} className="ss-headphones" viewBox="0 0 400 352" fill="none" stroke="#a9b5b4" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-        {discs.map(({ tone }, i) => <g key={i} ref={el => { records.current[i] = el }}><Disc tone={tone} /></g>)}
-        <g ref={headphones} className="ss-pads">{drawing}</g>
-      </svg>
+      <div ref={art} className="ss-art">
+        {discs.map(({ tone }, i) => <svg key={i} ref={el => { records.current[i] = el }} className="ss-disc" viewBox="-70 -70 140 140" fill="none" strokeLinecap="round"><Disc tone={tone} /></svg>)}
+        {sets.map(({ art }, i) => <svg key={i} ref={el => { headphones.current[i] = el }} className="ss-headphones" viewBox="0 0 400 352" fill="none" stroke="#a9b5b4" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">{art}</svg>)}
+      </div>
       {['var(--balance-line)', 'var(--mint-line)'].map((tone, i) => <div key={tone} className="ss-listener" ref={el => { people.current[i] = el }}>
         <Listener tone={tone} long={!!i} />
       </div>)}

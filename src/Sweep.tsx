@@ -112,7 +112,6 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   })
   // The silent demo plays by itself once, the first time Sweep is opened, and again only when asked to.
   const [demo, setDemo] = useState(first)
-  const [demoLine, setDemoLine] = useState(0)
   const demoSeen = useRef(false)
   const [learning, setLearning] = useState(first)
   const { low, high } = settings
@@ -194,7 +193,6 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   const playhead = selected ? clamp(loopPosition ?? (playing ? from : center(selected)), view.low, view.high) : cursor
 
   function replayDemo() {
-    setDemoLine(0)
     setLearning(true)
     setDemo(true)
   }
@@ -573,12 +571,12 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   }
   const showDemo = demo && active && !review
   return <section className="sw-stage" data-spot={protectedSpot ? 'protected' : sign < 0 ? 'peak' : sign > 0 ? 'dip' : undefined}
-    data-lesson={showDemo || teaching || undefined} onClickCapture={takeOver} onFocusCapture={event => { if (event.target instanceof HTMLInputElement) takeOver(event) }}>
+    data-lesson={showDemo || teaching || undefined} data-demo={showDemo || undefined} onClickCapture={takeOver} onFocusCapture={event => { if (event.target instanceof HTMLInputElement) takeOver(event) }}>
     <div className="sw-intro" ref={heading}>
       <h1>{review ? 'Review spot' : pink ? 'Pink noise sweep' : 'Tone sweep'}</h1>
       {showDemo ? <>
         <div className="sr-only" role="note" aria-label="Recorded demo · No sound"><ol>{lines.map(({ text }) => <li key={text}>{text}</li>)}</ol></div>
-        <p className="lead sw-line" key={demoLine} aria-hidden>{lines[demoLine].text}</p>
+        <p className="lead">{lead}</p>
         <p><button className="ghost sw-examples is-alone">Skip demo</button></p>
       </> : <>
         <p className="lead">{lead}</p>
@@ -593,7 +591,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
         holding={holding} ended={ended} seek={seek} {...{ scrub, endScrub, scrubbing }} place={range => {
           if (review) change({ ...review, mark: resize(review, range) })
         }}>
-        {showDemo && <SweepDemo low={low} high={high} line={setDemoLine} done={() => setDemo(false)} />}
+        {showDemo && <SweepDemo done={() => setDemo(false)} />}
       </SweepDisplay>
       {review && selected ? <div key="editor" className="sw-editor" role="group" aria-label="Review marked spot" inert={scrubbing}>
         <div className="sw-transport">

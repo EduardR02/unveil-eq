@@ -49,7 +49,8 @@ export class LibraryTab {
     return this.queue({ library: rebase(seen, next, from), from, opened })
   }
 
-  get stored() { return !this.unsaved && !!this.store?.has?.(this.library.active) }
+  // A save takes a few milliseconds and says so if it fails, so what depends on this doesn't come and go with each one.
+  get stored() { return this.saving && !!this.store?.has && !this.warning || !this.unsaved && !!this.store?.has?.(this.library.active) }
 
   // Looks for sessions other tabs saved.
   async sync() {

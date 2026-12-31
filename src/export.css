@@ -35,6 +35,12 @@
 .ex-feedback [role='alert'] { color: var(--warn) }
 .ex-feedback .primary { justify-self: end }
 .ex-status { color: var(--muted); margin-bottom: 20px }
+/* Only a wait long enough to notice is shown. The usual one must not flicker. */
+.ex-late { animation: ex-late .2s .4s backwards }
+.ex[data-preparing] .ex-actions button:disabled { animation: ex-wait .2s .4s backwards }
+@keyframes ex-late { from { opacity: 0 } }
+@keyframes ex-wait { from { opacity: 1 } }
+.ex-plot :is(.eq-fit, .eq-fit-right) polyline { animation: ex-late .2s }
 
 .ex > details[open] { padding-bottom: 20px }
 .ex > details { border-radius: 28px; padding: 0 24px; margin-top: 8px; background: var(--panel) }

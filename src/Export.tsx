@@ -177,6 +177,8 @@ export function Export({ session, saved, title, correction, preference, manual, 
   const fitted = preset ? preset.combined.length + preset.correction.length + preset.preference.length : 0
   const count = fitted + (preset?.manual.length ?? 0)
   const text = preset?.text ?? ''
+  // The file takes a moment. Everything that comes with it has its place from the first frame.
+  const preparing = !flat && !text && !failed && !blocked && !compiled
   const blockedActive = !flat && !text && !failed && blocked && limit !== undefined
   const reportedBlocked = useRef(false)
   useEffect(() => {
@@ -234,7 +236,9 @@ export function Export({ session, saved, title, correction, preference, manual, 
     exported('copy')
   }
 
-  return <div className="ex">
+  const legend: Omit<Trace, 'curve'>[] = preparing && !manualOnly
+    ? [...stereo ? [{ label: 'File L', tone: 'fit' as const }, { label: 'File R', tone: 'fit-right' as const }] : [{ label: 'File', tone: 'fit' as const }], ...traces] : traces
+  return <div className="ex" data-preparing={preparing || undefined}>
     <div className="stage-head ex-head">
       <div>
         <h1>{flat ? 'No changes to export' : scope === 'both' ? 'Export EQ' : `Export ${scopes[scope].toLowerCase()}`}</h1>
@@ -268,7 +272,8 @@ export function Export({ session, saved, title, correction, preference, manual, 
         </div>
       </aside>}
     </div>
-    {!flat && !text && !failed && <div className="ex-status row wrap" role="status">
+    {preparing && <span className="sr-only" role="status">Preparing EQ…</span>}
+    {!flat && !text && !failed && !preparing && <div className="ex-status row wrap" role="status">
       {blocked && limit !== undefined ? <>
         <span role="alert">{manual.filters.length > limit
           ? `${manual.filters.length} manual filters exceed the limit of ${limit}. Raise the limit or disable some in Fine tune.`
@@ -276,7 +281,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
           ? `Manual filters use ${limit === 1 ? 'the only slot' : `all ${limit} slots`}. Raise the limit or disable at least one in Fine tune.`
           : `This preset exceeds the ${limit}-filter limit.`}</span>
         <button onClick={() => changeMode('precision')}>Use Precision</button>
-      </> : !compiled ? 'Preparing EQ…' : <>
+      </> : compiled && <>
         <p>The changes are too small for these settings.</p>
         {scope !== 'both' ? <button onClick={() => setScope('both')}>Use full preset</button>
           : mode !== 'precision' ? <button onClick={() => changeMode('precision')}>Try Precision</button>
@@ -287,17 +292,17 @@ export function Export({ session, saved, title, correction, preference, manual, 
     {!flat && <section className="ex-response" aria-label="Frequency response">
       <div className="ex-toolbar row wrap">
         <div className="ex-key row wrap">
-          <div className="ex-legend">{traces.map(t => <span className={`eq-${t.tone}`} key={t.tone}>{t.label}</span>)}</div>
+          <div className="ex-legend">{legend.map(t => <span className={`eq-${t.tone}`} key={t.tone}>{t.label}</span>)}</div>
           {errors && <dl className="ex-metrics">
             <div><dt>RMS</dt><dd>{errors.rms.toFixed(2)} dB</dd></div>
             <div><dt>Peak</dt><dd>{errors.peakDb} dB{errors.peakHz !== null && ` at ${number(errors.peakHz)} Hz`}</dd></div>
           </dl>}
         </div>
-        {!manualOnly && (preset || canShowLayers) && <div className="ex-tools row wrap">
+        {!manualOnly && (preset || preparing || canShowLayers) && <div className="ex-tools row wrap">
           {!errors && canShowLayers && <label className="ex-layers">
             <input type="checkbox" checked={showLayers} onChange={e => setShowLayers(e.target.checked)} />Show layers
           </label>}
-          {preset && <div className="seg" role="group" aria-label="Response display">
+          {(preset || preparing) && <div className="seg" role="group" aria-label="Response display">
             <button aria-pressed={!errorView} onClick={() => setErrorView(false)}>Response</button>
             <button aria-pressed={errorView} onClick={() => setErrorView(true)}>Difference</button>
           </div>}
@@ -360,12 +365,12 @@ export function Export({ session, saved, title, correction, preference, manual, 
       <LimitForm key={upperHz} upperHz={upperHz} setUpperHz={setUpperHz} hasManual={hasManual} imported={imported} />
     </details>}
 
-    {preset && <details ref={filters} hidden={pending}>
-      <summary>Filter details<small>
+    {(preset || preparing) && <details ref={filters} hidden={pending}>
+      <summary onClick={event => { if (!preset) event.preventDefault() }}>Filter details<small>{preset ? <>
         {graphic && `${stereo ? 'Stereo ' : ''}GraphicEQ${count ? ' + ' : ''}`}
         {count > 0 && `${count} ${count === 1 ? 'filter' : 'filters'}`} · Preamp {db(preset.headroom)}
-      </small><Icon name="chevron" /></summary>
-      <div className="ex-output stack">
+      </> : <span className="ex-late" aria-hidden>Preparing EQ…</span>}</small><Icon name="chevron" /></summary>
+      {preset && <div className="ex-output stack">
         {(count > 0 || scope !== 'both') && <div className="row wrap">
           {count > 0 && <div className="seg" role="group" aria-label="Filter format">
             <button aria-pressed={!raw} onClick={() => setRaw(false)}>Table</button>
@@ -387,7 +392,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
             <FilterRows filters={preset.manual} label="Manual" offset={fitted} />
           </table>
         </div>}
-      </div>
+      </div>}
     </details>}
     {!flat && <details ref={guide} className="ex-guide-steps">
       <summary>Apply the EQ on Windows<Icon name="chevron" /></summary>

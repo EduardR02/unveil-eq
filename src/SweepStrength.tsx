@@ -2,8 +2,8 @@ import { useState } from 'react'
 import type { Session, Update } from './session'
 import { Icon, Modal } from './ui'
 
-export function SweepStrength({ session, update, compact, onReset }: {
-  session: Session; update: Update; compact?: boolean; onReset?: () => void
+export function SweepStrength({ session, update, compact, inHeader, onReset }: {
+  session: Session; update: Update; compact?: boolean; inHeader?: boolean; onReset?: () => void
 }) {
   const [open, setOpen] = useState(false)
   const partial = session.sweepMode === 'partial'
@@ -12,19 +12,20 @@ export function SweepStrength({ session, update, compact, onReset }: {
     <button aria-pressed={partial} onClick={() => !partial && update({ sweepMode: 'partial' })}>Estimated</button>
     <button aria-pressed={!partial} onClick={() => partial && update({ sweepMode: 'full' })}>Full · 100%</button>
   </div>
-  return <div className="mu-strength" data-compact={compact || undefined}>
-    <button className="ghost" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-      {compact ? <>Default: {partial ? 'Estimated' : 'Full'} <Icon name="settings" size={16} /></>
+  return <div className="mu-strength" data-compact={compact || inHeader || undefined}>
+    <button className={inHeader ? 'ghost mu-exit' : 'ghost'} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      {inHeader ? `Sweep corrections: ${partial ? 'Estimated' : 'Full'}`
+        : compact ? <>Default: {partial ? 'Estimated' : 'Full'} <Icon name="settings" size={16} /></>
         : <>Sweep corrections <Icon name="info" size={16} /></>}
     </button>
-    {!compact && <>
+    {!compact && !inHeader && <>
       <p>{edited ? 'This setting only affects marks you haven’t adjusted on music.'
         : partial ? <>Some peaks and dips are natural, so we apply <strong>less than 100%</strong> of each correction.</>
         : 'Your sweep corrections play at full strength.'}</p>
       {modes}
     </>}
     {open && <Modal title="Sweep corrections on music" close={() => setOpen(false)}>
-      {compact && modes}
+      {(compact || inHeader) && modes}
       {edited && <p>Marks you’ve adjusted on music keep their saved strengths when you switch the default.</p>}
       <p>Some peaks and dips come from your own ears, and a sweep can’t tell which ones to leave alone.</p>
       <p><strong>Full</strong> uses the amounts you set in Sweep. It’s the default without a starting EQ.</p>

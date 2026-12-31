@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { add, clamp, type Curve } from './grid'
 import { BlendRibbon } from './BlendRibbon'
@@ -237,12 +237,22 @@ function ManualLevel({ value, change }: { value: number; change: (db: number) =>
   </div>
 }
 
+// Windows where the full Balance page would leave Save choice below the edge. Below
+// 1240 px the header has two rows, and on a phone the text needs more lines.
+const shortWindow = '(max-height: 760px), (max-width: 1240px) and (max-height: 790px), (max-width: 760px) and (max-height: 870px)'
+function watchShort(changed: () => void) {
+  const query = matchMedia(shortWindow)
+  query.addEventListener('change', changed)
+  return () => query.removeEventListener('change', changed)
+}
+
 export function Music({ session, update, correction, rawPreference, compensation, preferred, comparison, filters, onFilters, manual, active, shown, muted, compare, go, setSweep, onHeard, published, tryEQs }: MusicProps) {
   const { choices, seed, balanceEnd, resume, upperHz, marks, reviews } = session
   const { profiles, pair, setPair, total, withoutManual, onImport, uploaded, trying, shared } = comparison
   const pairRow = useRef<HTMLDivElement>(null)
   const pointerButton = useRef<HTMLButtonElement | null>(null)
   const onBalance = resume === 'Balance', fine = resume === 'Fine tune'
+  const short = useSyncExternalStore(watchShort, () => matchMedia(shortWindow).matches, () => false) && onBalance
   const last = choices.at(-1)
   const lastReview = reviews?.at(-1)?.after === choices.length ? reviews.at(-1) : undefined
   // Only keep the undone entries, not a copy of every intermediate history.
@@ -880,6 +890,7 @@ export function Music({ session, update, correction, rawPreference, compensation
       }}>{mode}</button>)}
   </div>
 
+  const strengthSetting = onBalance && audibleMarks.some(Boolean) && <SweepStrength session={session} update={update} inHeader={short} />
   const canResume = !refined && !proposal?.done && rounds < roundLimit
   // Only undo the latest decision on the stage that recorded it.
   const canUndoBalance = refining ? flow.completed > 0 : !lastReview && last && !last.fineTune
@@ -913,7 +924,7 @@ export function Music({ session, update, correction, rawPreference, compensation
   const heardAll = heard === (abx ? 7 : 3)
   const playlist = <a className="button ghost mu-exit" {...playlistLink}><Icon name="music" size={17} /> Playlist</a>
   // Space controls playback after a pointer click, but activates a button reached by Tab.
-  return <div className="mu" data-fine={fine || undefined} onBlurCapture={() => { pointerButton.current = null }}
+  return <div className="mu" data-fine={fine || undefined} data-short={short || undefined} onBlurCapture={() => { pointerButton.current = null }}
     onClickCapture={e => { pointerButton.current = e.detail ? (e.target as Element).closest('button') : null }}>
     <div className="mu-screen" data-trying={trying || undefined}>
     <header className="stage-head" data-refining={refining || undefined}>
@@ -932,8 +943,9 @@ export function Music({ session, update, correction, rawPreference, compensation
         </div>}
       </div>
       {onBalance && <div className="mu-exits">
-        <button className="ghost mu-exit" onClick={deck.openGuide}>
-          <Icon name="music" size={17} /> Music &amp; playlist
+        {short && strengthSetting}
+        <button className="ghost mu-exit mu-music" onClick={deck.openGuide}>
+          <Icon name="music" size={17} /> <span>Music &amp; playlist</span>
         </button>
         {direction && <button className="ghost mu-exit"
           title={refining ? 'Keep any saved comparisons and skip this one.' : 'Keep saved choices and skip this round. You can resume later.'}
@@ -966,7 +978,7 @@ export function Music({ session, update, correction, rawPreference, compensation
     {atCapacity && !compare && !review && !pad && <p role="status">This session has reached the limit of {choiceLimit} listening choices. Undo a choice or use Sessions → Retry Balance to start a copy with your sweep marks.</p>}
     {idle ? <p>Your tuning matches the original.</p> : deck.panel}
     {trying && published}
-    {onBalance && audibleMarks.some(Boolean) && <SweepStrength session={session} update={update} />}
+    {!short && strengthSetting}
     {pad ? <section className="mu-listen">
       <div className="row wrap mu-question">
         <div>

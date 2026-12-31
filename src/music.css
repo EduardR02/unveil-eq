@@ -149,6 +149,45 @@
 .mu-track input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--side-line, var(--step-line)); outline-offset: 3px }
 .mu-track input:focus-visible::-moz-range-thumb { outline: 2px solid var(--side-line, var(--step-line)); outline-offset: 3px }
 
+/* A window too short for all of Balance. The switch for sweep corrections moves into the
+   heading's row, and what is left stands a little closer. */
+.mu-exits > .mu-strength > .ghost { min-height: 38px; padding: 0 14px }
+.mu[data-short] .mu-balance { margin-top: 14px }
+.mu[data-short] .mu-slide { --spare: calc(100svh - 616px); margin-block: clamp(16px, var(--spare), 28px) clamp(14px, var(--spare) - 2px, 24px) }
+.mu[data-short] .mu-balance .mu-decide { gap: 10px }
+/* Three buttons can need a row of their own. Start it at the page's edge. */
+@media (min-width: 541px) {
+  .mu[data-short] .mu-exits { margin-left: -14px }
+}
+@media (max-width: 1240px) {
+  .mu[data-short] .mu-slide { --spare: calc(100svh - 650px) }
+}
+@media (max-width: 760px) {
+  .mu[data-short] .mu-exit { white-space: nowrap }
+  .mu[data-short] .mu-music { width: 38px; padding: 0 }
+  .mu[data-short] .mu-music span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  .mu[data-short] .mu-balance { margin-top: 12px }
+  .mu[data-short] .mu-slide { --node: 60px }
+  .mu[data-short] .mu-track::before { bottom: calc(50% + var(--thumb) / 2 + 7px); height: 10px }
+  .mu[data-short] .mu-track::after { top: calc(50% + var(--thumb) / 2 + 7px); height: 10px }
+  .mu[data-short] .mu-question p { margin-top: 2px; font-size: 15px }
+  .mu[data-short] .mu-balance .mu-decide { gap: 8px }
+  .mu[data-short] .mu-balance .mu-actions { padding: 6px }
+  .mu[data-short] .mu-balance .mu-actions button { min-height: 48px }
+  .mu[data-short] .dk-player { --wave-height: clamp(40px, 100svh - 626px, 56px); padding-block: 10px }
+  .mu[data-short] .dk-play { width: 44px; height: 44px }
+  .mu[data-short] .dk-head { row-gap: 4px }
+  .mu[data-short] .dk-editor { margin-top: 8px }
+  .mu[data-short] .dk-times { margin-top: 4px }
+}
+@media (max-width: 380px) {
+  .mu[data-short] .mu-exits { margin-inline: -7px }
+  .mu[data-short] .mu-exit:not(.mu-music) { padding-inline: 7px }
+}
+@media (max-width: 340px) {
+  .mu[data-short] .mu-music + .mu-exit svg { display: none }
+}
+
 /* Laid out like the slider before it: words, actions and one quiet line on the same axis.
    Anything optional is a row below them, so it leaves the rest in place. */
 .mu .mu-complete { margin-top: clamp(28px, 7svh, 72px) }

@@ -39,8 +39,10 @@ export function initialLibrary(session: Session): Library {
   return { active: versionedEntry({ id: 1, title, session, legacyModel: missingModel(session) }), others: [] }
 }
 
-function nextId({ active, others }: Library) {
-  return others.reduce((max, item) => Math.max(max, item.id), active.id) + 1
+// Random, so two tabs can't give new sessions the same ID, and a deleted session's ID never comes back.
+// Older versions count up from the highest one, so leave them room.
+function newId() {
+  return 1 + Math.floor(Math.random() * 2 ** 52)
 }
 
 const counter = / \(\d{1,2}\)$/
@@ -70,7 +72,7 @@ function withSuffix(title: string, suffix: string) {
 }
 
 function entry(library: Library, session: Session, title: string, legacyModel?: string): Entry {
-  return versionedEntry({ id: nextId(library), title: nextSessionTitle(library, title), session, legacyModel })
+  return versionedEntry({ id: newId(), title: nextSessionTitle(library, title), session, legacyModel })
 }
 
 // Whether deleting it loses more than a name and a headphone model.
@@ -117,7 +119,7 @@ export function finishOpening(loaded: Library, draft: Library): Library {
 // Opens a new session. The current one stays in Sessions, unless it was never used.
 export function add(library: Library, session: Session, title: string, legacyModel?: string): Library {
   const { active, others } = library
-  if (unused(active)) return { active: versionedEntry({ id: active.id, title: retitled(library, title), session, legacyModel }), others }
+  if (unused(active)) return { active: versionedEntry({ id: newId(), title: retitled(library, title), session, legacyModel }), others }
   return { active: entry(library, session, title, legacyModel), others: [active, ...others] }
 }
 
@@ -223,7 +225,85 @@ export function renameSession({ active, others }: Library, id: number, title: st
 // Deleting the open session opens the one used before it.
 export function deleteSession({ active, others }: Library, id: number): Library {
   if (id !== active.id) return { active, others: others.filter(item => item.id !== id) }
-  return others.length ? { active: others[0], others: others.slice(1) } : initialLibrary(fresh())
+  return others.length ? { active: others[0], others: others.slice(1) } : { active: { ...initialLibrary(fresh()).active, id: newId() }, others: [] }
+}
+
+export const entriesOf = ({ active, others }: Library) => [active, ...others]
+
+function equal(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((item, i) => equal(item, b[i]))
+  const x = a as Record<string, unknown>, y = b as Record<string, unknown>
+  return Object.keys({ ...x, ...y }).every(key => equal(x[key], y[key]))
+}
+
+// Decoding fills in defaults, so a session in use equals its stored copy. The open step isn't work.
+function sameWork(a: Entry, b: Entry) {
+  if (a.session === b.session) return true
+  const [x, y] = [a, b].map(entry => ({ ...decodeSession(versionedEntry(entry).session), resume: undefined }))
+  return equal(x, y)
+}
+
+export function sameEntry(a: Entry, b: Entry) {
+  return a.title === b.title && a.legacyModel === b.legacyModel && sameWork(a, b)
+    && decodeSession(versionedEntry(a).session).resume === decodeSession(versionedEntry(b).session).resume
+}
+
+function mergeEntry(before: Entry, mine: Entry, theirs: Entry) {
+  if (mine === before || mine === theirs) return theirs
+  if (theirs === before) return mine
+  const entry = sameWork(theirs, before) ? mine : sameWork(mine, before) || sameWork(mine, theirs) ? theirs : undefined
+  if (!entry) throw new Error('Both tabs changed the same session')
+  const title = mine.title === before.title ? theirs.title : mine.title
+  return title === entry.title ? entry : { ...entry, title }
+}
+
+// Combines two sets of changes to the same sessions, the open one first. Throws if both changed one session's tuning.
+// A session changed on one side and deleted on the other is kept.
+export function mergeEntries(before: Entry[], mine: Entry[], theirs: Entry[]): Entry[] {
+  const seen = new Map(before.map(entry => [entry.id, entry])), stored = new Map(theirs.map(entry => [entry.id, entry]))
+  const kept: Entry[] = []
+  for (const entry of mine) {
+    const old = seen.get(entry.id), now = stored.get(entry.id)
+    if (now && !old) throw new Error('Two sessions have the same ID')
+    if (now && old) kept.push(mergeEntry(old, entry, now))
+    else if (!old || entry.title !== old.title || !sameWork(entry, old)) kept.push(entry)
+  }
+  const listed = new Set(mine.map(entry => entry.id))
+  const added = theirs.filter(entry => {
+    const old = seen.get(entry.id)
+    return !listed.has(entry.id) && (!old || entry.title !== old.title || !sameWork(entry, old))
+  })
+  const merged = [...kept.slice(0, 1), ...added, ...kept.slice(1)]
+  if (!merged.length) return mine.slice(0, 1) // A library is never empty.
+  for (const [i, entry] of merged.entries()) {
+    if (stored.get(entry.id)?.title === entry.title) continue
+    const title = retitled({ active: entry, others: merged.filter(other => other !== entry) }, entry.title)
+    if (title !== entry.title) merged[i] = { ...entry, title }
+  }
+  return merged
+}
+
+// Moves a change made to an older copy of the library onto the current one. The session opened last stays open.
+export function rebase(before: Library, next: Library, current: Library): Library {
+  if (before === current) return next
+  if (before === next) return current
+  const [first, second] = current.active.id === before.active.id ? [next, current] : [current, next]
+  const [active, ...others] = mergeEntries(entriesOf(before), entriesOf(first), entriesOf(second))
+  return { active, others }
+}
+
+// Shows what's stored. The tuning of the session with the ID `keep` isn't replaced, even if another tab changed it.
+// A deleted session stays open, and is saved again if it's edited.
+export function adoptEntries(library: Library, stored: Entry[], keep?: number): Library {
+  const { active } = library, now = stored.find(entry => entry.id === active.id)
+  const others = stored.filter(entry => entry !== now)
+  const kept = now && (keep !== active.id || now.session === active.session) ? now : active
+  const title = now ? now.title : retitled({ active, others }, active.title)
+  const shown = kept.title === title ? kept : { ...kept, title }
+  const same = shown === active && others.length === library.others.length && others.every((entry, i) => entry === library.others[i])
+  return same ? library : { active: shown, others }
 }
 
 // Keep downloads compatible with the original single-session JSON format.

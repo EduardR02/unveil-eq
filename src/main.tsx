@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import './style.css'
@@ -20,9 +20,10 @@ import { StartingSound } from './StartingSound'
 import { idCurve, player, stages, type Session, type Stage, type Update } from './session'
 import { reviewedLayers } from './sweepReview'
 import { Sessions } from './SessionManager'
-import { add as addSession, changeModel, changeStartingEQ, editSession, finishOpening, hasWork, keepsNothing, newSession, type Library } from './sessions'
+import { add as addSession, changeModel, changeStartingEQ, editSession, hasWork, keepsNothing, newSession, type Library } from './sessions'
 import { sameBase, type StartingPreset } from './startingEQ'
-import { coalesceSave, openSessions, stale, writeFailed, type SaveMode, type SessionStore } from './sessionStore'
+import { openSessions, rememberOpen, stale, type SessionStore } from './sessionStore'
+import { LibraryTab } from './libraryTab'
 import { stagePreference, unrefined } from './balanceFlow'
 import { preference } from './inference'
 import { limitEQ } from './upperEQ'
@@ -184,12 +185,10 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
 })
 
 function App({ store, opening = false }: { store: SessionStore; opening?: boolean }) {
-  const [library, setLibrary] = useState(store.library)
-  const preview = useRef(opening)
+  const [tab] = useState(() => new LibraryTab(store.library))
+  const [, show] = useReducer((shown: number) => shown + 1, 0)
+  const { library, warning, unsaved } = tab
   const { session, title } = library.active
-  const current = useRef(library)
-  const [warning, setWarning] = useState(store.warning)
-  const [unsaved, setUnsaved] = useState(false)
   const [pending, setPending] = useState(false)
   const [device, setDevice] = useState(0)
   const generation = useRef(0)
@@ -218,43 +217,27 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
   const main = useRef<HTMLElement>(null)
   const previous = useRef<string>(view)
 
-  const queue = useMemo(() => store.save && coalesceSave(store.save), [store.save])
-  // An async edit started during restore must use the writer available when
-  // it finishes. Don't publish that writer until inactive rows are attached.
-  const enqueue = useRef(queue)
-  const persist = useCallback(async (next: Library, mode: SaveMode) => {
-    setUnsaved(true)
-    if (!enqueue.current) return true // Opening or temporary; keep edits in this tab.
-    try {
-      const saved = await enqueue.current(next, mode)
-      setWarning(undefined)
-      if (current.current === saved) setUnsaved(false)
-      return true
-    } catch (error) {
-      setWarning(error instanceof Error && error.message === stale ? stale : writeFailed)
-      return false
-    }
-  }, [])
+  tab.inUse = studio !== 'closed'
   useLayoutEffect(() => {
-    if (opening || !preview.current) return
-    preview.current = false
-    const next = finishOpening(store.library, current.current)
-    current.current = next
-    enqueue.current = queue
-    setLibrary(next)
-    setWarning(store.warning)
-    if (next !== store.library && queue) void persist(next, 'transaction')
-  }, [opening, store, queue, persist])
+    tab.show = show
+    if (!opening) tab.open(store)
+  }, [tab, opening, store])
+  useEffect(() => {
+    function visit() { if (!document.hidden) void tab.sync() }
+    window.addEventListener('focus', visit)
+    document.addEventListener('visibilitychange', visit)
+    return () => {
+      window.removeEventListener('focus', visit)
+      document.removeEventListener('visibilitychange', visit)
+    }
+  }, [tab])
+  useEffect(() => rememberOpen(library.active.id), [library.active.id])
   const update = useCallback<Update>(changes => {
     if (device !== generation.current) return
     // Two edits in one event (for example accepting a mark and moving on)
     // must see each other, even before React commits the next render.
-    const next = editSession(current.current, changes)
-    const backup = next.others !== current.current.others
-    current.current = next
-    setLibrary(next)
-    void persist(next, backup ? 'transaction' : 'edit')
-  }, [device, persist])
+    void tab.edit(editSession(tab.library, changes))
+  }, [device, tab])
   useEffect(() => {
     if (!unsaved) return
     function warn(event: BeforeUnloadEvent) { event.preventDefault(); event.returnValue = true }
@@ -340,52 +323,46 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
     section.querySelector('summary')?.focus({ preventScroll: true })
   }, [dialog, privacyOpen])
   function activate(next: Library, stay = false) {
+    void tab.edit(next, true)
+    opened(stay)
+  }
+  function opened(stay = false) {
     player.stop()
     if (stay) setTried(null)
     else leaveEQs()
-    current.current = next
-    setLibrary(next)
     setDevice(++generation.current)
-    setStudio(next.active.session.resume ? 'open' : stay ? 'hidden' : 'closed')
+    setStudio(tab.library.active.session.resume ? 'open' : stay ? 'hidden' : 'closed')
     window.scrollTo(0, 0)
   }
   // Renaming, duplicating or deleting another session leaves the open one and its music in place.
   async function apply(next: Library, stay = false) {
-    // If saving fails, still allow browsing existing sessions for download.
     setPending(true)
-    const saved = await persist(next, 'transaction')
-    setPending(false)
-    if (!saved && !(library.others.includes(next.active) && next.others.includes(library.active))) return false
-    if (saved && store.save) setUnsaved(false)
-    if (next.active.session === library.active.session) {
-      current.current = next
-      setLibrary(next)
-    } else {
-      activate(next, stay && trying)
+    const applied = await tab.apply(library, next, () => {
+      opened(stay && trying)
       if (stay && stage === 'Start' && !trying) setStudio('closed')
-    }
+    })
+    setPending(false)
+    if (!applied) return false
     if (!stay) setDialog(null)
     return true
   }
   function changeDevice(name: string) {
-    const next = changeModel(current.current, name, stage === 'Sweep')
+    const next = changeModel(tab.library, name, stage === 'Sweep')
     activate(next, trying)
-    void persist(next, 'transaction')
     return true
   }
   // In Try EQs only the model matters. Naming an unnamed pair keeps its tuning.
   function chooseModel(name: string) {
-    const { name: previous, base, startingTarget } = current.current.active.session
+    const { name: previous, base, startingTarget } = tab.library.active.session
     if (!previous && (!base.length || startingTarget === 'Imported')) update({ name })
     else if (name !== previous) changeDevice(name)
     close()
   }
   function switchStartingEQ(preset: StartingPreset) {
-    const active = current.current.active.session
+    const active = tab.library.active.session
     if (sameBase(active, preset) || !hasWork(active)) return false
-    const next = changeStartingEQ(current.current, preset, stage === 'Sweep')
+    const next = changeStartingEQ(tab.library, preset, stage === 'Sweep')
     activate(next)
-    void persist(next, 'transaction')
     return true
   }
   // Keep the published list (including its graph ranking) out of volume drags.
@@ -393,18 +370,19 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
   const published = useMemo(() => {
     if (!trying) return null
     function keepEQ(eq: TriedEQ) {
-      const next = addSession(current.current, sharedSession(current.current.active.session, eq, sweep), eq.detail.name)
+      const next = addSession(tab.library, sharedSession(tab.library.active.session, eq, sweep), eq.detail.name)
       activate(next)
-      void persist(next, 'transaction')
     }
     return <TryEQs {...{ model, own, linked, headphone, setHeadphone }} sweep={hasSweep} tried={tried?.model === model ? tried : null}
       pick={setTried} use={keepEQ} chooseHeadphones={() => openDialog('headphones')} />
-  }, [trying, model, own, linked, headphone, sweep, hasSweep, tried, persist, openDialog])
-  function sessions() { openDialog('sessions') }
+  }, [trying, model, own, linked, headphone, sweep, hasSweep, tried, tab, openDialog])
+  function sessions() {
+    openDialog('sessions')
+    void tab.sync()
+  }
   function startOver() {
-    const next = newSession(current.current, '')
+    const next = newSession(tab.library, '')
     activate(next)
-    void persist(next, 'transaction')
   }
   const volume = useCallback((value: number) => {
     if (value === liveLevel.current) return

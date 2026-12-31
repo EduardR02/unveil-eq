@@ -2,18 +2,12 @@ import { useState, type ReactNode } from 'react'
 import { canCaptureTab } from './liveMatch'
 import { picks } from './listening'
 import { songSearchOn, SongSearch, type AddPreview } from './SongSearch'
+import { SongStory } from './SongStory'
 import { countMusic } from './traffic'
 import { Icon } from './ui'
 import './song-choice.css'
 
 const playlist = 'PLeL_TpPY9tg8'
-
-const traits = [
-  { label: 'Deep bass', tone: 'mint' },
-  { label: 'Clear vocals', tone: 'balance' },
-  { label: 'Punchy drums', tone: 'lilac' },
-  { label: 'Treble detail', tone: 'pink' },
-]
 
 function trackLink(key: string) {
   const count = () => countMusic(`click:${key}`)
@@ -166,16 +160,9 @@ export function SongChoice({ add, addPreview, previewing = false, back, captureT
       {back ? <button className="ghost song-back" autoFocus onClick={back}>
         <Icon name="back" size={16} /> Back to Balance
       </button> : <p className="eyebrow">Step 2 · Balance</p>}
-      <h1>Choose music <span>you know well</span></h1>
+      <h1>Choose a few songs <span>you know well</span></h1>
       <p className="song-lead">You’ll blend between two EQ settings on the same song.</p>
-      <div className="song-guide">
-        <p>Try a few songs that bring out different sounds:</p>
-        <ul className="song-traits">
-          {traits.map(({ label, tone }) => <li key={label} data-tone={tone}>
-            <strong>{label}</strong>
-          </li>)}
-        </ul>
-      </div>
+      <SongStory />
       <div className="song-actions">
         <SongMethods add={add} captureTab={tabCapture} intro />
         {!tabCapture ? <p className="song-note">{tabGuidance}</p>

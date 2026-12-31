@@ -1,0 +1,37 @@
+/* The short film above the music choices. SongStory.tsx paints it. */
+.song-story {
+  --ink: #e3e8ec; --skin: #6d5144; --hair-a: #33393d; --hair-b: #4d382e; --disc: #14181d; --groove: #66727a;
+  --yours: var(--mint-line);
+  display: grid; gap: 8px; min-width: 0;
+}
+[data-theme='light'] .song-story { --ink: #2f2b3a; --skin: #d9a988; --hair-a: #4a4552; --hair-b: #7d5a49; --disc: #2b2e35; --groove: #7f8890 }
+.song-story + .song-actions { margin-top: 0 }
+.ss-stage { position: relative; height: clamp(136px, 47svh - 172px, 250px) }
+.ss-stage canvas { position: absolute; inset: 0; width: 100%; height: 100% }
+.ss-headphones { position: absolute; left: 0; top: 0; height: 100%; aspect-ratio: 400 / 352; overflow: visible }
+.ss-headphones g { transform-box: view-box }
+.ss-pads { --mint-line: color-mix(in srgb, var(--yours) var(--pads, 100%), var(--ink)); --pink-line: var(--mint-line) }
+.ss-listener { position: absolute; left: 0; height: 50%; aspect-ratio: 1; padding-top: 4px }
+.ss-listener:last-child { top: 50% }
+.ss-listener svg { width: 100%; height: 100% }
+.ss-caption {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px; min-height: 28px;
+}
+.ss-caption > div { display: grid }
+.ss-caption p { grid-area: 1 / 1; font-size: 16px; font-weight: 640; line-height: 1.4; color: var(--fg) }
+.ss-caption span { display: inline-block }
+.ss-caption :is(p, span) { opacity: 0; transition: opacity .2s }
+.ss-caption [data-on] { opacity: 1; transition: opacity .4s .15s }
+.ss-replay { min-height: 23px; padding: 0 2px; border-radius: 4px; background: transparent; color: var(--muted); font-size: 13.5px; font-weight: 560 }
+@media (hover: hover) {
+  .ss-replay:hover { background: transparent; color: var(--fg) }
+}
+@media (max-width: 920px) {
+  .ss-stage { height: clamp(112px, 24svh - 40px, 190px) }
+  .song-start:has(.song-story) .song-lead { display: none }
+}
+@media (max-width: 540px) {
+  .ss-stage { margin-right: calc(var(--gutter) * -1) }
+  .ss-caption { min-height: 42px }
+  .ss-caption p { font-size: 15px }
+}

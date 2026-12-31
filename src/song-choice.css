@@ -11,23 +11,6 @@
 .song-start h1 span { color: var(--step) }
 .song-lead { font-size: clamp(14.5px, 1.3vw, 15.5px); color: var(--soft) }
 
-.song-guide { display: grid; gap: 11px }
-.song-guide > p { font-size: 13.5px }
-.song-traits {
-  list-style: none; margin: 0; padding: 0;
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px 22px;
-}
-.song-traits li {
-  --tone: var(--step); --tone-fill: var(--step-fill);
-  display: flex; align-items: center; gap: 10px;
-}
-.song-traits li::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--tone-fill) }
-.song-traits [data-tone='mint'] { --tone: var(--mint); --tone-fill: var(--mint-fill); }
-.song-traits [data-tone='balance'] { --tone: var(--balance); --tone-fill: var(--balance-fill); }
-.song-traits [data-tone='lilac'] { --tone: var(--lilac); --tone-fill: var(--lilac-fill); }
-.song-traits [data-tone='pink'] { --tone: var(--pink); --tone-fill: var(--pink-fill); }
-.song-traits strong { font-size: 15px; font-weight: 620; color: var(--fg); line-height: 1.35 }
-
 .song-actions { display: grid; gap: 14px; margin-top: 8px }
 .song-methods { display: flex; flex-wrap: wrap; gap: 20px }
 .song-method { flex: 1 1 190px; min-width: 0 }
@@ -129,10 +112,13 @@
 @media (max-width: 920px) {
   .song-choice { grid-template-columns: minmax(0, 1fr); margin: 0 auto; max-width: 640px; padding-top: 0; gap: 26px }
   .song-start { gap: 16px }
-  /* The songs come before the files, like a shared tab does. */
-  .song-choice:has(.song-search):not(:has(.is-tab)) { gap: 16px }
-  .song-choice:has(.song-search):not(:has(.is-tab)) .song-start { display: contents }
-  .song-choice:has(.song-search):not(:has(.is-tab)) .song-actions { order: 1 }
+  /* Files and the search are both in sight. The files are quieter here, as beside a shared tab. */
+  .song-choice:has(.song-search):not(:has(.is-tab)) { gap: 14px }
+  .song-choice:has(.song-search):not(:has(.is-tab)) :is(.song-start, .song-actions) { display: contents }
+  .song-choice:has(.song-search):not(:has(.is-tab)) .song-note { order: 1 }
+  .song-choice:has(.song-search):not(:has(.is-tab)) .is-files .button {
+    min-height: 48px; background: color-mix(in srgb, var(--step-fill) var(--tint), var(--bg)); color: var(--step);
+  }
 }
 @media (max-width: 900px) {
   .song-prompt { grid-template-columns: minmax(0, 1fr) }

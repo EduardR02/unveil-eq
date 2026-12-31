@@ -9,7 +9,7 @@ import { YourHeadphones } from './YourHeadphones'
 import './start.css'
 
 export type StartProps = {
-  session: Session; begin: () => void; choose: () => void; pick: (name: string) => void; startOver: () => void; privacy?: () => void; openEQs?: () => void
+  session: Session; begin: () => void; choose: () => void; pick: (name: string) => void; privacy?: () => void; openEQs?: () => void
   intro: boolean; introOver: () => void // the first visit, until its animation has ended
 }
 
@@ -21,7 +21,7 @@ const steps = [
 
 /** The start page, and the choice of headphones that opens in its place. */
 export function Start(props: StartProps) {
-  const { session, begin, startOver, privacy, openEQs, intro, introOver } = props
+  const { session, begin, privacy, openEQs, intro, introOver } = props
   const [choosing, setChoosing] = useState(false)
   const model = useRef<HTMLButtonElement>(null), returning = useRef(false)
   useLayoutEffect(() => {
@@ -46,7 +46,7 @@ export function Start(props: StartProps) {
     </div>
     <div className="st-more">
       {openEQs && <button type="button" className="st-try" data-step={tryEQs} onClick={openEQs}><Icon name="people" size={18} />{tryEQs}</button>}
-      {chosen ? <button type="button" onClick={startOver} title="Keep this tuning in Sessions and start a new one">Start over</button> : <small>~15 min</small>}
+      <small>~15 min</small>
       {cloud && privacy && <button type="button" aria-haspopup="dialog" onClick={privacy}>Privacy</button>}
     </div>
   </section>

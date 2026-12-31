@@ -70,7 +70,7 @@ export function EarStory({ play, over }: { play: boolean; over: () => void }) {
     // The line runs straight out of the ear. Where the page is narrow and high enough, it turns down into its own row.
     const beside = !stacked(width, height), wide = width > 700, { below } = from
     const place: Place = beside
-      ? { x0: from.x, x1: width + (wide ? 0 : 8), low: wide ? 300 : 700, y: from.y, perDb: Math.min(from.y / 14, (height - from.y) / 10) }
+      ? { x0: from.x, x1: wide ? (width + node.parentElement!.clientWidth) / 2 : width + 8, low: wide ? 300 : 700, y: from.y, perDb: Math.min(from.y / 14, (height - from.y) / 10) }
       : { x0: 30, x1: width + 8, low: 420, y: below + (height - below) * 0.55, perDb: (height - below) / 22 }
     // The line leaves the ear at the height it starts with.
     if (beside) place.y += place.perDb * heardAt(data, index(place.low), artificialEar)
@@ -78,7 +78,7 @@ export function EarStory({ play, over }: { play: boolean; over: () => void }) {
     ctx.lineJoin = ctx.lineCap = 'round'
 
     // Many ears at the end.
-    paintEars(ctx, place, data, now.fan, now.fan * (wide ? 1 : 0.85), Math.max(0, t - T.end), earColors(ctx, place, token, width), wide ? 30 : 18)
+    paintEars(ctx, place, data, 0.85 * now.fan, now.fan * (wide ? 0.9 : 0.85), Math.max(0, t - T.end), earColors(ctx, place, token, width), wide ? 30 : 18)
 
     // What the artificial ear measured stays behind as a faint outline.
     if (now.left) {

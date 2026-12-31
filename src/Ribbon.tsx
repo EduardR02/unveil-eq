@@ -1,24 +1,14 @@
-import { memo } from 'react'
+import { memo, useCallback, useEffect, useRef } from 'react'
+import { colorStops, fine, gaps, strand, strong } from './ribbonShape'
+import { openWave, type Wave } from './ribbonWave'
 import { Strands, type Sheet } from './Strands'
 
-// A folded ribbon, not a plot of gain or of measured response. Its geometry stays
-// fixed so the listener can track the cursor without competing motion. x from 0 to
-// 1000 is the axis; the folds beyond it only carry the drawing off the page.
-const strands = Array.from({ length: 39 }, (_, i) => {
-  const t = i / 38, s = Math.sin(t * Math.PI), twist = Math.sin(2 * Math.PI * t), u = t - 0.5
-  return { thickness: i % 19 ? 1 : 1.6, alpha: 0.8 - 0.46 * s + 0.09 * twist,
-    d: `M -640 ${100 + 70*u} C -540 ${100 + 70*u} -440 ${100 - 140*u} -330 ${100 - 140*u}
-      C -230 ${100 - 140*u} ${-105 - 40*s} ${93 - 14*t} -20 ${114 - 38*t}
-      C ${65 + 40*s} ${135 - 62*t} ${112 + 90*t} ${22 + 153*t - 32*s} ${195 + 80*t + 28*s} ${22 + 153*t - 32*s}
-      C ${292 + 54*t} ${22 + 153*t - 32*s} ${302 + 48*t - 50*s} ${151 - 94*t - 23*s} ${395 + 46*t - 24*s} ${151 - 94*t - 23*s}
-      C ${466 + 56*t} ${151 - 94*t - 23*s} ${489 + 52*t} ${79 + 83*t + 14*s} ${550 + 46*t} ${79 + 83*t + 14*s}
-      C ${643 + 79*t} ${79 + 83*t + 14*s} ${664 - 28*t + 38*s} ${178 - 164*t + 26*twist} ${750 + 26*t + 80*s} ${178 - 164*t + 26*twist}
-      C ${847 + 68*s} ${178 - 164*t + 26*twist} ${886 + 18*s} ${62 + 79*t} 1020 ${94 + 21*t}
-      C ${1154 - 18*s} ${126 - 37*t} 1230 ${100 + 150*u} 1330 ${100 + 150*u} S 1530 ${100 - 80*u} 1640 ${100 - 80*u}` }
+const strands = Array.from({ length: gaps + 1 }, (_, i) => {
+  const { points: [x, y, ...curves], alpha } = strand(i / gaps)
+  return { thickness: i % (gaps / 2) ? fine : strong, alpha, d: `M ${x} ${y} C ${curves.join(' ')}` }
 })
-const stops = [-412, -20, 135, 427, 676, 853, 1020, 1412]
 
-function paint({ ctx, width, height, left, axis, token }: Sheet) {
+function still({ ctx, width, height, left, axis, token }: Sheet) {
   const place = new DOMMatrix([axis / 1000, 0, 0, height / 200, left, 0])
   ctx.strokeStyle = '#000'
   for (const { d, thickness, alpha } of strands) {
@@ -30,7 +20,7 @@ function paint({ ctx, width, height, left, axis, token }: Sheet) {
   }
   // Then color the lines where they are.
   const color = ctx.createLinearGradient(left - axis * 0.64, 0, left + axis * 1.64, 0)
-  stops.forEach((x, i) => color.addColorStop((x + 640) / 2280, token(`--r${i + 1}`)))
+  colorStops.forEach((x, i) => color.addColorStop((x + 640) / 2280, token(`--r${i + 1}`)))
   ctx.globalAlpha = 1
   ctx.globalCompositeOperation = 'source-in'
   ctx.fillStyle = color
@@ -38,6 +28,64 @@ function paint({ ctx, width, height, left, axis, token }: Sheet) {
   ctx.globalCompositeOperation = 'source-over'
 }
 
+/** Turns slowly while it can be seen. Without WebGL or with reduced motion it is a still drawing. */
 export const Ribbon = memo(function Ribbon({ className }: { className?: string }) {
-  return <Strands className={className} paint={paint} />
+  const box = useRef<HTMLDivElement>(null), sheet = useRef<Sheet | null>(null), wave = useRef<Wave | null>(null)
+  const paint = useCallback((next: Sheet) => {
+    sheet.current = next
+    if (wave.current) wave.current.fit(next)
+    else still(next)
+  }, [])
+  useEffect(() => {
+    const calm = matchMedia('(prefers-reduced-motion: reduce)')
+    let seen = false, able = true, later = 0, opened: Wave | null = null
+    const visible = () => seen && !document.hidden
+    function open() {
+      opened = openWave(begin, stop)
+      able = !!opened
+    }
+    function begin() {
+      const { canvas } = sheet.current!.ctx
+      wave.current = opened!
+      wave.current.fit(sheet.current!)
+      canvas.after(wave.current.canvas)
+      canvas.style.visibility = 'hidden'
+      wave.current.run(visible())
+    }
+    function end() {
+      clearTimeout(later)
+      later = 0
+      opened?.close()
+      opened = wave.current = null
+    }
+    function stop() {
+      const turning = wave.current
+      end()
+      if (!turning) return
+      const { ctx, width, height } = sheet.current!
+      ctx.clearRect(0, 0, width, height)
+      still(sheet.current!)
+      ctx.canvas.style.visibility = ''
+    }
+    function sync() {
+      if (calm.matches) return stop()
+      // Let the page settle first. After a lost context, this tries again when the ribbon next comes into view.
+      if (visible() && able && !later) later = window.setTimeout(open, 500)
+      wave.current?.run(visible())
+    }
+    const view = new IntersectionObserver(entries => {
+      seen = entries[entries.length - 1].isIntersecting
+      sync()
+    })
+    view.observe(box.current!)
+    document.addEventListener('visibilitychange', sync)
+    calm.addEventListener('change', sync)
+    return () => {
+      view.disconnect()
+      document.removeEventListener('visibilitychange', sync)
+      calm.removeEventListener('change', sync)
+      end()
+    }
+  }, [])
+  return <Strands ref={box} className={className} paint={paint} />
 })

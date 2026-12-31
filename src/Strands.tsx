@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef } from 'react'
+import { useCallback, useLayoutEffect, useRef, type Ref } from 'react'
 
 export type Sheet = {
   ctx: CanvasRenderingContext2D
@@ -9,7 +9,7 @@ export type Sheet = {
 }
 
 /** A bundle of fine lines on a canvas. It draws when its painter, size, pixel density or theme changes, and is idle otherwise. */
-export function Strands({ className = '', paint }: { className?: string; paint: (sheet: Sheet) => void }) {
+export function Strands({ className = '', paint, ref }: { className?: string; paint: (sheet: Sheet) => void; ref?: Ref<HTMLDivElement> }) {
   const canvas = useRef<HTMLCanvasElement>(null), ruler = useRef<HTMLElement>(null)
   const painter = useRef(paint), sheet = useRef<Sheet | null>(null)
   const draw = useCallback(() => {
@@ -52,5 +52,5 @@ export function Strands({ className = '', paint }: { className?: string; paint: 
       window.removeEventListener('resize', measure)
     }
   }, [draw])
-  return <div className={`ribbon ${className}`} aria-hidden><canvas ref={canvas} /><span className="ribbon-axis" ref={ruler} /></div>
+  return <div className={`ribbon ${className}`} aria-hidden ref={ref}><canvas ref={canvas} /><span className="ribbon-axis" ref={ruler} /></div>
 }

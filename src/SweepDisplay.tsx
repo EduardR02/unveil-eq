@@ -1,4 +1,4 @@
-import { useCallback, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useCallback, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { clamp, index, N, type Curve } from './grid'
 import { correct, type Mark } from './inference'
@@ -16,6 +16,8 @@ type Props = {
   marks: Mark[]; selection?: Mark; shaped: boolean; holding: number; ended: () => void
   seek: (frequency: number) => void; place: (mark: Mark) => void
   scrubbing: boolean; scrub: (frequency: number) => boolean; endScrub: (frequency: number | null) => void
+  /** Drawn over the wave. It must let presses through. */
+  children?: ReactNode
 }
 
 // Keep a readout over its place on the axis without letting it leave the page.
@@ -84,7 +86,7 @@ type Drag = { id: number; node: HTMLDivElement } & (
 )
 
 export function SweepDisplay({ settings, view, reverse, playing, disabled, cursor, marks, selection, shaped, holding, ended,
-  seek, place, scrubbing, scrub, endScrub }: Props) {
+  seek, place, scrubbing, scrub, endScrub, children }: Props) {
   const live = useRef(cursor)
   const chartNode = useRef<HTMLDivElement>(null)
   const head = useRef<HTMLDivElement>(null)
@@ -346,6 +348,7 @@ export function SweepDisplay({ settings, view, reverse, playing, disabled, curso
       {overlay?.band ?? (!!holding && <div className="sw-selection" ref={heldBand} />)}
       {shape}
       {overlay?.handles}
+      {children}
     </div>
   </div>
 }

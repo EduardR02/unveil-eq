@@ -1,9 +1,12 @@
 // A folded ribbon, not a plot of gain or of measured response. Its outline never changes, so the listener can
 // track the cursor. x from 0 to 1000 is the axis; the folds beyond it only carry the drawing off the page.
 
-/** `gaps` fine lines apart from one edge to the other. The edges and the middle line are stronger. */
-export const gaps = 38, fine = 1, strong = 1.6
-export const colorStops = [-412, -20, 135, 427, 676, 853, 1020, 1412]
+/**
+ * `gaps` fine lines apart from one edge to the other. The edges and the middle line are stronger. A line fades out
+ * softly to both sides and is this wide at half its strength. Anything thinner glitters when it moves.
+ */
+export const gaps = 38, fine = 1.5, strong = 2
+export const colorStops = [-412, -20, 135, 427, 625, 750, 930, 1412]
 
 /** The line at `t` from 0 (one edge) to 1: how opaque it is, where it starts, then three points for each Bézier curve. */
 export function strand(t: number, s = Math.sin(Math.PI * t), twist = Math.sin(2 * Math.PI * t)) {

@@ -5,18 +5,21 @@ import { Strands, type Sheet } from './Strands'
 
 const strands = Array.from({ length: gaps + 1 }, (_, i) => {
   const { points: [x, y, ...curves], alpha } = strand(i / gaps)
-  return { thickness: i % (gaps / 2) ? fine : strong, alpha, d: `M ${x} ${y} C ${curves.join(' ')}` }
+  return { width: i % (gaps / 2) ? fine : strong, alpha, d: `M ${x} ${y} C ${curves.join(' ')}` }
 })
 
 function still({ ctx, width, height, left, axis, token }: Sheet) {
   const place = new DOMMatrix([axis / 1000, 0, 0, height / 200, left, 0])
   ctx.strokeStyle = '#000'
-  for (const { d, thickness, alpha } of strands) {
+  for (const { d, width, alpha } of strands) {
     const line = new Path2D()
     line.addPath(new Path2D(d), place)
-    ctx.lineWidth = thickness
-    ctx.globalAlpha = alpha
-    ctx.stroke(line)
+    // Three strokes over each other fade out to the sides like the moving lines do.
+    for (let i = 0; i < 3; i++) {
+      ctx.lineWidth = 2 * width * Math.acos((2 * i + 1) / 3 - 1) / Math.PI
+      ctx.globalAlpha = alpha / 3 / (1 - alpha * i / 3)
+      ctx.stroke(line)
+    }
   }
   // Then color the lines where they are.
   const color = ctx.createLinearGradient(left - axis * 0.64, 0, left + axis * 1.64, 0)

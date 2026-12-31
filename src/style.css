@@ -23,7 +23,7 @@
   --menu: #191d25; --well: var(--panel); --picked: var(--lift); --wash: #ffffff0c; --edge: #5d6876;
   --wave: #64707e; --wave-far: #4a5563; --spectrum: none; --veil: #06070acc; --veiled: #07080b;
   --shade: 0 18px 50px -12px #000; --pop: 0 24px 70px -8px #000, 0 0 0 1px #ffffff12;
-  --r1: #5fc9c4; --r2: #7beec6; --r3: #acffdc; --r4: #62e6dc; --r5: #b6e2d9; --r6: #ffb5c9; --r7: #ff9fbc; --r8: #c99bff;
+  --r1: #5fc9c4; --r2: #7beec6; --r3: #acffdc; --r4: #62e6dc; --r5: #8ce8d2; --r6: #ff8aaa; --r7: #ff6c9a; --r8: #ff6c9a;
   --fine: var(--pink); --fine-line: var(--pink-line); --fine-fill: var(--pink-fill); --step: var(--mint); --step-line: var(--mint-line); --step-fill: var(--mint-fill);
   --mono: 'IBM Plex Mono', ui-monospace, monospace;
   --gutter: clamp(16px, 4vw, 48px); --header-height: 72px;
@@ -51,7 +51,7 @@
   --menu: #fff; --well: #e4e2ee; --picked: #fff; --wash: #221b3a0c; --edge: #8a869b;
   --wave: #9c99ad; --wave-far: #c2bfcf; --spectrum: brightness(.62); --veil: #2b28388c; --veiled: #84818d;
   --shade: 0 16px 40px -16px #3b355a4d; --pop: 0 24px 60px -14px #2f2a4a59, 0 0 0 1px #221b3a12;
-  --r1: #4cbfb8; --r2: #35c79b; --r3: #1fb088; --r4: #22b5bd; --r5: #86b3ba; --r6: #f088a8; --r7: #ea5f8e; --r8: #a583e6;
+  --r1: #4cbfb8; --r2: #35c79b; --r3: #1fb088; --r4: #22b5bd; --r5: #45b9aa; --r6: #ea648f; --r7: #e03f78; --r8: #e03f78;
 }
 [data-step='Start'], [data-step='Sweep'] { --step: var(--mint); --step-line: var(--mint-line); --step-fill: var(--mint-fill); }
 [data-step='Balance'], [data-step='Try EQs'] { --step: var(--balance); --step-line: var(--balance-line); --step-fill: var(--balance-fill); }

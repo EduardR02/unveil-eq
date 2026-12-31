@@ -9,8 +9,9 @@ import { capture, context, describe, fading, guarded, loopOffset, nudge, observe
 import { remember, undo, type Observations } from './sweep-history'
 import { SweepDisplay } from './SweepDisplay'
 import { countAction } from './traffic'
-import { startVariant } from './start/variant'
-import { Icon, Modal, SweepMode, useSweepSignal } from './ui'
+import { SweepDemo } from './SweepDemo'
+import { lines } from './demoScript'
+import { Icon, SweepMode, useSweepSignal } from './ui'
 import './sweep.css'
 
 type Props = {
@@ -105,10 +106,15 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   const [historyOpen, setHistoryOpen] = useState(true)
   const canUndo = !!sweepUndo?.length
   const atCapacity = marks.length >= markLimit
-  const [intro, setIntro] = useState(() => {
+  const [first] = useState(() => {
     if (introDismissed || marks.length || canUndo || pass > 1) return false
     try { return !localStorage.getItem(introKey) } catch { return true }
   })
+  // The silent demo plays by itself once, the first time Sweep is opened, and again only when asked to.
+  const [demo, setDemo] = useState(first)
+  const [demoLine, setDemoLine] = useState(0)
+  const demoSeen = useRef(false)
+  const [learning, setLearning] = useState(first)
   const { low, high } = settings
   const linear = settings.linearSeconds !== undefined
   const [mainReverse, setReverse] = useState(false)
@@ -187,14 +193,15 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   const seconds = loop ? clamp(span, 2.2, 8) : span
   const playhead = selected ? clamp(loopPosition ?? (playing ? from : center(selected)), view.low, view.high) : cursor
 
-  function dismissIntro() {
-    setIntro(false)
-    introDismissed = true
-    try { localStorage.setItem(introKey, 'seen') } catch { /* Remember for this page only. */ }
+  function replayDemo() {
+    setDemoLine(0)
+    setLearning(true)
+    setDemo(true)
   }
   // Unlock from a gesture, but do not let a late resume restart a cancelled sweep.
   async function play() {
     const request = ++generation.current
+    setDemo(false)
     setPending(true)
     setError('')
     try {
@@ -225,6 +232,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   function seek(f: number) {
     if (gesture.current !== null) return
     const target = clamp(f, view.low, view.high)
+    setDemo(false)
     if (review) setLoopPosition(target)
     else setPosition(target)
     if (playing) setRun(!review && target === end ? 0 : ++generation.current)
@@ -237,6 +245,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
     if (!manual.current) {
       manual.current = { hz, ready: false }
       setError('')
+      setDemo(false)
       setScrubbing(true)
     } else {
       manual.current.hz = hz
@@ -374,6 +383,14 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
     if (!active) interrupt()
     return () => { generation.current++ }
   }, [active])
+  useLayoutEffect(() => {
+    if (!demo) return
+    // It counts as seen once it starts, so leaving halfway doesn't bring it back.
+    if (active) {
+      demoSeen.current = introDismissed = true
+      try { localStorage.setItem(introKey, 'seen') } catch { /* Remember for this page only. */ }
+    } else if (demoSeen.current) setDemo(false)
+  }, [active, demo])
   useLayoutEffect(() => () => { manual.current = null }, [])
   // Mark disappears when the loop opens. Keep focus in the editor.
   useLayoutEffect(() => {
@@ -465,7 +482,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
 
   const keyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || document.querySelector('dialog[open]')) return
-    if (event.key === 'Escape') { pause(); return }
+    if (event.key === 'Escape') { setDemo(false); pause(); return }
     if (scrubbing || event.altKey || event.ctrlKey || event.metaKey) return
     // A slider keeps the focus after a drag. It needs the arrow keys, but not Space.
     if (event.target instanceof HTMLElement && event.target.closest(`input${event.code === 'Space' ? ':not([type=range])' : ''}, textarea, select, [contenteditable=true]`)) return
@@ -475,6 +492,12 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
       return
     }
     if (event.code !== 'Space' || review || pending) return
+    // Space takes over from the demo. On a button it presses that button, as everywhere.
+    if ((demo || teaching) && cursor === start && !(event.target instanceof Element && event.target.closest('button, a, summary'))) {
+      event.preventDefault()
+      if (!event.repeat) void play()
+      return
+    }
     if (!playing) {
       if (!event.repeat && cursor !== start && !complete && event.target instanceof Element && event.target.closest('.sw-chart')) {
         event.preventDefault()
@@ -507,6 +530,8 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
     }
   }, [active])
 
+  // After the demo, and while nothing has been marked yet, the page says the few things to know before starting.
+  const teaching = learning && !demo && !review && !playing && !pending && !scrubbing && !complete && !marks.length
   function guidance() {
     if (review) {
       if (selected && upperHz !== undefined && selected.lo >= upperHz) return imported
@@ -516,8 +541,10 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
       if (protectedSpot) return protection
       return 'Adjust until this spot blends evenly with both sides.'
     }
+    if (teaching) return 'Mark sudden jumps or dips in volume. Some notes naturally sound louder or quieter. Don’t try to make every note equally loud.'
+    if (complete && !marks.length) return 'Nothing stands out? Go straight to Balance.'
     if (complete) return marks.some(m => !m.excluded && m.db) ? 'Sweep again in the other direction to check your corrections, or continue to Balance.' :
-      `${!marks.length ? 'Nothing marked yet.' : marks.length === 1 ? 'One protected spot.' : `${marks.length} protected spots.`} Sweep again, or go straight to Balance.`
+      `${marks.length === 1 ? 'One protected spot.' : `${marks.length} protected spots.`} Sweep again, or go straight to Balance.`
     return low < 3000 && high >= 2000
       ? 'Mark sudden jumps or dips in volume. A gradual rise around 2–3 kHz is normal.'
       : 'Mark sudden jumps or dips in volume. Ignore gradual changes.'
@@ -540,20 +567,24 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
       {left && <Icon name="back" />}{label}{!left && <Icon name="next" />}
     </button>
   }
-  return <section className="sw-stage" data-spot={protectedSpot ? 'protected' : sign < 0 ? 'peak' : sign > 0 ? 'dip' : undefined}>
-    {active && intro && <Modal title={pink ? 'New to pink noise sweeps?' : 'New to tone sweeps?'} close={dismissIntro}>
-      <p>Listen for a sudden jump or dip in volume. <strong>Don’t try to make every frequency equally loud.</strong> If nothing stands out, you can go straight to Balance.</p>
-      <p>Hold <strong>Mark spot</strong><span className="sw-shortcut"> or <kbd>Space</kbd></span> through any jump or dip. The spot then loops so you can say whether it got louder or quieter and even it out.</p>
-      <p>{startVariant && 'Put on your headphones in a quiet room and turn off any other EQ. '}Set a low, comfortable volume and leave it there as the highest frequencies fade.</p>
-      <div className="row wrap">
-        <button className="primary" aria-haspopup="dialog" onClick={() => { dismissIntro(); open('guide') }}>Hear examples</button>
-        <button className="ghost" onClick={dismissIntro}>Go to sweep <Icon name="next" /></button>
-      </div>
-    </Modal>}
+  // Changing anything on the page ends the demo too, so it never plays beside something real.
+  function takeOver(event: { target: EventTarget }) {
+    if (demo && event.target instanceof Element && event.target.closest('button, input')) setDemo(false)
+  }
+  const showDemo = demo && active && !review
+  return <section className="sw-stage" data-spot={protectedSpot ? 'protected' : sign < 0 ? 'peak' : sign > 0 ? 'dip' : undefined}
+    data-lesson={showDemo || teaching || undefined} onClickCapture={takeOver} onFocusCapture={event => { if (event.target instanceof HTMLInputElement) takeOver(event) }}>
     <div className="sw-intro" ref={heading}>
       <h1>{review ? 'Review spot' : pink ? 'Pink noise sweep' : 'Tone sweep'}</h1>
-      <p className="lead">{lead}</p>
-      <p>{detail.join(' ')} {!review && <button className={'ghost sw-examples' + (detail.length ? '' : ' is-alone')} disabled={!!holding} aria-haspopup="dialog" onClick={() => open('guide')}>Hear examples</button>}</p>
+      {showDemo ? <>
+        <div className="sr-only" role="note" aria-label="Recorded demo · No sound"><ol>{lines.map(({ text }) => <li key={text}>{text}</li>)}</ol></div>
+        <p className="lead sw-line" key={demoLine} aria-hidden>{lines[demoLine].text}</p>
+        <p><button className="ghost sw-examples is-alone">Skip demo</button></p>
+      </> : <>
+        <p className="lead">{lead}</p>
+        <p>{detail.join(' ')} {!review && <button className={'ghost sw-examples' + (detail.length ? '' : ' is-alone')} disabled={!!holding} aria-haspopup="dialog" onClick={() => open('guide')}>Hear examples</button>}
+          {!review && !playing && !pending && !scrubbing && <> <button className="ghost sw-examples sw-replay" onClick={replayDemo}>Replay demo</button></>}</p>
+      </>}
     </div>
     <div className="sw-instrument" ref={instrument}>
       <SweepDisplay key={loop ? 'review' : 'sweep'} settings={bounds} view={view} reverse={reverse}
@@ -561,7 +592,9 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
         shaped={fine && !!sign && !protectedSpot}
         holding={holding} ended={ended} seek={seek} {...{ scrub, endScrub, scrubbing }} place={range => {
           if (review) change({ ...review, mark: resize(review, range) })
-        }} />
+        }}>
+        {showDemo && <SweepDemo low={low} high={high} line={setDemoLine} done={() => setDemo(false)} />}
+      </SweepDisplay>
       {review && selected ? <div key="editor" className="sw-editor" role="group" aria-label="Review marked spot" inert={scrubbing}>
         <div className="sw-transport">
           <small className="sw-side">Drag the graph to listen. Drag the edges to fit the spot.</small>
@@ -702,6 +735,8 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
             {atCapacity ? `This session has ${markLimit} marks. Delete one below to mark a new spot.`
               : holding ? 'Release when the change ends.'
               : playing ? 'Hold through any jump or dip.'
+              : showDemo ? null
+              : teaching ? 'Keep the volume low, even if the tone fades.'
               : cursor === start && <>Hold <strong>Mark spot</strong><span className="sw-shortcut"> or <strong>Space</strong></span> through any jump or dip.</>}
           </div>}
         </div>}

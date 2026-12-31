@@ -1,8 +1,11 @@
 import { coefficients, colorStops, fine, gaps, strong } from './ribbonShape'
 import type { Sheet } from './Strands'
 
-/** Lines passed per millisecond. */
-const speed = 1.275 / 1000
+/**
+ * Lines passed per millisecond. Every point of the ribbon brightens and darkens as the lines go by. Eyes notice that
+ * most from about 3 times a second, so a line takes over two seconds to reach the next one's place.
+ */
+const speed = 0.45 / 1000
 /** Straight pieces per Bézier curve. */
 const detail = 40
 const shape = coefficients(), numbers = shape.length / 4, curves = (numbers - 3) / 6
@@ -36,8 +39,7 @@ void main() {
   vec2 stretch = scale * vec2(axis.y / 1000., size.y / 200.);
   vec2 point = r*r*r*p[0] + 3.*r*r*q*p[1] + 3.*r*q*q*p[2] + q*q*q*p[3];
   vec2 along = normalize((r*r*(p[1] - p[0]) + 2.*r*q*(p[2] - p[1]) + q*q*(p[3] - p[2])) * stretch);
-  // Half the line's width, and half a pixel for its soft edge.
-  reach = scale * (moves ? ${fine.toFixed(1)} : ${strong.toFixed(1)}) / 2. + .5;
+  reach = scale * (moves ? ${fine.toFixed(1)} : ${strong.toFixed(1)});
   across = gl_VertexID % 2 == 0 ? reach : -reach;
   vec2 place = point * stretch + vec2(scale * axis.x, 0) + across * vec2(-along.y, along.x);
   gl_Position = vec4((place / (scale * size) * 2. - 1.) * vec2(1, -1), 0, 1);
@@ -53,7 +55,7 @@ in float across;
 flat in float reach;
 out vec4 pixel;
 void main() {
-  float alpha = color.a * clamp(reach - abs(across), 0., 1.);
+  float alpha = color.a * (.5 + .5 * cos(3.14159265 * min(abs(across) / reach, 1.)));
   pixel = vec4(color.rgb * alpha, alpha);
 }`
 
@@ -105,8 +107,8 @@ export function openWave(ready: () => void, lost: () => void) {
   }
   function tick(now: number) {
     frame = requestAnimationFrame(tick)
-    // Between 60 and 100 frames a second are enough, whatever the screen can show.
-    if (now - last < 10) return
+    // Every frame up to 100 Hz, every second or third one on faster screens, so the steps stay even.
+    if (now - last < 9) return
     phase = (phase + Math.min(now - last, 50) * speed) % 1
     last = now
     draw()

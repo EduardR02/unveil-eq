@@ -1,4 +1,4 @@
-import { Band, warp } from './biquad'
+import { Band, quantize, warp } from './biquad'
 import { flat, hz, N, type Curve, type Filter } from './grid'
 import { emptyLayer, type Layer } from './peq'
 
@@ -13,30 +13,33 @@ export const manualLimits = {
 // A drag replaces just the edited filter. Keep the others' responses on
 // this rate's grid, but sum in file order just like peq.response.
 export function createManualLayer(rate: number) {
-  const curves = new WeakMap<ManualFilter, Curve>()
+  const cache = new WeakMap<ManualFilter, { filter: ManualFilter; curve: Curve }>()
   let grid: Curve | undefined
-  function vector(filter: ManualFilter) {
-    const cached = curves.get(filter)
+  function vector(source: ManualFilter) {
+    const cached = cache.get(source)
     if (cached) return cached
     if (!grid) {
       grid = flat()
       for (let i = 0; i < N; i++) grid[i] = warp(hz(i), rate)
     }
+    // Play exactly the numbers that the exported file will contain.
+    const filter = { ...source, ...quantize(source) }
     const band = new Band(filter, rate), curve = flat()
     for (let i = 0; i < N; i++) curve[i] = band.db(grid[i])
-    curves.set(filter, curve)
-    return curve
+    const result = { filter, curve }
+    cache.set(source, result)
+    return result
   }
 
   return (all: ManualFilter[]): Layer => {
     if (!all.length) return emptyLayer
-    const filters = all.filter(f => f.enabled && f.gain !== 0)
-    if (!filters.length) return emptyLayer
-    const first = vector(filters[0])
-    if (filters.length === 1) return { filters, gain: first }
+    const active = all.filter(f => f.enabled && f.gain !== 0).map(vector)
+    if (!active.length) return emptyLayer
+    const filters = active.map(({ filter }) => filter), first = active[0].curve
+    if (active.length === 1) return { filters, gain: first }
     const gain = first.slice()
-    for (let n = 1; n < filters.length; n++) {
-      const curve = vector(filters[n])
+    for (let n = 1; n < active.length; n++) {
+      const { curve } = active[n]
       for (let i = 0; i < N; i++) gain[i] += curve[i]
     }
     return { filters, gain }

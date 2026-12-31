@@ -2,9 +2,11 @@ import type { Filter } from './grid'
 
 export const DB = 10 / Math.LN10
 
-// The coefficients that survive serialization to the APO file.
+// The coefficients that survive serialization to the APO file. APO takes three
+// decimals in a frequency for a thousands separator and reads 105.734 Hz as
+// 105734 Hz, so never write more than two.
 export function quantize(f: Filter): Filter {
-  return { type: f.type, freq: +f.freq.toFixed(3), gain: +f.gain.toFixed(3), q: +f.q.toFixed(4) }
+  return { type: f.type, freq: +f.freq.toFixed(2), gain: +f.gain.toFixed(3), q: +f.q.toFixed(4) }
 }
 
 // Squared bilinear frequency. Working here instead of evaluating z^-1

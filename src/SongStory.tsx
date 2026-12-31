@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { hifiMan } from './HiFiMan'
-import { ease, mix, songs, songStoryTimes as T, you, others, sharp, steps, type Shape } from './songStoryShapes'
+import { ease, mix, songs, songStoryTimes as T, you, bassy, softer, sharp, steps, type Shape } from './songStoryShapes'
 import './song-story.css'
 
 const seenKey = 'overtone.songStory'
 const seen = () => { try { return !!localStorage.getItem(seenKey) } catch { return false } }
 const still = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
+const listenerLines = ['I like more bass.', 'I like softer high notes.']
 const captions = [
   { from: T.headphones, to: T.first, text: 'These headphones might sound too sharp to you.' },
   { from: T.first, to: T.second, text: 'This song has very few high notes.' },
@@ -52,7 +53,7 @@ export function SongStory() {
   const [run, setRun] = useState(first ? 1 : 0) // 0 is the picture it ends with
   const [phase, setPhase] = useState(first ? 0 : phases.length - 1)
   const canvas = useRef<HTMLCanvasElement>(null), art = useRef<SVGSVGElement>(null), headphones = useRef<SVGGElement>(null)
-  const listeners = useRef<(HTMLDivElement | null)[]>([]), records = useRef<(SVGGElement | null)[]>([])
+  const listeners = useRef<(HTMLDivElement | null)[]>([]), words = useRef<(HTMLParagraphElement | null)[]>([]), records = useRef<(SVGGElement | null)[]>([])
 
   useEffect(() => { try { localStorage.setItem(seenKey, 'seen') } catch { /* It plays again next time. */ } }, [])
 
@@ -68,9 +69,10 @@ export function SongStory() {
     function pose(t: number) {
       const gone = ease(t, T.headphones - 0.15, T.headphones + 0.4), on = ease(t, T.headphones, T.headphones + 0.7)
       listeners.current.forEach((el, i) => {
-        const p = ease(t, i * 0.45, i * 0.45 + 0.5)
+        const from = i * T.listener, p = ease(t, from, from + 0.5)
         el!.style.opacity = String(p * (1 - gone))
         el!.style.transform = `translateY(${8 * (1 - p)}px)`
+        words.current[i]!.style.opacity = String(ease(t, from + 0.4, from + 0.9) * (1 - gone))
       })
       headphones.current!.style.opacity = String(on)
       headphones.current!.style.transform = `translateY(${-46 * (1 - on)}px)`
@@ -110,7 +112,7 @@ export function SongStory() {
       if (out > 0) {
         ctx!.lineWidth = bold
         ctx!.strokeStyle = ink(sky, out, from.listener)
-        line(i => others[i], from.listener, 0.38 * height, 0.62, ease(t, 0.2, 1.2))
+        line(i => bassy[i], from.listener, 0.38 * height, 0.62, ease(t, 0.2, 1.2))
       }
       const match = ease(t, T.move, T.move + 1.1), left = mix(from.listener, x0, grow)
 
@@ -137,7 +139,7 @@ export function SongStory() {
 
       ctx!.lineWidth = bold
       ctx!.strokeStyle = ink(mint, 1, left)
-      line(i => you[i], left, mix(0.86 * height, base, grow), mix(0.62, 1, grow), ease(t, 0.65, 1.65))
+      line(i => mix(softer[i], you[i], grow), left, mix(0.72 * height, base, grow), mix(0.62, 1, grow), ease(t, T.listener + 0.2, T.listener + 1.2))
       if (drawn > 0 && match < 1) {
         ctx!.strokeStyle = ink(fg, 1 - ease(match, 0.6, 1), x0)
         line(i => you[i] + (1 - match) * sharp[i], x0, base, 1, drawn)
@@ -163,6 +165,8 @@ export function SongStory() {
     function measure() {
       width = node.clientWidth; height = node.clientHeight
       from = { listener: listeners.current[0]!.clientWidth + 6, headphones: art.current!.clientWidth * 0.93 }
+      // The words start where the raised bass has come back down.
+      for (const p of words.current) p!.style.left = `${Math.min(from.listener + 0.37 * (width - from.listener), width - p!.offsetWidth - 6)}px`
       const scale = Math.min(3, Math.max(2, devicePixelRatio))
       node.width = Math.round(width * scale); node.height = Math.round(height * scale)
       ctx!.setTransform(scale, 0, 0, scale, 0, 0)
@@ -207,6 +211,8 @@ export function SongStory() {
   const now = phases[phase]
   return <div className="song-story">
     <ul className="sr-only">
+      <li>First listener: {listenerLines[0]}</li>
+      <li>Second listener: {listenerLines[1]}</li>
       <li>{captions[0].text}</li>
       <li>First song: {captions[1].text}</li>
       <li>Second song: {captions[2].text} {captions[2].then}</li>
@@ -220,6 +226,7 @@ export function SongStory() {
       {['var(--balance-line)', 'var(--mint-line)'].map((tone, i) => <div key={tone} className="ss-listener" ref={el => { listeners.current[i] = el }}>
         <Listener tone={tone} long={!!i} />
       </div>)}
+      {listenerLines.map((text, i) => <p key={text} ref={el => { words.current[i] = el }}>{text}</p>)}
     </div>
     <div className="ss-caption">
       <div aria-hidden>{captions.map(({ from, to, text, then }) => <p key={text} data-on={now >= from && now < to || undefined}>

@@ -1,11 +1,12 @@
 /* The start page: what headphones do to different ears, then where to begin. It fills the first screen. */
-main[data-step='Start']:has(.st) { display: block; min-height: 0; padding-block: 0 }
+main[data-step='Start'] { position: relative; isolation: isolate; padding-block: 0 }
 /* The first time, the page tells its story alone. The rest of the header keeps its place, works with the keyboard and
    the pointer at once, and comes in at the end. */
 .topBar :is(nav, .masterLevel, .sessionsButton, [aria-label='Settings']) { transition: opacity 1s }
 .topBar[data-intro]:not(:hover, :focus-within) :is(nav, .masterLevel, .sessionsButton, [aria-label="Settings"]) { opacity: 0; pointer-events: none }
 
 .st {
+  --lead: clamp(32px, min(4.5vw, 8svh), 68px);
   display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center;
   height: calc(100svh - var(--header-height)); min-height: 500px; max-height: 1000px;
   padding-block: clamp(2px, 1.6svh, 26px) max(clamp(6px, 1.6svh, 24px), env(safe-area-inset-bottom));
@@ -13,11 +14,17 @@ main[data-step='Start']:has(.st) { display: block; min-height: 0; padding-block:
 .st-a { grid-template-rows: auto auto minmax(0, 1fr) }
 .st-lead { display: grid; width: 100% }
 .st-lead > * {
-  grid-area: 1 / 1; align-self: center; margin: 0; font-size: clamp(32px, min(4.5vw, 8svh), 68px); font-weight: 650; line-height: 1.08; letter-spacing: -.05em; color: var(--fg); text-wrap: balance;
+  grid-area: 1 / 1; align-self: center; margin: 0; font-size: var(--lead); font-weight: 650; line-height: 1.08; letter-spacing: -.05em; color: var(--fg); text-wrap: balance;
   opacity: 0; transform: translateY(10px); transition: opacity .28s, transform .28s;
 }
 .st-lead > [data-on] { opacity: 1; transform: none; transition: opacity .5s .22s, transform .6s .22s cubic-bezier(.2, .7, .2, 1) }
-.st h1 + .st-lead, .st h1 + .sr-only + .st-lead { margin-top: 4px }
+.st-lead { margin-top: 4px }
+/* A long name gets smaller until it fits on one line, then takes two. */
+.st-lead > .st-title {
+  --line: calc((100vw - 2 * var(--gutter)) * 1.8 / var(--letters));
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding-bottom: .12em; overflow-wrap: anywhere;
+  font-size: min(var(--lead), max(var(--line), min(.62 * var(--lead), 1.9 * var(--line)), 17px));
+}
 .st-stage { position: relative; width: 100%; min-height: 0; pointer-events: none }
 .st-stage canvas { position: absolute; inset-block: 0; left: 50%; width: 100vw; height: 100%; transform: translateX(-50%) }
 /* layout.ts knows its size and where there is room for it. */
@@ -25,18 +32,29 @@ main[data-step='Start']:has(.st) { display: block; min-height: 0; padding-block:
 .st-replay { width: 92px; min-height: 34px; padding: 0 4px 0 0; font-size: 14px; color: var(--soft); pointer-events: auto; animation: st-in .5s both }
 .st-how { max-width: 90ch; font-size: 17px; line-height: 1.5; color: var(--soft); text-wrap: balance }
 .st-steps { display: flex; justify-content: center; align-items: center; margin: clamp(8px, 1.8svh, 18px) 0 0; padding: 0; list-style: none; font-size: 17px; line-height: 1.5 }
-.st-steps li { display: flex; align-items: center; color: var(--step); font-weight: 700 }
+.st-steps li { white-space: nowrap; display: flex; align-items: center; color: var(--step); font-weight: 700 }
 .st-steps li + li::before { content: ''; width: 26px; height: 1.5px; margin-inline: 14px; border-radius: 2px; background: var(--lift) }
+.st-steps [data-open] { color: color-mix(in srgb, var(--step) 45%, var(--muted)); font-weight: 560 }
+.st-done { font-variant-numeric: tabular-nums }
+.st-count { display: none }
+/* Short enough for one line. The words are still read out. */
+@media (max-width: 900px) {
+  .st-done { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  .st-count { display: inline }
+}
 .st-off { margin-top: clamp(12px, 2.6svh, 26px); font-weight: 640; color: var(--fg) }
 .st-actions { display: flex; align-items: center; justify-content: center; gap: 12px; max-width: 100%; margin-top: clamp(8px, 1.4svh, 14px) }
 .st-next {
-  gap: 14px; min-height: 60px; padding-inline: 34px 28px; background: var(--step-fill); color: var(--on); font-size: 18px; font-weight: 720;
+  flex: none; white-space: nowrap; gap: 14px; min-height: 60px; padding-inline: 34px 28px; background: var(--step-fill); color: var(--on); font-size: 18px; font-weight: 720;
 }
 .st-model { gap: 12px; min-height: 60px; padding-inline: 24px 26px; background: transparent; box-shadow: inset 0 0 0 1.5px var(--edge); font-size: 16px }
 .st-model > svg { color: var(--step) }
 .st-model > span { min-width: 0; overflow-wrap: anywhere }
 .st-model small { font-size: 14px; font-weight: 560 }
 .st-model > small { color: var(--step) }
+.st-model > span > small { color: var(--muted) }
+.st-model > span:not(:last-child) { text-align: left }
+.st-model > span:not(:last-child) > small { display: block; font-size: 13px; line-height: 1.35 }
 .st-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 26px; margin-top: clamp(4px, 1.2svh, 12px) }
 .st-more button { min-height: 40px; padding: 0; border-radius: 4px; background: transparent; color: var(--muted); font-size: 14px; font-weight: 560 }
 .st-more .st-try { color: var(--step); font-size: 15px; font-weight: 680 }
@@ -53,15 +71,18 @@ main[data-step='Start']:has(.st) { display: block; min-height: 0; padding-block:
 .sa-rig g { transform-box: view-box }
 [data-theme='light'] .sa-rig { --ink: #2f2b3a; --plate: var(--panel); --pale: 52% }
 @media (max-width: 700px) {
-  .st-lead > * { font-size: clamp(27px, 9vw, 40px); line-height: 1.1 }
+  .st { --lead: clamp(27px, 9vw, 40px) }
+  .st-lead > * { line-height: 1.1 }
   .st-how { font-size: 15px }
   .st-steps { font-size: clamp(13px, 4.1vw, 16px) }
   .st-steps li + li::before { width: clamp(6px, 3vw, 16px); margin-inline: clamp(5px, 1.9vw, 10px) }
+  .st-steps[data-done] { font-size: clamp(12px, 3.55vw, 16px) }
+  .st-steps[data-done] li + li::before { width: clamp(4px, 2.4vw, 16px); margin-inline: clamp(4px, 1.5vw, 10px) }
   .st-actions { flex-direction: column; align-items: stretch; gap: 10px; width: 100%; max-width: 420px }
-  .st-model { min-height: 50px; padding-inline: 16px; font-size: 15px }
+  .st-model { min-height: 50px; padding: 6px 16px; font-size: 15px }
 }
 @media (max-width: 700px) and (max-height: 740px) {
-  .st-lead > * { font-size: min(6.6vw, 32px) }
+  .st { --lead: min(6.6vw, 32px) }
   .st-next { min-height: 54px }
 }
 

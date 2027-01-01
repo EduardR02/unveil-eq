@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Icon } from '../ui'
 import { blendEars, earPaths, type EarShape } from './ear'
 import { artificialEar, earColors, faded, heardAt, kept, lineInk, movedTo, paintEars, response, splits, strokeFrom, trace, treblePeak, xOf, type Hearing } from './hearing'
@@ -41,8 +41,9 @@ function momentAt(t: number) {
   return { shape, hearing, line: glide(t, T.line, T.drawn), fan: between(t, T.fan, T.end), peak: between(t, T.peak, T.peak + 0.45), left: between(t, T.second, T.second + 0.5) }
 }
 
-/** What the page is about. `play` tells it from the beginning, otherwise it opens at rest. */
-export function EarStory({ play, over }: { play: boolean; over: () => void }) {
+/** What the page is about. `play` tells it from the beginning, otherwise it opens at rest. Someone's own `title` takes the
+ * headline's place whenever it rests. */
+export function EarStory({ play, over, title }: { play: boolean; over: () => void; title?: string }) {
   const { data, peak, reach } = ready ??= measured(), calm = useStill()
   const [run, setRun] = useState({ from: play && !calm ? 0 : T.end })
   const time = useRef(run.from), painted = useRef(0)
@@ -174,7 +175,11 @@ export function EarStory({ play, over }: { play: boolean; over: () => void }) {
   return <>
     <h1>Tune your headphones by ear</h1>
     <p className="sr-only">Headphones are measured on an artificial ear. Your own ears move the peaks and dips in the treble, so you hear them in other places.</p>
-    <div className="st-lead" aria-hidden>{lines.map((text, i) => <p key={text} data-on={i === line || undefined}>{text}</p>)}</div>
+    {title && <p className="sr-only">{title}</p>}
+    <div className="st-lead" aria-hidden>
+      {lines.map((text, i) => <p key={text} data-on={i === line && !(title && resting) || undefined}>{text}</p>)}
+      {title && <p className="st-title" title={title} style={{ '--letters': title.length } as CSSProperties} data-on={resting || undefined}>{title}</p>}
+    </div>
     <div className="st-stage">
       <svg ref={rig} className="sa-rig" viewBox={`${art.left} ${art.top} ${art.width} ${art.height}`} fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <g transform="translate(22 40.7) scale(.78)">

@@ -3,7 +3,7 @@ import { models } from '../baseline'
 import { indexedCatalog, matchModels, type ModelEntry } from '../ModelPicker'
 import { Ribbon } from '../Ribbon'
 import type { Session } from '../session'
-import { keepsNothing } from '../sessions'
+import { leavesTuning } from '../sessions'
 import { startingLabel } from '../startingEQ'
 import { Icon } from '../ui'
 import { limitEQ } from '../upperEQ'
@@ -79,7 +79,7 @@ export function YourHeadphones({ session, pick, startingEQ, next, back, covered 
       <Ribbon />
       {known.map(([model, label], i) => <button type="button" key={model} style={{ animationDelay: `${0.12 + i * 0.07}s` }} onClick={() => choose(model)}><Picture of={pictureOf(model)} /><span>{label}</span></button>)}
     </div> : <Heard key={name} loaded={heard} eq={eq} eqName={base.length ? startingLabel(session) : ''} covered={covered} />}
-    {!asking && heard.state === 'failed' ? <p className="st-how" role="status">Couldn’t load the measurement. <button type="button" className="sc-again" onClick={again}>Try again</button></p> : <p className="st-how">{asking ? name && !keepsNothing(session) ? 'A different model opens a new session without EQ. Your current tuning stays in Sessions.'
+    {!asking && heard.state === 'failed' ? <p className="st-how" role="status">Couldn’t load the measurement. <button type="button" className="sc-again" onClick={again}>Try again</button></p> : <p className="st-how">{asking ? leavesTuning(session) ? 'A different model opens a new session without EQ. Your current tuning stays in Sessions.'
       : 'You can start with an EQ made for your model.'
       : heard.state === 'none' ? 'There’s no measurement of this model, but you don’t need one.' : 'Unveil EQ evens out the loud and quiet spots you mark. Then tune with your own music.'}</p>}
     <p className="st-off">Turn off any other equalizer (EQ) first.</p>

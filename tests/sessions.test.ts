@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { focusDirection, preference } from '../src/inference'
 import { decodeSession, fresh, isUuidV4, key, load, type Session } from '../src/session'
-import { changeModel, changeStartingEQ, deleteSession, duplicate, editSession, finishOpening, hasTuning, hasWork, importSession, initialLibrary, newSession, nextSessionTitle, recover, renameSession, retryBalance, sessionJSON, switchSession, type Library } from '../src/sessions'
+import { changeModel, changeStartingEQ, deleteSession, duplicate, editSession, finishOpening, hasTuning, hasWork, importSession, initialLibrary, leavesTuning, newSession, nextSessionTitle, onlyNames, recover, renameSession, retryBalance, sessionJSON, switchSession, type Library } from '../src/sessions'
 import { LibraryTab } from '../src/libraryTab'
 import { openSessions, stale, writeFailed, writer } from '../src/sessionStore'
 import { modelPreset, replaceStartingEQ } from '../src/startingEQ'
@@ -103,7 +103,13 @@ test('looking for the right model before tuning keeps one session, but never dro
     { ...fresh(), name: 'HD 600', originalEQ: { name: 'HD 600', base: focusDirection('low', 1) } }]) {
     const library = initialLibrary(session)
     expect(changeModel(library, 'HD 650', false).others).toEqual([library.active])
+    expect(leavesTuning(session)).toBe(true)
   }
+  for (const { active: { session } } of [empty, other, model]) expect(leavesTuning(session)).toBe(false)
+  // Without a model, only an EQ from elsewhere has to stay behind.
+  const shared: Session = { ...tuned(), name: '', base: focusDirection('low', 1), startingTarget: 'Shared' }
+  expect([onlyNames(shared), leavesTuning(shared)]).toEqual([false, true])
+  for (const session of [{ ...tuned(), name: '', base: [] }, { ...shared, startingTarget: 'Imported' as const }]) expect([onlyNames(session), leavesTuning(session)]).toEqual([true, false])
 })
 
 test('starting over or importing reuses an empty session only if nobody named or set it up', () => {

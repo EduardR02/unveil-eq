@@ -92,6 +92,12 @@ export function keepsNothing(s: Session) {
   return !hasTuning(s) || !hasWork(s) && !s.originalEQ?.base.length && s.startingTarget === 'Diamond'
 }
 
+// Naming an unnamed pair keeps its tuning, unless that builds on an EQ from elsewhere.
+export const onlyNames = ({ name, base, startingTarget }: Session) => !name && (!base.length || startingTarget === 'Imported')
+
+// Whether another model leaves this tuning behind in Sessions.
+export const leavesTuning = (s: Session) => !onlyNames(s) && !keepsNothing(s)
+
 // A name for the active session itself, so its present one doesn't count as taken.
 function retitled({ active, others }: Library, title: string) {
   return nextSessionTitle({ active: { ...active, title: '' }, others }, title)

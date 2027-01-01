@@ -21,7 +21,7 @@ import { StartingSound } from './StartingSound'
 import { idCurve, player, stages, type Session, type Stage, type Update } from './session'
 import { reviewedLayers } from './sweepReview'
 import { Sessions } from './SessionManager'
-import { add as addSession, changeModel, changeStartingEQ, editSession, hasWork, keepsNothing, newSession, type Library } from './sessions'
+import { add as addSession, changeModel, changeStartingEQ, editSession, hasWork, leavesTuning, newSession, onlyNames, type Library } from './sessions'
 import { sameBase, type StartingPreset } from './startingEQ'
 import { openSessions, rememberOpen, stale, type SessionStore } from './sessionStore'
 import { LibraryTab } from './libraryTab'
@@ -359,9 +359,9 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
   }
   // In Try EQs only the model matters. Naming an unnamed pair keeps its tuning.
   function chooseModel(name: string) {
-    const { name: previous, base, startingTarget } = tab.library.active.session
-    if (!previous && (!base.length || startingTarget === 'Imported')) update({ name })
-    else if (name !== previous) changeDevice(name)
+    const { session } = tab.library.active
+    if (onlyNames(session)) update({ name })
+    else if (name !== session.name) changeDevice(name)
     close()
   }
   function switchStartingEQ(preset: StartingPreset) {
@@ -463,7 +463,7 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
       headphones={() => openDialog('headphones')} />
     : dialog && <Modal key={dialog} title={trying && dialog === 'headphones' ? 'Your headphones' : titles[dialog]} close={close}>
       {dialog === 'guide' && visible && <><Guide />{output}</>}
-      {dialog === 'headphones' && trying ? <div className="starting-sound"><ModelPicker selected={model ?? ''} choose={chooseModel} imported={false} tuning={false} keeps={!keepsNothing(session)} /></div>
+      {dialog === 'headphones' && trying ? <div className="starting-sound"><ModelPicker selected={model ?? ''} choose={chooseModel} imported={false} tuning={false} keeps={leavesTuning(session)} /></div>
         : dialog === 'headphones' && <StartingSound key={device} session={session} update={update} dialog={{ changeDevice, switchStartingEQ, close }} />}
       {dialog === 'settings' && <SettingsForm {...{ session, update, close }} />}
       {cloud && dialog === 'settings' && <details className="stats" ref={privacySection}>

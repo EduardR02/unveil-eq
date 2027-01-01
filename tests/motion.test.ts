@@ -41,10 +41,10 @@ test('a slow illustration sleeps between poses, keeps its beat, and excludes pau
   } finally { Object.assign(globalThis, keep) }
 })
 
-test('closing a nested dialog or focusing a hidden tab cannot resume drawing', () => {
+test('a visible unfocused window animates, but hidden, covered and offscreen drawings sleep', () => {
   const keep = { window: globalThis.window, document: globalThis.document, IntersectionObserver: globalThis.IntersectionObserver }
-  const tab = Object.assign(new EventTarget(), { hidden: false, hasFocus: () => focused })
-  let focused = true, see: (entries: { isIntersecting: boolean }[]) => void
+  const tab = Object.assign(new EventTarget(), { visibilityState: 'visible', hasFocus: () => false })
+  let see: (entries: { isIntersecting: boolean }[]) => void
   Object.assign(globalThis, { window: tab, document: tab, IntersectionObserver: class {
     constructor(callback: typeof see) { see = callback }
     observe() {} disconnect() {}
@@ -53,16 +53,18 @@ test('closing a nested dialog or focusing a hidden tab cannot resume drawing', (
   const leave = inView({} as Element, on => events.push(on))
   try {
     see!([{ isIntersecting: true }])
+    tab.dispatchEvent(new Event('blur'))
+    expect(events).toEqual([true])
     const a = cover(), b = cover()
     b()
-    focused = false; tab.dispatchEvent(new Event('blur'))
-    a()
-    tab.hidden = true
-    focused = true; tab.dispatchEvent(new Event('focus'))
-    see!([{ isIntersecting: false }])
-    tab.hidden = false; tab.dispatchEvent(new Event('visibilitychange'))
     expect(events).toEqual([true, false])
+    a()
+    tab.visibilityState = 'hidden'; tab.dispatchEvent(new Event('visibilitychange'))
+    tab.dispatchEvent(new Event('focus'))
+    see!([{ isIntersecting: false }])
+    tab.visibilityState = 'visible'; tab.dispatchEvent(new Event('visibilitychange'))
+    expect(events).toEqual([true, false, true, false])
     see!([{ isIntersecting: true }])
-    expect(events).toEqual([true, false, true])
+    expect(events).toEqual([true, false, true, false, true])
   } finally { leave(); Object.assign(globalThis, keep) }
 })

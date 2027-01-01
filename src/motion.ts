@@ -51,11 +51,11 @@ export function cover() {
   return () => { if (!--covers) sync() }
 }
 
-/** Intersection alone can't see dialogs, a background tab or a window that lost focus. */
+/** A visible window can be beside another app. Only the tab, viewport and dialogs matter. */
 export function inView(node: Element, change: (visible: boolean) => void) {
   let seen = false, active = false
   function update() {
-    const next = seen && !covers && !document.hidden && document.hasFocus()
+    const next = seen && !covers && document.visibilityState === 'visible'
     if (active !== next) change(active = next)
   }
   const view = new IntersectionObserver(entries => {
@@ -64,19 +64,11 @@ export function inView(node: Element, change: (visible: boolean) => void) {
   })
   view.observe(node)
   views.add(update)
-  if (views.size === 1) {
-    document.addEventListener('visibilitychange', sync)
-    window.addEventListener('blur', sync)
-    window.addEventListener('focus', sync)
-  }
+  if (views.size === 1) document.addEventListener('visibilitychange', sync)
   return () => {
     view.disconnect()
     views.delete(update)
-    if (!views.size) {
-      document.removeEventListener('visibilitychange', sync)
-      window.removeEventListener('blur', sync)
-      window.removeEventListener('focus', sync)
-    }
+    if (!views.size) document.removeEventListener('visibilitychange', sync)
     if (active) change(false)
   }
 }

@@ -52,14 +52,18 @@ export function EQPlot({ traces, precise, minTop = 0, backdrop, children, classN
           strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
       </g>
     })
+    const isFile = (_: unknown, n: number) => traces[n].tone.startsWith('fit'), file = paths.filter(isFile)
     const step = precise ? (peak < 1 ? .2 : 1) : 2
     const top = Math.max(1, Math.ceil(peak / step)) * step
+    const sheet = { preserveAspectRatio: 'none', viewBox: `0 ${-top} ${last} ${2 * top}` }
     const graph = <div className="eq-grid" aria-hidden>
       {ticks}{subdivisions}
       {[2, 1, 0, -1, -2].map(n => <div key={n} className={`eq-gain${n ? '' : ' eq-zero'}`} style={{ top: `${50 - n * 25}%` }}>
         <span>{n > 0 ? '+' : ''}{+(top * n / 2).toFixed(1)}{!n && ' dB'}</span>
       </div>)}
-      <svg preserveAspectRatio="none" viewBox={`0 ${-top} ${last} ${2 * top}`}>{paths}</svg>
+      {/* A fitted file fades in under the others, so it has a layer of its own. */}
+      {!!file.length && <svg className="eq-file" {...sheet}>{file}</svg>}
+      <svg {...sheet}>{paths.filter((path, n) => !isFile(path, n))}</svg>
     </div>
     return { top, graph }
   }, [traces, precise, minTop])

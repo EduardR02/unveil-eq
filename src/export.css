@@ -42,7 +42,12 @@
 @keyframes ex-late { from { opacity: 0 } }
 @keyframes ex-wait { from { opacity: 1 } }
 @keyframes ex-wait-primary { from { background: var(--step-fill); color: var(--on) } }
-.ex-plot :is(.eq-fit, .eq-fit-right) polyline { animation: ex-late .2s }
+/* The line is there a moment before it can be seen. Drawing a new layer for the first time can take longer than a few
+   frames, and would otherwise swallow the start of the fade. */
+@media (prefers-reduced-motion: no-preference) {
+  .ex-plot .eq-file { animation: ex-file .2s .1s backwards }
+}
+@keyframes ex-file { from { opacity: .01 } }
 
 .ex > details[open] { padding-bottom: 20px }
 .ex > details { border-radius: 28px; padding: 0 24px; margin-top: 8px; background: var(--panel) }

@@ -103,7 +103,7 @@ export function SweepDemo({ done }: { done: () => void }) {
     let places: Places, film: Animation | undefined
     // One animation for each part at a time. With more, browsers don't move them off the main thread.
     let paths: { node: HTMLElement; found: ReturnType<typeof stretches>; at: number; running?: Animation }[] = []
-    let seconds = 0, shown = '', drawn = -1, line = -1, timer = 0, seen = false
+    let seconds = 0, shown = '', drawn = -1, line = -1, timer = 0, frame = 0, seen = false
 
     function measure() {
       const { left, top, width, height } = stage.getBoundingClientRect()
@@ -137,6 +137,7 @@ export function SweepDemo({ done }: { done: () => void }) {
     }
     function halt() {
       clearTimeout(timer)
+      cancelAnimationFrame(frame)
       seconds = Math.min(length, Number(film?.currentTime ?? seconds * 1000) / 1000)
       for (const { running } of paths) running?.cancel()
       paths = []
@@ -151,11 +152,12 @@ export function SweepDemo({ done }: { done: () => void }) {
       film.onfinish = () => finish()
       follow()
     }
-    // Sleeps until the next thing happens. Only a shrinking jump keeps it awake.
+    // Sleeps until the next thing happens. Only a shrinking jump keeps it awake, and is drawn on every frame of the screen.
     function follow() {
       const t = Number(film!.currentTime) / 1000, all = samples(), now = Math.min(all.length - 1, Math.floor(t * rate + .01))
+      const shrinking = all[now].jump !== all[Math.min(all.length - 1, now + 2)].jump
       let due = length
-      set(all[now])
+      set(shrinking ? moment(t) : all[now])
       for (const path of paths) {
         const at = path.found.findLastIndex(({ from }) => from <= t + .001), { from, to, keyframes } = path.found[at] ?? {}
         if (at !== path.at && keyframes) {
@@ -167,8 +169,8 @@ export function SweepDemo({ done }: { done: () => void }) {
         }
         due = Math.min(due, path.found[at + 1]?.from ?? length)
       }
-      if (all[now].jump !== all[Math.min(all.length - 1, now + 2)].jump) {
-        timer = window.setTimeout(follow, 1000 / rate)
+      if (shrinking) {
+        frame = requestAnimationFrame(follow)
         return
       }
       const next = all.findIndex((later, i) => i > now && (later.jump !== all[now].jump || scene(later) !== shown))

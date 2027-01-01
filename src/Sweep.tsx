@@ -10,6 +10,7 @@ import { remember, undo, type Observations } from './sweep-history'
 import { SweepDisplay } from './SweepDisplay'
 import { countAction } from './traffic'
 import { SweepDemo } from './SweepDemo'
+import { demoDue, demoSeen, newToSweep } from './demoOnce'
 import { lines } from './demoScript'
 import { Icon, SweepMode, useSweepSignal } from './ui'
 import './sweep.css'
@@ -22,10 +23,8 @@ type Props = {
 const strengths = ['Small', 'Medium', 'Large']
 const failure = 'Couldn’t play audio. Check your output device and try again.'
 const reveal = { block: 'nearest', behavior: 'instant' } as const
-const introKey = 'overtone.sweepIntro'
 const moreKey = 'eq.sweepMore'
 const slopeSides = ['Both', 'Left', 'Right']
-let introDismissed = false
 
 const trebleDip = 'High-treble dips often change with fit, so a boost may not stay accurate.'
 const treblePeak = 'High-treble peaks can move with fit. If this one does, skip or protect it.'
@@ -106,14 +105,10 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   const [historyOpen, setHistoryOpen] = useState(true)
   const canUndo = !!sweepUndo?.length
   const atCapacity = marks.length >= markLimit
-  const [first] = useState(() => {
-    if (introDismissed || marks.length || canUndo || pass > 1) return false
-    try { return !localStorage.getItem(introKey) } catch { return true }
-  })
   // The silent demo plays by itself once, the first time Sweep is opened, and again only when asked to.
-  const [demo, setDemo] = useState(first)
-  const demoSeen = useRef(false)
-  const [learning, setLearning] = useState(first)
+  const [demo, setDemo] = useState(demoDue)
+  const demoBegun = useRef(false)
+  const [learning, setLearning] = useState(() => newToSweep(session))
   const { low, high } = settings
   const linear = settings.linearSeconds !== undefined
   const [mainReverse, setReverse] = useState(false)
@@ -194,6 +189,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
 
   function replayDemo() {
     setLearning(true)
+    demoBegun.current = true
     setDemo(true)
   }
   // Unlock from a gesture, but do not let a late resume restart a cancelled sweep.
@@ -384,9 +380,10 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
     if (!demo) return
     // It counts as seen once it starts, so leaving halfway doesn't bring it back.
     if (active) {
-      demoSeen.current = introDismissed = true
-      try { localStorage.setItem(introKey, 'seen') } catch { /* Remember for this page only. */ }
-    } else if (demoSeen.current) setDemo(false)
+      if (!demoBegun.current && !demoDue()) return setDemo(false) // Another tab has shown it by now.
+      demoBegun.current = true
+      demoSeen()
+    } else if (demoBegun.current) setDemo(false)
   }, [active, demo])
   useLayoutEffect(() => () => { manual.current = null }, [])
   // Mark disappears when the loop opens. Keep focus in the editor.

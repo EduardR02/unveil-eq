@@ -2,11 +2,11 @@
 // They are drawn to be read at a glance, not measured. One unit is the height of the picture.
 
 /** When things happen, in seconds. */
-export const songStoryTimes = { listener: 0.5, headphones: 3.7, move: 7.4, one: 11.1, any: 14.7, other: 19.7, choose: 23.6, rest: 25 }
+export const songStoryTimes = { listener: 0.5, headphones: 3.7, move: 7.4, one: 11.1, any: 14.7, other: 19.7, more: 22.4, choose: 25.2, rest: 26.6 }
 const T = songStoryTimes
 /** From when to when anything but the sheets and records moves. */
 export const moves = [[0, T.listener + 1.2], [T.headphones - 0.15, T.headphones + 1.5], [T.move, T.move + 2.4], [T.one - 0.2, T.one + 1.2],
-  [T.any, T.any + 2.4], [T.other - 0.9, T.other + 1.2], [T.choose, T.choose + 0.9]] as const
+  [T.any, T.any + 2.4], [T.other - 0.9, T.other + 1.2], [T.more, T.more + 1.2], [T.choose, T.choose + 0.9]] as const
 
 export const ease = (t: number, a: number, b: number) => { const x = Math.min(1, Math.max(0, (t - a) / (b - a))); return x * x * x * (x * (6 * x - 15) + 10) }
 export const mix = (a: number, b: number, p: number) => a + (b - a) * p

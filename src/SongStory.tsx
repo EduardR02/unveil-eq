@@ -20,12 +20,12 @@ const still = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-re
 
 // The headline tells the story, always in two rows. Each line comes once the picture has begun to change, and stays while it holds.
 const lines: { at: number; text: [string, string] }[] = [
-  { at: 0, text: ['Different people', 'prefer different sounds'] },
+  { at: 0, text: ['Even when music sounds', 'natural, tastes differ'] },
   { at: T.headphones, text: ['Your headphones may not', 'sound the way you like'] },
   { at: T.move, text: ['In Balance, move', 'the slider until they do'] },
   { at: T.one, text: ['But one song can', 'give you the wrong idea'] },
   { at: T.any, text: ['Those cymbals might sound', 'harsh on any headphones'] },
-  { at: T.other, text: ['Check another song before', 'you turn down the highs'] },
+  { at: T.other, text: ['Try other songs.', 'Do you still hear it?'] },
 ]
 /** Which line is told. After the last one, the headline that stays. */
 const lineAt = (t: number) => t >= T.choose + 0.35 ? lines.length : lines.findLastIndex(({ at }) => t >= at + 0.35)
@@ -51,8 +51,18 @@ function Listener({ tone, long }: { tone: string; long?: boolean }) {
   </svg>
 }
 
-// From back to front, with how far each moves up when all of them are in sight.
-const discs = [{ up: 116, tone: 'var(--balance-line)' }, { up: 58, tone: 'var(--balance-line)' }, { up: 0, tone: 'var(--pink-line)' }]
+/** The songs in the order they come, from back to front. */
+const playlist = [
+  { at: T.one, shape: songs.harsh, tone: 'pink', phase: 4 }, { at: T.other, shape: songs.warm, tone: 'balance', phase: 2 }, { at: T.more, shape: songs.dull, tone: 'balance', phase: 0 },
+]
+/** How clear each song is, and how many came after it. Each one stays when the next plays, but quieter. At the end all are alike. */
+function songsAt(t: number) {
+  const all = ease(t, T.choose, T.choose + 0.9)
+  return playlist.map((_, i) => {
+    const after = playlist.slice(i + 1).reduce((sum, { at }) => sum + ease(t, at, at + 0.8), 0)
+    return { after, level: mix(mix(1, 0.3, Math.min(1, after)), 0.8, all) }
+  })
+}
 function Disc({ tone }: { tone: string }) {
   return <>
     <circle r="66" fill="var(--disc)" stroke="var(--groove)" strokeWidth="2.5" />
@@ -112,7 +122,7 @@ export function SongStory({ headphones: name, top, children }: { headphones: str
       put(el, 'opacity', opacity.toFixed(3))
       put(el, 'visibility', opacity > 0.001 ? 'visible' : 'hidden')
     }
-    const starts = [T.choose, T.other, T.one], places: string[] = [] // when each record comes in, and where it is now
+    const places: string[] = [] // where each record is now
     function pose(t: number, [a, b]: number[]) {
       const gone = ease(t, T.headphones - 0.15, T.headphones + 0.4), on = ease(t, T.headphones, T.headphones + 0.7)
       people.current.forEach((el, i) => {
@@ -125,11 +135,13 @@ export function SongStory({ headphones: name, top, children }: { headphones: str
       put(headphones.current[0]!, 'transform', on < 1 ? `translateY(${(-46 * unit * (1 - on)).toFixed(2)}px)` : 'none')
       // They turn mint once they sound the way you like.
       put(headphones.current[0]!, '--pads', `${Math.round(100 * ease(t, T.move + 1.5, T.move + 2.4))}%`)
-      const all = ease(t, T.choose, T.choose + 0.9), room = fits[0] * mine + fits[1] * a + fits[2] * b
+      const room = fits[0] * mine + fits[1] * a + fits[2] * b
+      // The song that plays is in front. Those before it move up.
+      const stacked = ease(t, T.other, T.other + 0.8), now = songsAt(t)
       records.current.forEach((el, i) => {
-        const p = ease(t, starts[i], starts[i] + 0.6), out = i === 2 ? ease(t, T.other, T.other + 0.5) * (1 - all) : 0
-        show(el!, p * (1 - out))
-        places[i] = `translateY(${(unit * (70 * (1 - p) - 90 * out - all * discs[i].up)).toFixed(2)}px) scale(${mix(room, Math.min(fits[0], 0.78), all).toFixed(4)})`
+        const p = ease(t, playlist[i].at, playlist[i].at + 0.6)
+        show(el!, p * Math.min(1, 0.35 + 0.8125 * now[i].level))
+        places[i] = `translateY(${(unit * (70 * (1 - p) - 58 * now[i].after)).toFixed(2)}px) scale(${mix(room, Math.min(fits[0], 0.78), stacked).toFixed(4)})`
       })
     }
 
@@ -205,10 +217,8 @@ export function SongStory({ headphones: name, top, children }: { headphones: str
       const drawn = ease(t, T.headphones + 0.4, T.headphones + 1.3)
       if (match < 1) sheet(sharp, 1 - match, pink, ease(t, T.headphones + 1, T.headphones + 1.5), 0, 0)
 
-      const all = ease(t, T.choose, T.choose + 0.9), dim = 1 - 0.38 * all
-      sheet(songs.dull, all, sky, dim, 0)
-      sheet(songs.warm, ease(t, T.other + 0.5, T.other + 1.2), sky, dim, 2)
-      sheet(songs.harsh, ease(t, T.one + 0.4, T.one + 1.2) * (1 - ease(t, T.other, T.other + 0.6) * (1 - all)), pink, 1, 4)
+      const now = songsAt(t)
+      playlist.forEach(({ at, shape, tone, phase }, i) => sheet(shape, ease(t, at + 0.4, at + 1.2), tone === 'pink' ? pink : sky, now[i].level, phase))
 
       if (settled && !moving) return
       settled = !moving
@@ -248,7 +258,7 @@ export function SongStory({ headphones: name, top, children }: { headphones: str
       }
     }
     function turn(t: number) {
-      records.current.forEach((el, i) => { if (t >= starts[i]) put(el!, 'transform', `${places[i]} rotate(${((t * 38 + i * 50) % 360).toFixed(2)}deg)`) })
+      records.current.forEach((el, i) => { if (t >= playlist[i].at) put(el!, 'transform', `${places[i]} rotate(${((t * 38 + i * 50) % 360).toFixed(2)}deg)`) })
     }
     function draw() {
       if (!width) return
@@ -330,12 +340,12 @@ export function SongStory({ headphones: name, top, children }: { headphones: str
       {lines.map(({ at, text }, i) => <p key={at} aria-hidden data-on={line === i || undefined}>{text[0]} <span>{text[1]}</span></p>)}
     </div>
     {children}
-    <p className="sr-only">{lines.map(({ text }) => `${text.join(' ')}.`).join(' ')}</p>
+    <p className="sr-only">{lines.map(({ text }) => text.join(' ').replace(/[^?]$/, '$&.')).join(' ')}</p>
     <div className="ss-stage" aria-hidden>
       <canvas ref={behind} />
       <canvas ref={front} />
       <div ref={art} className="ss-art">
-        {discs.map(({ tone }, i) => <div key={i} ref={el => { records.current[i] = el }} className="ss-disc"><svg viewBox="-70 -70 140 140" fill="none" strokeLinecap="round"><Disc tone={tone} /></svg></div>)}
+        {playlist.map(({ tone }, i) => <div key={i} ref={el => { records.current[i] = el }} className="ss-disc"><svg viewBox="-70 -70 140 140" fill="none" strokeLinecap="round"><Disc tone={`var(--${tone}-line)`} /></svg></div>)}
         {sets.map(({ art }, i) => <svg key={i} ref={el => { headphones.current[i] = el }} className="ss-headphones" viewBox="0 0 400 352" fill="none" stroke="#a9b5b4" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">{art}</svg>)}
       </div>
       {['var(--balance-line)', 'var(--mint-line)'].map((tone, i) => <div key={tone} className="ss-listener" ref={el => { people.current[i] = el }}>

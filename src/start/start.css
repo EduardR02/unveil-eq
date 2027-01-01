@@ -110,7 +110,8 @@ main[data-step='Start'] { position: relative; isolation: isolate; padding-block:
 .sc-hits > small { display: block; padding: 10px 16px }
 .sc-chosen { display: flex; align-items: center; justify-content: center; gap: 4px; max-width: 100%; font-size: 18px; color: var(--soft) }
 .sc-chosen strong { color: var(--pink) }
-.sc-chosen button { background: transparent; color: var(--step); padding-inline: 12px }
+/* Down to the baseline of the name, which is larger. A long name takes two lines and stays centered. */
+.sc-chosen button { position: relative; top: 1px; background: transparent; color: var(--step); padding-inline: 12px }
 .sc-known { display: grid; grid-template-columns: repeat(6, minmax(0, clamp(150px, 26svh, 230px))); grid-auto-rows: minmax(0, 270px); justify-content: center; align-content: center; gap: 8px; pointer-events: auto }
 .sc-known > .ribbon { z-index: -1; inset-block: 4% 0; height: 96%; opacity: .34 }
 .sc-known button {

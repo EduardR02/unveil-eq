@@ -739,7 +739,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
     </div>
     {error && <p className="sw-warning" role="alert">{error}</p>}
     {(!!session.choices.length || session.balanceEnd !== undefined || !!session.reviews?.length) && <p className="sw-note">
-      Sweep plays your original marks at full strength, without Balance or music edits.
+      Sweep plays your marks unaltered, without Balance or Fine tune.
       {!!session.reviews?.length && ' Changing a mark resets only its own music adjustment.'}
     </p>}
     {!review && <div inert={scrubbing}>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
-import { base, bell, hand, kept, level, marks, names, scripts, type Part as Chapters, type Spot } from './fineDemoScript'
+import { base, bell, change, hand, kept, level, marks, names, scripts, type Part as Chapters, type Spot } from './fineDemoScript'
 import { demoSeen, fineDue } from './demoOnce'
 import { fade, film, Hand, Label, pressEnds, shift, type Track } from './demoFilm'
 import { spectrumPen } from './MusicSpectrum'
@@ -14,8 +14,9 @@ const line = (points: number[], gain: (x: number) => number) => points.map(x => 
 const right = Array.from({ length: 177 }, (_, i) => 0.56 + i / 400), shapes = marks.map(mark => right.map(x => mark.db * bell(x, mark.x)))
 const bumps = (shares: number[]) => '0,50 ' + right.map((x, n) =>
   `${1000 * x},${(100 * share(shapes.reduce((sum, shape, i) => sum + shares[i] * shape[n], 0))).toFixed(2)}`).join(' ')
-const whole = line(Array.from({ length: 401 }, (_, i) => i / 400), x =>
-  base(x) + marks.reduce((sum, { x: at, db, own }) => sum + (own ? kept : 1) * db * bell(x, at), 0))
+const all = Array.from({ length: 401 }, (_, i) => i / 400)
+const full = (x: number) => base(x) + marks.reduce((sum, { x: at, db, own }) => sum + (own ? kept : 1) * db * bell(x, at), 0)
+const whole = line(all, full)
 
 type Moment = ReturnType<typeof scripts.all.moment>
 type Places = { hand: (t: number) => Spot }
@@ -35,6 +36,7 @@ const tracks = {
   start: { values: now => [now.lo], tolerance: .0002, style: shift },
   end: { values: now => [now.hi], tolerance: .0002, style: shift },
   grip: { values: now => [(now.lo + now.hi) / 2], tolerance: .0002, style: shift },
+  was: { values: now => [faint(.8 * Math.min(1, 4 * now.adjusted))], tolerance: .004, style: fade },
   review: { values: now => [faint(now.review)], tolerance: .004, style: fade },
   correction: { values: now => [faint(now.correction)], tolerance: .004, style: fade },
   before: { values: now => [faint(.8 * now.before)], tolerance: .004, style: fade },
@@ -45,7 +47,7 @@ const tracks = {
 type Part = keyof typeof tracks
 
 /** What only changes now and then, and what has to be drawn. */
-const scene = (now: Moment) => [now.on, now.line, now.held, now.buttons, now.open, now.picked, now.hand].join()
+const scene = (now: Moment) => [now.on, now.line, now.held, now.buttons, now.adjust, now.open, now.picked, now.hand].join()
 const pose = (now: Moment) => now.music ? now.t : [now.heard, now.ears, now.dots, now.strengths].join()
 const films = new Map<Chapters, ReturnType<typeof film<Moment, Places, Part>>>()
 function filmOf(chapters: Chapters) {
@@ -57,24 +59,24 @@ function filmOf(chapters: Chapters) {
 /** A silent recording over the real graph, which it hides once it runs. A press on it only ends it. */
 export function FineDemo({ part: chapters, begin, done }: { part: Chapters; begin: () => boolean; done: () => void }) {
   const parts = useRef<Partial<Record<Part, HTMLElement | null>>>({})
-  const bar = useRef<HTMLElement>(null), said = useRef<HTMLDivElement>(null), buttons = useRef<HTMLDivElement>(null)
+  const bar = useRef<HTMLElement>(null), said = useRef<HTMLDivElement>(null), buttons = useRef<HTMLDivElement>(null), press = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null), dots = useRef<HTMLDivElement>(null), ears = useRef<HTMLDivElement>(null)
-  const heard = useRef<SVGPolylineElement>(null), correction = useRef<SVGPolylineElement>(null)
+  const heard = useRef<SVGPolylineElement>(null), correction = useRef<SVGPolylineElement>(null), eq = useRef<SVGPolylineElement>(null)
   const finish = useEffectEvent(done), start = useEffectEvent(begin)
 
   useLayoutEffect(() => {
     const stage = parts.current.stage!, { width, height } = canvas.current!
     const ctx = canvas.current!.getContext('2d'), paint = ctx && spectrumPen(ctx)
     const levels = new Float32Array(161), drawn = new Map<SVGPolylineElement, string>()
-    let played = false
-    const [range, review] = buttons.current!.children as unknown as HTMLElement[]
+    let played = false, adjusted = 0
+    const [range, review] = buttons.current!.children as unknown as HTMLElement[], adjust = press.current!.firstElementChild as HTMLElement
     function curve(line: SVGPolylineElement, shares: number[]) {
       const key = shares.join()
       if (drawn.get(line) !== key) line.setAttribute('points', bumps(shares))
       drawn.set(line, key)
     }
     return filmOf(chapters)({
-      stage, parts: parts.current, bar: bar.current!, said: said.current!, watch: [range, review], share: .95, settle: true,
+      stage, parts: parts.current, bar: bar.current!, said: said.current!, watch: [range, review, adjust], share: .95, settle: true,
       begin() { if (!start()) queueMicrotask(finish) },
       finish: () => finish(),
       measure() {
@@ -83,7 +85,7 @@ export function FineDemo({ part: chapters, begin, done }: { part: Chapters; begi
           const at = button.getBoundingClientRect()
           return [(at.left + at.width * .7 - left) / width, (at.top + at.height * .65 - top) / height]
         }
-        return { hand: hand({ range: place(range), review: place(review), handle: -14 / height }, chapters === 'range') }
+        return { hand: hand({ range: place(range), review: place(review), adjust: place(adjust), handle: -14 / height }, chapters === 'range') }
       },
       change(now) {
         const pointer = parts.current.pointer!
@@ -93,6 +95,8 @@ export function FineDemo({ part: chapters, begin, done }: { part: Chapters; begi
         buttons.current!.toggleAttribute('data-on', now.buttons)
         range.toggleAttribute('data-held', now.open === 'range')
         review.toggleAttribute('data-held', now.open === 'review')
+        press.current!.toggleAttribute('data-on', now.adjust)
+        adjust.toggleAttribute('data-held', now.adjust && now.held)
         for (const [i, dot] of [...dots.current!.children].entries()) dot.toggleAttribute('data-picked', now.picked[i])
       },
       draw(now) {
@@ -104,10 +108,12 @@ export function FineDemo({ part: chapters, begin, done }: { part: Chapters; begi
         }
         curve(heard.current!, now.heard.map((size, i) => -size * (1 - now.strengths[i])))
         curve(correction.current!, now.strengths)
+        if (now.adjusted !== adjusted) eq.current!.setAttribute('points', line(all, x => full(x) + now.adjusted * change(x)))
+        adjusted = now.adjusted
         // The first picture has it too, unseen, so the browser is ready for it.
         if (!ctx || !paint || !now.music && played) return
         played = true
-        for (let i = 0; i < levels.length; i++) levels[i] = level(i / (levels.length - 1), now.t)
+        for (let i = 0; i < levels.length; i++) levels[i] = level(i / (levels.length - 1), now.t, now.odd * Math.max(0, 1 - now.adjusted))
         paint(levels)
         if (!now.solo) return
         ctx.save()
@@ -124,8 +130,8 @@ export function FineDemo({ part: chapters, begin, done }: { part: Chapters; begi
   const part = (name: Part) => (node: HTMLElement | null) => { parts.current[name] = node }
   const svg = (children: React.ReactNode) => <svg viewBox="0 0 1000 100" preserveAspectRatio="none">{children}</svg>
   const stroke = { fill: 'none', stroke: 'currentColor', vectorEffect: 'non-scaling-stroke' } as const
-  const button = (icon: 'peak' | 'wave', text: string) => {
-    const label = <><Icon name={icon} size={18} />{text}</>
+  const button = (icon: 'peak' | 'wave' | 'next', text: string) => {
+    const picture = <Icon name={icon} size={18} />, label = icon === 'next' ? <>{text}{picture}</> : <>{picture}{text}</>
     return <span>{label}<i>{label}</i></span>
   }
   const at = (x: number) => ({ left: `${100 * x}%` })
@@ -137,7 +143,8 @@ export function FineDemo({ part: chapters, begin, done }: { part: Chapters; begi
       <i className="fd-tint" ref={part('tint')} />
       <div ref={part('start')}><i className="fd-rim" /></div><div ref={part('end')}><i className="fd-rim" /></div><div ref={part('grip')}><i className="fd-grip" /></div>
     </div>
-    <div className="fd-curve" ref={part('whole')}>{svg(<polyline points={whole} {...stroke} />)}</div>
+    <div className="fd-curve fd-before" ref={part('was')}>{svg(<polyline points={whole} {...stroke} />)}</div>
+    <div className="fd-curve" ref={part('whole')}>{svg(<polyline ref={eq} points={whole} {...stroke} />)}</div>
     <div className="fd-curve fd-part" ref={part('part')}><div ref={part('upper')}><div ref={part('lower')}><div ref={part('trace')}>{svg(<polyline points={whole} {...stroke} />)}</div></div></div></div>
     <div className="fd-review" ref={part('review')}>
       <div className="fd-curve fd-before" ref={part('before')}>{svg(<polyline points={bumps(marks.map(() => 1))} {...stroke} />)}</div>
@@ -151,6 +158,7 @@ export function FineDemo({ part: chapters, begin, done }: { part: Chapters; begi
     </div>
     <div className="sd-say"><div className="sd-lines" ref={said}>{scripts[chapters].lines.map(({ text }) => <p key={text}>{text}</p>)}</div></div>
     <div className="sd-buttons" ref={buttons}>{button('peak', 'Adjust a range')}{button('wave', 'Review sweep marks')}</div>
+    <div className="sd-buttons" ref={press}>{button('next', 'Adjust 1,800–4,000 Hz')}</div>
     <Hand at={part('pointer')} />
   </div>
 }

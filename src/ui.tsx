@@ -184,8 +184,8 @@ export function UpperLimit({ value, change, children, manual, imported }: {
     </div>
     <small id={hint}>{valid
       ? imported ? `New adjustments fade out here. Your starting EQ${manual ? ' and manual filters stay' : ' stays'} active.`
-        : manual ? 'Correction and Preference fade to 0 dB here. Manual filters still apply above the limit.'
-        : 'Your EQ fades to 0 dB here. Higher frequencies aren’t changed.'
+        : manual ? 'Turns off EQ past your audible range, except for manual filters.'
+        : 'Turns off EQ past your audible range.'
       : <span role="alert">Enter a whole number from {number(minUpperHz)} to {number(maxUpperHz)} Hz.</span>}</small>
   </div>
 }

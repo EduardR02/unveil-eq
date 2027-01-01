@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { EQPlot } from './EQPlot'
-import { graphFor, leastSearch, nameKey, type SharedDetail, type SharedList, type SharedPage, type SharedSummary } from './sharedEQ'
+import { carryOver, graphFor, leastSearch, nameKey, type SharedDetail, type SharedList, type SharedPage, toGraph, type SharedSummary } from './sharedEQ'
 import { CookieError, deleteEQ, eqLink, getEQ, likeEQ, listEQs, loadOwn, reportEQ, SharedError, type ListQuery } from './sharedAPI'
 import { heardOf, setHeard, useLocal } from './sharedLocal'
 import { adjusted, graphCurve, graphDistance, MeasurementError, tryHeadphone, tryOn, type TriedEQ } from './sharedSession'
@@ -36,11 +36,13 @@ export function CopyLink({ id, name, compact = false }: { id: string; name: stri
 
 // The shape at a glance, on the same scale in every row. Up to `most` dB, it can go beyond its box.
 const reach = 8
-export function Shape({ graph, most = reach }: { graph: number[]; most?: number }) {
+export function Shape({ graph, most = reach }: { graph: number[] | null; most?: number }) { // null keeps its place
   const { line, area } = useMemo(() => {
+    if (!graph) return { line: '', area: '' }
     const line = graph.map((tenths, i) => `${i},${(-Math.max(-most, Math.min(most, tenths / 10))).toFixed(1)}`).join(' ')
     return { line, area: `0,0 ${line} ${graph.length - 1},0` }
   }, [graph, most])
+  if (!graph) return <svg className="te-shape" aria-hidden />
   return <svg className="te-shape" viewBox={`0 ${-reach} ${graph.length - 1} ${reach * 2}`} preserveAspectRatio="none" aria-hidden>
     <polygon points={area} />
     <line x1="0" x2={graph.length - 1} y1="0" y2="0" />
@@ -297,6 +299,13 @@ export function TryEQs({ model, own, linked, tried, sweep, headphone, setHeadpho
     if (row.top < top + edge) box.scrollTop += row.top - top - edge
     else if (row.bottom > bottom - edge) box.scrollTop += row.bottom - bottom + edge
   }, [current, folded, asking, early])
+  const triedGraph = useMemo(() => tried && toGraph(carryOver(tried.detail.eq, tried.model, tried.from, tried.to)), [tried])
+  // As it plays on your headphones. Without the list, only the one being tried is known.
+  function graphOn(eq: SharedSummary) {
+    if (!eq.id || !model || eq.model === model) return eq.graph
+    if (list?.diamond || measured?.model === model && !measured.is) return graphFor(eq, list?.diamond)
+    return eq.id === current ? triedGraph : null
+  }
   // Another headphone is a row too, but nobody published it.
   function row(eq: SharedSummary) {
     const { id, name, by } = eq, known = heardOf(eq, local), mine = ownIDs.has(id)
@@ -305,7 +314,7 @@ export function TryEQs({ model, own, linked, tried, sweep, headphone, setHeadpho
     const about = !id ? 'Without EQ' : eq.model !== model ? mine ? `${eq.model} · Yours` : eq.model : mine ? 'Yours' : by && `by ${by}`
     return <li key={id} data-mine={mine || undefined} data-picked={picked || loading === id || undefined} aria-busy={loading === id || undefined}>
       <div className="te-row">
-        <Shape graph={graphFor(eq, list?.diamond)} most={11} />
+        <Shape graph={graphOn(eq)} most={11} />
         <button className="te-pick" aria-pressed={picked} aria-expanded={picked ? open : undefined} onClick={e => {
           // After a click, leave Space to the player.
           if (e.detail) e.currentTarget.blur()

@@ -22,7 +22,7 @@ const lines = [
   { from: 4.1, still: 6.8, text: texts.sweep },
   { from: 7.8, still: 12, text: texts.natural },
   { from: second, still: second + 1.5, text: texts.range },
-  { from: second + 4.5, still: second + 7.4, text: texts.adjust },
+  { from: second + 4.5, still: second + 5.5, text: texts.adjust },
 ]
 
 /** What the sweep corrects. Two of them are the person's own, and get turned down together. */

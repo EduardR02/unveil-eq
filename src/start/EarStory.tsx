@@ -25,7 +25,7 @@ const ears: { at: number; shape: EarShape; hearing: Hearing }[] = [
 
 function measured() {
   const data = response(stealth)
-  return { data, peak: treblePeak(data), reach: reachOf(data) }
+  return { data, peak: treblePeak(data), reach: reachOf(data, Array.from({ length: 60 }, (_, i) => momentAt(i / 59 * T.end).hearing)) }
 }
 let ready: ReturnType<typeof measured> | undefined // only once somebody sees it
 
@@ -47,7 +47,7 @@ export function EarStory({ play, over }: { play: boolean; over: () => void }) {
   const [run, setRun] = useState({ from: play && !calm ? 0 : T.end })
   const time = useRef(run.from), painted = useRef(0)
   const [line, setLine] = useState(run.from ? 2 : 0), [resting, setResting] = useState(!!run.from)
-  const rig = useRef<SVGSVGElement>(null)
+  const rig = useRef<SVGSVGElement>(null), corner = useRef<HTMLDivElement>(null)
   const outline = useRef<SVGPathElement>(null), folds = useRef<SVGPathElement>(null), plate = useRef<SVGGElement>(null), cup = useRef<SVGGElement>(null)
 
   // The drawing follows the same clock as the canvas, without React. Only what changed is written.
@@ -78,6 +78,7 @@ export function EarStory({ play, over }: { play: boolean; over: () => void }) {
     if (last?.page === page && last.stage === stage && last.height === height) return last
     const next = layOut(page, stage, height, data, reach), { x, y, width: w, height: h } = next.art
     Object.assign(rig.current!.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px`, transform: next.stacked ? '' : 'scaleX(-1)' })
+    Object.assign(corner.current!.style, { left: `${next.replay.x}px`, top: `${next.replay.y}px` })
     return laid.current = { ...next, page, stage, height }
   }
   function paint({ ctx, width, stage, height, token }: Sheet) {
@@ -203,7 +204,7 @@ export function EarStory({ play, over }: { play: boolean; over: () => void }) {
         </g></g></g>
       </svg>
       <canvas ref={canvas} aria-hidden />
-      {resting && !calm && <button type="button" className="st-replay" onClick={() => { setLine(0); setResting(false); setRun({ from: 0 }) }}><Icon name="rewind" size={16} />Replay</button>}
+      <div ref={corner} className="st-corner">{resting && !calm && <button type="button" className="st-replay" onClick={() => { setLine(0); setResting(false); setRun({ from: 0 }) }}><Icon name="rewind" size={16} />Replay</button>}</div>
     </div>
   </>
 }

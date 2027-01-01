@@ -183,26 +183,37 @@ const Waveform = memo(function Waveform({ track, loop, playhead, select, seek }:
 
   useLayoutEffect(() => {
     const marker = head.current!, label = elapsed.current!
-    let pixelsPerSecond = 0, previousX = -1, second = -1, visible = false
-    let pausedAt: number | null = null
+    let pixelsPerSecond = 0, second = -1, visible = false
+    let pausedAt: number | null = null, travel: Animation | undefined
+    const period = loop.end - loop.start
+    const transform = (at: number) => `translateX(${pixelsPerSecond * at}px)`
+    // The marker moves linearly, including across a loop. Check it against the audio clock when
+    // the counter changes, not on every refresh. A seek or loop edit re-anchors it immediately.
     function paint() {
-      const at = pausedAt ?? player.position
-      const x = pixelsPerSecond * at
-      if (x !== previousX) {
-        previousX = x
-        marker.style.transform = `translateX(${x}px)`
-      }
-      const whole = Math.floor(at)
+      const at = pausedAt ?? player.position, whole = Math.floor(at)
       if (second !== whole) {
         second = whole
         label.textContent = clock(at)
       }
-      return fluid
+      if (travel) {
+        const offset = at - loop.start, here = Number(travel.currentTime) / 1000 % period
+        if (Math.abs(offset - here) * pixelsPerSecond > .5) travel.currentTime = offset * 1000
+      } else marker.style.transform = transform(at)
+      return Math.max(fluid, (Math.min(whole + 1, loop.end) - at) * 1000)
     }
     const run = animate(paint)
     function sync() {
-      run(!!pixelsPerSecond && pausedAt === null && visible)
-      if (pixelsPerSecond && (pausedAt !== null || visible)) paint()
+      run(false)
+      if (!visible) { travel?.pause(); return }
+      travel?.cancel()
+      travel = undefined
+      if (!pixelsPerSecond) return
+      if (pausedAt === null) {
+        travel = marker.animate([{ transform: transform(loop.start) }, { transform: transform(loop.end) }], { duration: period * 1000, iterations: Infinity })
+        travel.currentTime = (player.position - loop.start) * 1000
+        run(true)
+      }
+      paint()
     }
     playhead.current = at => { pausedAt = at; sync() }
     // Local CSS pixels stay aligned under zoom. Observe the whole editor
@@ -217,8 +228,9 @@ const Waveform = memo(function Waveform({ track, loop, playhead, select, seek }:
       playhead.current = null
       resize.disconnect()
       leave()
+      travel?.cancel()
     }
-  }, [duration, playhead])
+  }, [duration, playhead, loop.start, loop.end])
 
   const cancel = useCallback(() => {
     const current = drag.current

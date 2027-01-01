@@ -4,9 +4,16 @@ import { Icon } from './ui'
 import { inView } from './motion'
 import './sweepDemo.css'
 
-const points = Array.from({ length: 201 }, (_, i) => i / 200)
 const floor = 86 // Where silence would be, in percent of the chart's height.
 const height = (level: number) => floor - level * 88
+// Only the spot changes height. Keep the two fixed runs of the curve as strings.
+const point = (x: number, jump: number) => `${1000 * x},${height(loudness(x, jump)).toFixed(2)}`
+const points = Array.from({ length: 201 }, (_, i) => i / 200)
+const first = points.findIndex(x => loudness(x, 0) !== loudness(x, 1))
+const last = points.findLastIndex(x => loudness(x, 0) !== loudness(x, 1))
+const start = points.slice(0, first).map(x => point(x, 0)).join(' ')
+const end = points.slice(last + 1).map(x => point(x, 0)).join(' ')
+const jump = points.slice(first, last + 1)
 const percent = (x: number) => `${100 * x}%`
 /** Each sentence stays this long when nothing moves. */
 const still = 2.6
@@ -125,7 +132,7 @@ export function SweepDemo({ done }: { done: () => void }) {
       }
       if (now.jump === drawn) return
       drawn = now.jump
-      const curve = points.map(x => `${1000 * x},${height(loudness(x, drawn)).toFixed(2)}`).join(' ')
+      const curve = `${start} ${jump.map(x => point(x, drawn)).join(' ')} ${end}`
       stroke.current!.setAttribute('points', curve)
       fill.current!.setAttribute('points', `0,100 ${curve} 1000,100`)
     }
@@ -219,8 +226,10 @@ export function SweepDemo({ done }: { done: () => void }) {
   }
 
   const part = (name: Part) => (node: HTMLElement | null) => { moving.current[name] = node }
-  const button = (name: Control | '', text: string, icon?: Parameters<typeof Icon>[0]['name']) =>
-    <span ref={node => { if (name) buttons.current[name] = node }}>{icon && <Icon name={icon} size={16} />}{text}</span>
+  const button = (name: Control | '', text: string, icon?: Parameters<typeof Icon>[0]['name']) => {
+    const label = <>{icon && <Icon name={icon} size={16} />}{text}</>
+    return <span ref={node => { if (name) buttons.current[name] = node }}>{label}{name && <i>{label}</i>}</span>
+  }
   return <div className="sd" ref={part('stage')} aria-hidden title="" onPointerDown={press} onPointerUp={done} onClick={done} style={{ '--lo': percent(spot.lo), '--hi': percent(spot.hi) } as CSSProperties}>
     <div className="sd-frame" />
     <div className="sd-label"><i ref={bar} /><span><Icon name="muted" size={16} />Recorded demo · No sound</span></div>

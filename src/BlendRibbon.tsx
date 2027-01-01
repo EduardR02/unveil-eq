@@ -73,6 +73,17 @@ function dissolve({ ctx, width, height, left }: Sheet) {
 const ratio = 1.12, rest = 120
 const drawings = new Map<string, HTMLCanvasElement>()
 let drawnFor = ''
+// Two full-size surfaces, or more of the short ones. A continuous drag can visit dozens of levels.
+const cachedPixels = 2 * 2048 ** 2
+function makeRoom(pixels: number) {
+  for (const canvas of drawings.values()) pixels += canvas.width * canvas.height
+  for (const [key, canvas] of drawings) {
+    if (pixels <= cachedPixels) break
+    pixels -= canvas.width * canvas.height
+    drawings.delete(key)
+    canvas.width = canvas.height = 1
+  }
+}
 
 function squeeze(sheet: Sheet, name: 'mint' | 'pink', lines: Float32Array[], share: number, least = 0.35) {
   const { ctx, width, height, left, axis, token } = sheet, { canvas } = ctx
@@ -85,9 +96,11 @@ function squeeze(sheet: Sheet, name: 'mint' | 'pink', lines: Float32Array[], sha
   let image = drawings.get(key)
   if (!image) {
     image = document.createElement('canvas')
-    image.width = canvas.width
     // Six more pixels leave room for the line width.
-    image.height = Math.ceil(Math.min(height, height * drawnTall + 6) * canvas.height / height)
+    const rows = Math.ceil(Math.min(height, height * drawnTall + 6) * canvas.height / height)
+    makeRoom(rows * canvas.width)
+    image.width = canvas.width
+    image.height = rows
     const copy = image.getContext('2d')
     if (!copy) return
     copy.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, (image.height - canvas.height) / 2)

@@ -8,25 +8,33 @@ export const balanceLimit = 12, refinementLimit = 4
 // list of questions. Every measurement is invariant to common gain.
 export const stride = OCT / 4, size = (N - 1) / stride + 1
 export const vector = () => new Float64Array(size)
+const shape = (f: (x: number) => number) => Float64Array.from({ length: size }, (_, i) => f(i / 4))
 
 // Prior covariances. A listener can like the broad balance and still have a
 // bad seal or a pair of opposed resonances, so broad and local power vary
 // independently. Large moves can be due to a bad start OR imprecise judgments:
 // pair each prior with precise and imprecise answers, and let the session tell.
-export const priors = [0.22, 1.8].flatMap(scale => [[0.42, 0.3], [1.8, 0.2]].flatMap(([local, weight]) => {
-  const bass = (x: number) => 2.7 / (1 + 2 ** (3.2 * (x - 2.8)))
-  const high = (x: number) => 2.7 / (1 + 2 ** (4 * (7.6 - x)))
-  const seal = (x: number) => 1.6 / (1 + 2 ** (5 * (x - 1.5)))
-  const detail = (x: number) => 1.8 / (1 + 2 ** (5 * (7 - x))) / (1 + 2 ** (6 * (x - 9.8)))
-  const K = new Float64Array(size * size).map((_, k) => {
-    const x = Math.floor(k / size) / 4, y = k % size / 4, d = x - y
-    const broad = bass(x) * bass(y) + high(x) * high(y) + 1.55 ** 2 * Math.exp(-0.5 * (d / 1.08) ** 2)
-    const fine = seal(x) * seal(y) + 0.7 ** 2 * Math.exp(-0.5 * (d / 0.46) ** 2)
-      + detail(x) * detail(y) * Math.exp(-0.5 * (d / 0.26) ** 2)
-    return scale * broad + local * fine
-  })
-  return [{ K, weight: weight * 0.72, floor: 0.11 ** 2 }, { K, weight: weight * 0.28, floor: 0.58 ** 2 }]
-}))
+function makePriors() {
+  const bass = shape(x => 2.7 / (1 + 2 ** (3.2 * (x - 2.8))))
+  const high = shape(x => 2.7 / (1 + 2 ** (4 * (7.6 - x))))
+  const seal = shape(x => 1.6 / (1 + 2 ** (5 * (x - 1.5))))
+  const detail = shape(x => 1.8 / (1 + 2 ** (5 * (7 - x))) / (1 + 2 ** (6 * (x - 9.8))))
+  // Each pair depends on its two knots and the distance between them.
+  const broadAt = shape(d => 1.55 ** 2 * Math.exp(-0.5 * (d / 1.08) ** 2))
+  const fineAt = shape(d => 0.7 ** 2 * Math.exp(-0.5 * (d / 0.46) ** 2))
+  const detailAt = shape(d => Math.exp(-0.5 * (d / 0.26) ** 2))
+  return [0.22, 1.8].flatMap(scale => [[0.42, 0.3], [1.8, 0.2]].flatMap(([local, weight]) => {
+    const K = new Float64Array(size * size)
+    for (let i = 0; i < size; i++) for (let j = 0; j <= i; j++) {
+      const d = i - j
+      const broad = bass[i] * bass[j] + high[i] * high[j] + broadAt[d]
+      const fine = seal[i] * seal[j] + fineAt[d] + detail[i] * detail[j] * detailAt[d]
+      K[i * size + j] = K[j * size + i] = scale * broad + local * fine
+    }
+    return [{ K, weight: weight * 0.72, floor: 0.11 ** 2 }, { K, weight: weight * 0.28, floor: 0.58 ** 2 }]
+  }))
+}
+export const priors = makePriors()
 
 // How much each knot counts: less at the ends of hearing, not at all above the limit.
 export function audibility(upperHz?: number) {
@@ -227,7 +235,6 @@ function replayAll(history: Choice[]) {
 }
 
 // Questions a person can name: one shelf or one bump, in octaves above 20 Hz.
-const shape = (f: (x: number) => number) => vector().map((_, i) => f(i / 4))
 const shelf = (at: number) => ({ at, line: shape(x => 1 / (1 + 2 ** (3.5 * (x - at)))) })
 const bump = (at: number, width: number) => ({ at, line: shape(x => 2 ** (-4 * ((x - at) / width) ** 2)) })
 const steps = (from: number, to: number, by: number) => Array.from({ length: (to - from) / by + 1 }, (_, i) => from + i * by)

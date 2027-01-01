@@ -63,11 +63,11 @@ export function moment(t: number) {
     /** The band starts where the jump did, a little before the press, as it does in the real sweep. */
     marked: t < 5.7 ? 0 : Math.min(looping ? spot.hi : pass(t), spot.hi),
     jump: 1 - 0.5 * ramp(t, 12, 13) - 0.28 * ramp(t, 15.75, 16.15) - 0.22 * ramp(t, 16.45, 16.85),
-    even: ramp(t, 16.6, 16.9),
+    even: t > 16.75,
     /** The buttons come with the sentence about them. The answer stays while the spot is turned down because of it. */
     controls: line === 2 ? 'mark' as const : line === 4 || line === 5 ? 'answer' as const : line === 6 ? 'strength' as const : '' as const,
     /** What the pointer is on its way to, and how far it has come. */
-    aim: line < 4 ? { to: 'mark' as const, go: ramp(t, 4.9, 5.55) } : line < 6 ? { to: 'louder' as const, go: ramp(t, 10.3, 11) } : { to: 'stronger' as const, go: ramp(t, 14.9, 15.5) },
+    aim: line < 2 ? null : line < 4 ? { to: 'mark' as const, go: ramp(t, 4.9, 5.55) } : line < 6 ? { to: 'louder' as const, go: ramp(t, 10.3, 11) } : { to: 'stronger' as const, go: ramp(t, 14.9, 15.5) },
     shown: Math.min(ramp(t, 0, 0.35), 1 - ramp(t, length - 0.35, length)),
   }
 }

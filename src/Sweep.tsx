@@ -243,7 +243,6 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
     if (!manual.current) {
       manual.current = { hz, ready: false }
       setError('')
-      setDemo(false)
       setScrubbing(true)
     } else {
       manual.current.hz = hz

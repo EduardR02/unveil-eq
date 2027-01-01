@@ -1,10 +1,11 @@
 import { expect, spyOn, test } from 'bun:test'
 import { correctionFor, diamond, diamondModels, diamondTarget } from '../src/diamond'
 import { add, flat, hz, index, type Curve } from '../src/grid'
-import { alignedResponse, overlapOffset, parseMeasurement } from '../src/measurement'
+import { alignedResponse, parseMeasurement } from '../src/measurement'
 import { fresh } from '../src/session'
-import { graphOf, pack, toGraph, type SharedEQ } from '../src/sharedEQ'
-import { graphCurve, graphDistance, listenerGraph, loadDiamond, missingFor, triedCurve, tryHeadphone, tryOn } from '../src/sharedSession'
+import { carryOver, graphFor, graphOf, graphPoints, pack, packDiamond, toGraph, type SharedEQ } from '../src/sharedEQ'
+import { triedCurve, tryHeadphone } from '../src/sharedSession'
+import { measured } from '../worker/eqs'
 
 // Hz and dB from AutoEq 7ae0f56, measurements/oratory1990/data/over-ear. Straight
 // lines between these points stay within 0.3 dB of the full measurements.
@@ -29,39 +30,35 @@ const samples: Record<string, string> = {
 const csv = (name: string) => ['frequency,raw', ...samples[name].trim().split(/\s+/)].join('\n')
 const target = diamondTarget('oratory1990/over-ear')!
 
-const offline = () => spyOn(globalThis, 'fetch').mockImplementation(async input => {
-  if (input === './autoeq.txt') return new Response(Bun.file(new URL('../public/autoeq.txt', import.meta.url)))
-  const name = decodeURIComponent(String(input).split('/').pop()!).replace('.csv', '')
-  return new Response(csv(name))
-})
-
-test('a list shows an EQ for other headphones as it will play on yours', async () => {
-  const local = offline()
-  try {
-    const warm = flat().map((_, i) => 5 / (1 + (hz(i) / 120) ** 2)), from = (await diamond(other))!
-    const plain: SharedEQ = { model: other, start: 'none', base: null, preference: pack(add(from, warm)), manual: [{ type: 'PK', freq: 3000, gain: -3, q: 2 }] }
-    const summary = (eq: SharedEQ) => ({ id: 'abcdefgh', name: 'Warm', by: '', model: eq.model, published: 0, tries: 0, likes: 0, graph: graphOf(eq) })
-    await Promise.all([other, nano].map(loadDiamond))
-    for (const eq of [plain, { ...plain, start: 'Diamond' as const, base: pack(from), preference: pack(warm) }]) {
-      const row = summary(eq)
-      expect(missingFor(row, nano)).toEqual([])
-      const played = triedCurve({ ...fresh(), name: nano }, await tryOn({ ...row, eq }, nano)), shown = listenerGraph(row, nano, null)
-      expect(graphDistance(shown, toGraph(played))).toBeLessThan(0.1)
-      expect(graphDistance(row.graph, toGraph(played))).toBeGreaterThan(1) // what it was made from looks different
-      // Level with the listener's own, like the large graph.
-      const own = toGraph(add(warm, flat().fill(3)))
-      expect(Math.abs(overlapOffset(graphCurve(own), graphCurve(listenerGraph(row, nano, own))))).toBeLessThan(0.15)
-      // On the headphones it was made for, and with none chosen, only the level changes.
-      for (const model of [other, '']) expect(graphDistance(listenerGraph(row, model, own), row.graph)).toBeLessThan(0.1)
-      expect(missingFor(row, '')).toEqual([])
-    }
-  } finally {
-    local.mockRestore()
-  }
+test('the list draws an EQ for other headphones about as it plays on yours', async () => {
+  const lines = (await Bun.file(new URL('../worker/diamond.txt', import.meta.url)).text()).split(/\r?\n/)
+  const names = (await Bun.file(new URL('../public/autoeq.txt', import.meta.url)).text()).trim().split(/\r?\n/)
+  // Run bun scripts/listDiamond.ts after a change to the models or to Diamond.
+  expect(lines.map(line => line.length)).toEqual(names.map(name => measured(name) ? (graphPoints + 1) / 2 : 0))
+  const [from, to] = [other, nano].map(name => {
+    const curve = correctionFor(parseMeasurement(csv(name)).map((db, i) => target(i) - db)), saved = lines[names.indexOf(name)]
+    const made = packDiamond(curve)
+    for (let i = 0; i < made.length; i++) expect(Math.abs(made.charCodeAt(i) - saved.charCodeAt(i))).toBeLessThanOrEqual(1)
+    return curve
+  })
+  const warm = flat().map((_, i) => 5 / (1 + (hz(i) / 120) ** 2))
+  const eq: SharedEQ = { model: other, start: 'none', base: null, preference: pack(add(from, warm)), manual: [{ type: 'PK', freq: 3000, gain: -3, q: 2 }] }
+  const row = { id: '', name: '', by: '', model: other, published: 0, tries: 0, likes: 0, graph: graphOf(eq), diamond: packDiamond(from) }
+  const plays = toGraph(carryOver(eq, nano, from, to)), off = (graph: number[]) => Math.max(...graph.map((tenths, i) => Math.abs(tenths - plays[i]))) / 10
+  expect(off(graphFor(row, packDiamond(to)))).toBeLessThan(1.5)
+  expect(off(row.graph)).toBeGreaterThan(4)
+  // On the same model, and without a measurement of either, it's as published.
+  expect(graphFor(row, row.diamond).every((tenths, i) => tenths === row.graph[i])).toBe(true)
+  expect(graphFor(row)).toEqual(row.graph)
+  expect(graphFor({ ...row, diamond: undefined }, packDiamond(to))).toEqual(row.graph)
 })
 
 test('an Ananda Nano can sound like an HD 600 without EQ', async () => {
-  const local = offline()
+  const local = spyOn(globalThis, 'fetch').mockImplementation(async input => {
+    if (input === './autoeq.txt') return new Response(Bun.file(new URL('../public/autoeq.txt', import.meta.url)))
+    const name = decodeURIComponent(String(input).split('/').pop()!).replace('.csv', '')
+    return new Response(csv(name))
+  })
   try {
     const names = await diamondModels()
     expect(names).toContain(other)

@@ -1,9 +1,9 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { EQPlot } from './EQPlot'
-import { leastSearch, nameKey, type SharedDetail, type SharedList, type SharedPage, type SharedSummary } from './sharedEQ'
+import { graphFor, leastSearch, nameKey, type SharedDetail, type SharedList, type SharedPage, type SharedSummary } from './sharedEQ'
 import { CookieError, deleteEQ, eqLink, getEQ, likeEQ, listEQs, loadOwn, reportEQ, SharedError, type ListQuery } from './sharedAPI'
 import { heardOf, setHeard, useLocal } from './sharedLocal'
-import { adjusted, graphCurve, graphDistance, listenerGraph, loadDiamond, MeasurementError, missingFor, tryHeadphone, tryOn, type TriedEQ } from './sharedSession'
+import { adjusted, graphCurve, graphDistance, MeasurementError, tryHeadphone, tryOn, type TriedEQ } from './sharedSession'
 import { diamondModels, hasDiamond } from './diamond'
 import { ModelPicker } from './ModelPicker'
 import { Icon, Modal } from './ui'
@@ -36,12 +36,12 @@ export function CopyLink({ id, name, compact = false }: { id: string; name: stri
 
 // The shape at a glance, on the same scale in every row. Up to `most` dB, it can go beyond its box.
 const reach = 8
-export function Shape({ graph, most = reach, state }: { graph: number[]; most?: number; state?: 'waiting' | 'late' }) {
+export function Shape({ graph, most = reach }: { graph: number[]; most?: number }) {
   const { line, area } = useMemo(() => {
     const line = graph.map((tenths, i) => `${i},${(-Math.max(-most, Math.min(most, tenths / 10))).toFixed(1)}`).join(' ')
     return { line, area: `0,0 ${line} ${graph.length - 1},0` }
   }, [graph, most])
-  return <svg className="te-shape" data-state={state} viewBox={`0 ${-reach} ${graph.length - 1} ${reach * 2}`} preserveAspectRatio="none" aria-hidden>
+  return <svg className="te-shape" viewBox={`0 ${-reach} ${graph.length - 1} ${reach * 2}`} preserveAspectRatio="none" aria-hidden>
     <polygon points={area} />
     <line x1="0" x2={graph.length - 1} y1="0" y2="0" />
     <polyline points={line} />
@@ -49,23 +49,6 @@ export function Shape({ graph, most = reach, state }: { graph: number[]; most?: 
 }
 
 const noCurve = [0, 0]
-// How it will look on your headphones once you try it. That can take a measurement of each,
-// so there's only the line at 0 dB until they're here. Picking it asks again after a failure.
-function ListenerShape({ eq, model, own, picked }: { eq: SharedSummary; model: string | null; own: number[] | null; picked: boolean }) {
-  const [, setLoaded] = useState(0)
-  const missing = model === null ? null : missingFor(eq, model), waiting = eq.graph === noCurve || !missing || missing.length > 0
-  const late = useRef(false)
-  if (waiting) late.current = true
-  useEffect(() => {
-    if (!missing?.length) return
-    let live = true
-    Promise.all(missing.map(loadDiamond)).then(() => { if (live) setLoaded(count => count + 1) }, () => { /* Trying it shows the error. */ })
-    return () => { live = false }
-  }, [missing?.join('\n'), picked])
-  const graph = useMemo(() => waiting ? noCurve : listenerGraph(eq, model!, own), [waiting, eq, model, own])
-  return <Shape graph={graph} most={11} state={waiting ? 'waiting' : late.current ? 'late' : undefined} />
-}
-
 const playFirst = 'Listen for 3 seconds first.'
 const listeners = (count: number) => !count ? 'New' : count === 1 ? '1 listener' : `${count} listeners`
 
@@ -322,7 +305,7 @@ export function TryEQs({ model, own, linked, tried, sweep, headphone, setHeadpho
     const about = !id ? 'Without EQ' : eq.model !== model ? mine ? `${eq.model} · Yours` : eq.model : mine ? 'Yours' : by && `by ${by}`
     return <li key={id} data-mine={mine || undefined} data-picked={picked || loading === id || undefined} aria-busy={loading === id || undefined}>
       <div className="te-row">
-        <ListenerShape {...{ eq, model, own, picked }} />
+        <Shape graph={graphFor(eq, list?.diamond)} most={11} />
         <button className="te-pick" aria-pressed={picked} aria-expanded={picked ? open : undefined} onClick={e => {
           // After a click, leave Space to the player.
           if (e.detail) e.currentTarget.blur()
@@ -383,7 +366,8 @@ export function TryEQs({ model, own, linked, tried, sweep, headphone, setHeadpho
       <Icon name="headphones" size={19} /><span>{model}</span><Icon name="chevron" size={16} />
     </button>}
     <div className="te-scroll" ref={scroll} tabIndex={-1}>
-      {link && <ul>{row(link)}</ul>}
+      {/* Its graph needs the list too. */}
+      {link && (list || failed || model === '') && <ul>{row(link)}</ul>}
       {missing && <p className="te-note" role="alert">This EQ was removed.</p>}
       {failed && <div className="te-message" role="alert">
         <p>Couldn’t load the EQs.</p>

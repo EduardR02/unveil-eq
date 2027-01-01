@@ -44,8 +44,6 @@
 .te-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px 12px 18px; font-size: 14px }
 .te-error p { color: inherit; line-height: 1.4 }
 .te-error button { flex: none; min-height: 40px; color: var(--fg); font-size: 14px }
-.te-shape[data-state='waiting'] polyline { visibility: hidden }
-.te-shape[data-state='late'] :is(polygon, polyline) { animation: te-show .25s backwards }
 /* Only seen when loading takes long enough to notice. */
 .te li[aria-busy] .te-shape { animation: te-busy .7s .25s ease-in-out infinite alternate }
 .te-loading { animation: te-show .2s .3s backwards }

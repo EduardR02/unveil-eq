@@ -24,10 +24,11 @@ export type SharedSummary = {
   tries: number // browsers that played it for 3 seconds
   likes: number
   graph: number[] // full EQ, tenths of a dB, 6 per octave from 20 Hz
+  diamond?: string // of its model, see packDiamond. Missing without a measurement.
 }
 export type SharedPage = { eqs: SharedSummary[]; next: string | null } // `next` continues the list.
-// For one model. `others` counts the EQs for other models.
-export type SharedList = SharedPage & { total: number; others: number }
+// For one model, with its Diamond EQ. `others` counts the EQs for other models.
+export type SharedList = SharedPage & { total: number; others: number; diamond?: string }
 export type SharedDetail = SharedSummary & { eq: SharedEQ }
 export type PublishError = 'name' | 'by' | 'taken' | 'curve' | 'copy'
 
@@ -91,6 +92,16 @@ export function limitCurve(curve: Curve): Curve {
 export const toGraph = (curve: Curve): number[] =>
   Array.from({ length: graphPoints }, (_, i) => Math.round(clamp(curve[i * graphStep], -40, 40) * 10))
 export const graphOf = (eq: SharedEQ) => toGraph(sharedCurve(eq))
+
+// A model's Diamond EQ for a small graph: a letter for every third of an octave, half a dB apart.
+// The difference between two models' is what carryOver adds, so a list needs no measurements.
+export const packDiamond = (curve: Curve) =>
+  String.fromCharCode(...Array.from({ length: (graphPoints + 1) / 2 }, (_, i) => 63 + Math.round(2 * curve[2 * i * graphStep])))
+export function graphFor({ graph, diamond }: SharedSummary, listener?: string): number[] {
+  if (!diamond || !listener) return graph
+  const at = (letters: string, i: number) => 2.5 * (letters.charCodeAt(i >> 1) + letters.charCodeAt(i + 1 >> 1))
+  return graph.map((tenths, i) => tenths + at(listener, i) - at(diamond, i))
+}
 
 function validSamples(values: unknown): values is number[] {
   return Array.isArray(values) && values.length === N

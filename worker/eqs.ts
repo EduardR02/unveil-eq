@@ -7,6 +7,8 @@ import { knownBrowser, newBrowser } from './browser'
 import { allowedName } from './names'
 // @ts-expect-error Bun and Wrangler both import .txt files as strings.
 import catalog from '../public/autoeq.txt'
+// @ts-expect-error The same. Made by scripts/listDiamond.ts, in the order of autoeq.txt.
+import diamonds from './diamond.txt'
 
 export type Statement = {
   run(): Promise<unknown>
@@ -23,9 +25,11 @@ type Row = {
 }
 
 // The model is shown to others too, so it can't be free text.
-const models = (catalog as string).trim().split(/\r?\n/), known = new Set(models)
+const models = (catalog as string).trim().split(/\r?\n/), known = new Map(models.map((model, row) => [model, row]))
+const diamondLines = (diamonds as string).split(/\r?\n/)
+const diamondOf = (model: string) => diamondLines[known.get(model) ?? -1] || undefined
 // Whether we can adjust an EQ for this model to other headphones.
-export const measured = (model: string) => !!diamondTarget(fixtureAt(models.indexOf(model))?.[1] ?? null)
+export const measured = (model: string) => !!diamondTarget(fixtureAt(known.get(model) ?? -1)?.[1] ?? null)
 
 // Pages, details and searches are the same for everyone, so browsers can keep them for a while.
 // What someone liked or published is only in answers to them. src/sharedLocal.ts uses the same time.
@@ -40,7 +44,7 @@ const failed = (code: number, error: PublishError) => Response.json({ error }, {
 const columns = 'e.id, e.name, e.author, e.model, e.published, e.heard, e.likes, e.score, e.graph'
 const summary = (row: Row): SharedSummary => ({
   id: row.id, name: row.name, by: row.author, model: row.model, published: row.published,
-  tries: row.heard, likes: row.likes, graph: JSON.parse(row.graph),
+  tries: row.heard, likes: row.likes, graph: JSON.parse(row.graph), diamond: diamondOf(row.model),
 })
 const page = (eqs: Row[], next: string | null): SharedPage => ({ eqs: eqs.map(summary), next })
 
@@ -133,7 +137,7 @@ async function list(db: Database, model: string, sort: string | null, after: str
   const [first, counts] = await Promise.all([ranked,
     db.prepare("SELECT model, eqs FROM shared_counts WHERE model IN ('', ?)").bind(model).all<{ model: string; eqs: number }>()])
   const count = (name: string) => counts.results.find(row => row.model === name)?.eqs ?? 0
-  const body: SharedList = { ...first, total: count(''), others: count('') - count(model) }
+  const body: SharedList = { ...first, total: count(''), others: count('') - count(model), diamond: diamondOf(model) }
   return Response.json(body, shareable)
 }
 

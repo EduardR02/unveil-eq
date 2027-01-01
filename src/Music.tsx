@@ -5,6 +5,7 @@ import { BlendRibbon } from './BlendRibbon'
 import { focusDirection, focusOf, guidedCount, preference, propose, rangeDirection, roundFocus, roundLimit, widen, type ChoiceRange, type Focus } from './inference'
 import { balanceFlow, finishRefining, revertRefinement, saveRefinement, startRefining, undoRefinement } from './balanceFlow'
 import { RefinementOffer, RefinementResult, useRefinementPreview } from './BalanceRefinement'
+import { BalanceSound } from './BalanceSound'
 import { reviewableMarks, reviewedLayers, reviewStrengths } from './sweepReview'
 import { restoreMarks, reviewCurve, reviewPair, strengthAt, turnOffMarks, withReview } from './reviewRound'
 import { limitEQ, previewEQ } from './upperEQ'
@@ -928,7 +929,7 @@ export function Music({ session, update, correction, rawPreference, compensation
   // Space controls playback after a pointer click, but activates a button reached by Tab.
   return <div className="mu" data-fine={fine || undefined} data-short={short || undefined} onBlurCapture={() => { pointerButton.current = null }}
     onClickCapture={e => { pointerButton.current = e.detail ? (e.target as Element).closest('button') : null }}>
-    <div className="mu-screen" data-trying={trying || undefined}>
+    <div className="mu-screen" data-trying={trying || undefined} data-complete={complete || undefined}>
     <header className="stage-head" data-refining={refining || undefined}>
       <div className="row wrap mu-title">
         <h1 ref={heading} tabIndex={-1}>{compare ? 'Compare' : fine ? 'Fine tune' : 'Balance'}</h1>
@@ -1021,9 +1022,10 @@ export function Music({ session, update, correction, rawPreference, compensation
           onSet: setStrength }}
         panels={panels} presets={<BroadPresets panels={panels} onChoose={tryPair} />} />
     </> : complete ? <section className="mu-complete">
+      <h2 ref={question} tabIndex={-1}>{unchanged ? 'Your tuning matches the original' : !rounds ? 'Your current tuning' : canResume ? 'Balance paused' : 'Balance complete'}</h2>
+      {!unchanged && shown && <BalanceSound session={session} correction={correction} total={beforeRefinement ?? total} />}
       <div className="row mu-decide">
         <div>
-          <h2 ref={question} tabIndex={-1}>{unchanged ? 'Your tuning matches the original' : !rounds ? 'Your current tuning' : canResume ? 'Balance paused' : 'Balance complete'}</h2>
           {!unchanged && audibleMarks.some(Boolean) && <p>If a sweep correction sounds unnatural in music, you can turn it down in Fine tune.</p>}
         </div>
         <div className="row mu-actions">

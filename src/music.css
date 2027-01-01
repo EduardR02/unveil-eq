@@ -70,13 +70,13 @@
 .mu .mu-balance { margin-top: clamp(16px, 3.4svh, 48px) }
 .mu-question { display: flex; align-items: center; justify-content: space-between; gap: 16px 24px }
 .mu-balance .mu-question { justify-content: center }
-.mu-question h2, .mu-complete h2 { font-size: clamp(24px, 2.7vw, 36px); font-weight: 640; letter-spacing: -.035em }
+.mu-question h2 { font-size: clamp(24px, 2.7vw, 36px); font-weight: 640; letter-spacing: -.035em }
 .mu-question p, .mu-decide p { margin-top: 4px; font-size: 16px }
 .mu-decide { gap: 14px 24px }
 .mu-balance .mu-decide, .mu-complete .mu-decide { flex-direction: column }
 .mu-decide small, .mu-settings small { display: block; margin-top: 2px; font-size: 14px }
 .mu-actions { flex-shrink: 0 }
-.mu-balance .mu-actions, .mu-complete .mu-actions, .mu-vote .mu-actions, .rp .mu-actions {
+.mu-balance .mu-actions, .mu-vote .mu-actions, .rp .mu-actions {
   gap: 6px; padding: 8px; border-radius: 99px; background: var(--panel); box-shadow: var(--shade);
 }
 .mu-balance .mu-actions button, .mu-complete .mu-actions button, .mu-vote .mu-actions button, .rp .mu-actions button { min-height: 52px; padding-inline: 26px; font-size: 15.5px }
@@ -190,7 +190,11 @@
 
 /* Laid out like the slider before it: words, actions and one quiet line on the same axis.
    Anything optional is a row below them, so it leaves the rest in place. */
-.mu .mu-complete { margin-top: clamp(28px, 7svh, 72px) }
+.mu .mu-complete { margin-top: 0 }
+.mu-complete h2 { font-size: clamp(34px, 4vw, 56px); font-weight: 650; letter-spacing: -.05em; line-height: 1.1; outline: none }
+/* The result comes first, and the player that went with the rounds below it. */
+.mu-screen[data-complete] > :not(.stage-head, .mu-complete) { order: 1 }
+.mu-screen[data-complete] > .mu-complete + *, .mu-screen[data-complete] > .stage-head + * { margin-top: 36px }
 .mu-history { justify-content: center; margin-top: 16px; gap: 4px 16px }
 .mu-history:empty { display: none }
 .mu-options { width: min(100%, 680px); margin: clamp(28px, 4.6svh, 44px) auto 0; text-align: left }
@@ -379,4 +383,16 @@
   .mu-mode > * { grid-column: 1 !important; justify-self: stretch !important; text-align: center }
   .mu-undo .ghost, .mu-extras summary { column-gap: 4px; font-size: 13px }
   .mu-extras:has(.mu-undo) summary { margin-left: 0; justify-content: start; max-width: calc(100% - 146px); text-align: left }
+}
+
+.mu-sound { --eq-height: clamp(200px, 36svh, 380px); --sg-start: var(--balance-line); position: relative; margin-top: 4px }
+.mu-sound > svg { position: absolute }
+.mu-sound-key { display: flex; justify-content: flex-end; gap: 22px; font-size: 14px; font-weight: 600; color: var(--muted) }
+.mu-sound-key span { display: flex; align-items: center; gap: 7px }
+.mu-sound-key span::before { content: ''; width: 18px; border-top: 1.5px dashed }
+.mu-sound-key span + span { color: var(--fg) }
+.mu-sound-key span + span::before { width: 26px; height: 3px; border: 0; border-radius: 2px; background: linear-gradient(90deg, var(--balance-line), var(--mint-line)) }
+@media (max-width: 900px) {
+  .mu-sound { --eq-height: clamp(150px, 24svh, 240px) }
+  .mu-sound-key { justify-content: center; margin-block: 6px 10px; font-size: 13px }
 }

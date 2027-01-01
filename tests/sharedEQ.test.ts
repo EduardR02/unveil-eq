@@ -330,7 +330,7 @@ test('answers are the same for everyone, and only you see which are yours', asyn
     expect(c.set).toBeNull()
   }
   const [shown] = (await stranger.list(other)).eqs
-  expect(shown).toEqual({ id, name: 'Warm', by: '', model: other, published: shown.published, tries: 1, likes: 1, graph: shown.graph })
+  expect(shown).toEqual({ id, name: 'Warm', by: '', model: other, published: shown.published, tries: 1, likes: 1, graph: shown.graph, diamond: expect.any(String) })
   expect(ids(await author.mine()).toSorted()).toEqual([id, elsewhere.id].toSorted())
   expect(await fan.mine()).toEqual([])
   expect(await stranger.mine()).toEqual([])

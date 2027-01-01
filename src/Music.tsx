@@ -133,7 +133,7 @@ function BroadPresets({ panels, onChoose }: { panels: HTMLDivElement | null; onC
         setOpen(!open)
         if (!open) reveal('mu-presets')
       }}>
-        Browse presets <Icon name="chevron" size={16} />
+        Preset ranges <Icon name="chevron" size={16} />
       </button>
     </div>
     {panels && createPortal(<div id="mu-presets" hidden={!open}>

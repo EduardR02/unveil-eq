@@ -11,7 +11,7 @@
     "build:cloud": "bun run check && bun site.ts --build --cloud",
     "check": "tsc --noEmit",
     "test": "bun test tests",
-    "headphones": "bun scripts/headphones.ts"
+    "headphones": "bun scripts/headphones.ts && bun scripts/listDiamond.ts"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^5.2.6",

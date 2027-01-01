@@ -1,9 +1,11 @@
 import { expect, spyOn, test } from 'bun:test'
 import { correctionFor, diamond, diamondModels, diamondTarget } from '../src/diamond'
-import { index, type Curve } from '../src/grid'
+import { add, flat, hz, index, type Curve } from '../src/grid'
 import { alignedResponse, parseMeasurement } from '../src/measurement'
 import { fresh } from '../src/session'
+import { carryOver, graphFor, graphOf, graphPoints, pack, packDiamond, toGraph, type SharedEQ } from '../src/sharedEQ'
 import { triedCurve, tryHeadphone } from '../src/sharedSession'
+import { measured } from '../worker/eqs'
 
 // Hz and dB from AutoEq 7ae0f56, measurements/oratory1990/data/over-ear. Straight
 // lines between these points stay within 0.3 dB of the full measurements.
@@ -27,6 +29,29 @@ const samples: Record<string, string> = {
 
 const csv = (name: string) => ['frequency,raw', ...samples[name].trim().split(/\s+/)].join('\n')
 const target = diamondTarget('oratory1990/over-ear')!
+
+test('the list draws an EQ for other headphones about as it plays on yours', async () => {
+  const lines = (await Bun.file(new URL('../worker/diamond.txt', import.meta.url)).text()).split(/\r?\n/)
+  const names = (await Bun.file(new URL('../public/autoeq.txt', import.meta.url)).text()).trim().split(/\r?\n/)
+  // Run bun scripts/listDiamond.ts after a change to the models or to Diamond.
+  expect(lines.map(line => line.length)).toEqual(names.map(name => measured(name) ? (graphPoints + 1) / 2 : 0))
+  const [from, to] = [other, nano].map(name => {
+    const curve = correctionFor(parseMeasurement(csv(name)).map((db, i) => target(i) - db)), saved = lines[names.indexOf(name)]
+    const made = packDiamond(curve)
+    for (let i = 0; i < made.length; i++) expect(Math.abs(made.charCodeAt(i) - saved.charCodeAt(i))).toBeLessThanOrEqual(1)
+    return curve
+  })
+  const warm = flat().map((_, i) => 5 / (1 + (hz(i) / 120) ** 2))
+  const eq: SharedEQ = { model: other, start: 'none', base: null, preference: pack(add(from, warm)), manual: [{ type: 'PK', freq: 3000, gain: -3, q: 2 }] }
+  const row = { id: '', name: '', by: '', model: other, published: 0, tries: 0, likes: 0, graph: graphOf(eq), diamond: packDiamond(from) }
+  const plays = toGraph(carryOver(eq, nano, from, to)), off = (graph: number[]) => Math.max(...graph.map((tenths, i) => Math.abs(tenths - plays[i]))) / 10
+  expect(off(graphFor(row, packDiamond(to)))).toBeLessThan(1.5)
+  expect(off(row.graph)).toBeGreaterThan(4)
+  // On the same model, and without a measurement of either, it's as published.
+  expect(graphFor(row, row.diamond).every((tenths, i) => tenths === row.graph[i])).toBe(true)
+  expect(graphFor(row)).toEqual(row.graph)
+  expect(graphFor({ ...row, diamond: undefined }, packDiamond(to))).toEqual(row.graph)
+})
 
 test('an Ananda Nano can sound like an HD 600 without EQ', async () => {
   const local = spyOn(globalThis, 'fetch').mockImplementation(async input => {

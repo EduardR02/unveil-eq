@@ -78,7 +78,7 @@ function useSweepMarks({ marks, strengths, fixed, picked, setPicked, pairSuggest
     setPicked(next)
   }
 
-  const guidance = !count ? <>With real music, some of these might be a bit too much. <strong>Select one or more dots or marks below</strong> to turn them down.</>
+  const guidance = !count ? <>Some peaks and dips come from your own ears, and the sweep flattens those too. <strong>Select a dot or a mark below</strong> to hear how much to keep.</>
     : !ready ? 'Choose music above to hear your changes in the full mix.'
     : off ? <>Choose <strong>Turn on</strong> to restore saved strengths, or adjust them while you listen.</>
     : <>Choose <strong>Adjust strength</strong> to compare amounts in the full mix.</>
@@ -244,7 +244,7 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, 
           : layer === 'preference' ? 'Showing Balance and Fine tune only (playback is still the full EQ).'
           : layer === 'manual' ? 'Adjusting a range doesn’t change your manual filters.'
           : layer === 'correction' ? `Range adjustments don’t alter your ${hasBase ? 'starting EQ' : 'sweep corrections'}.`
-          : 'Drag across the graph to hear just that part.'}</small>}
+          : 'Drag the top handle to shift the range.'}</small>}
     </div>
     <div className="ft-info">
       {before && <div className="ft-legend">
@@ -375,12 +375,14 @@ export function FineTune({ onRangeChange, onSoloPreview, onTry, upperHz, setLaye
       }}>{layerNames[key]}</button>)}
   </div>
 
-  return <section className="ft" aria-label="Fine tune" data-layer={layer} data-review={!!sweep || undefined} data-solo={solo || undefined}>
+  return <section className="ft" aria-label="Fine tune" data-layer={layer} data-review={!!sweep || undefined} data-solo={solo || undefined} data-demo={demo.running || undefined}>
     {sweep ? <p className="ft-guidance"><strong className="lead">Is any correction too strong?</strong> {sweep.guidance}</p>
       : <div className="ft-guidance">
         <strong className="lead">Does anything still sound off?</strong>
         {demo.part && demo.running && <Spoken lines={scripts[demo.part].lines} />}
-        <button className="ghost sw-examples is-alone" onClick={demo.running ? demo.end : () => {
+        <button className="ghost sw-examples is-alone" data-demo onClick={event => {
+          if (demo.running) return demo.end()
+          if (event.detail > 1) return // The second half of a double click on Skip.
           demo.replay()
           reveal('ft-graph')
         }}>{demo.running ? 'Skip demo' : 'Replay demo'}</button>

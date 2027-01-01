@@ -2,45 +2,54 @@
 .fd { container: demo / size; pointer-events: none; cursor: default; --top: 46px }
 .fd[data-on] { pointer-events: auto }
 /* The real graph makes room once the demo runs. Only the lines and frequencies stay. */
-.ft-track > :is(.ft-window, .ft-guide, .mf-point, .eq-spectrum), .ft-track .eq-grid > svg { transition: opacity .3s }
+.ft-track > :is(.ft-window, .ft-guide, .mf-point, .eq-spectrum), .ft-track .eq-grid > svg { transition: opacity .25s, visibility .25s }
+.ft[data-demo] .ft-track > :is(.ft-window, .ft-guide, .mf-point), .ft[data-demo] .ft-track .eq-grid > svg { will-change: opacity }
 .ft-track:has(.fd[data-on]) {
   > :is(.ft-window, .ft-guide, .mf-point, .eq-spectrum), .eq-grid > svg { opacity: 0; visibility: hidden }
   .eq-gain:not(.eq-zero) span { visibility: hidden }
 }
-.ft:has(.fd[data-on]) .ft-info { visibility: hidden }
+.ft[data-demo] :is(.ft-info, .ft-side small) { visibility: hidden }
 /* As in Sweep, the page’s own question steps back behind the sentence in the picture. */
-.ft:has(.fd[data-on]) .lead { color: var(--muted); opacity: .55; font-weight: 500 }
+.ft[data-demo] .lead { color: var(--muted); opacity: .55; font-weight: 500 }
 
 .fd .sd-frame { inset: calc(-1 * var(--top)) -12px -40px -56px }
 .fd .sd-label { left: auto; right: 14px; transform: translateY(-50%) }
+/* Its rounded clip needs a layer, and making one just as the demo appears takes ten frames. */
+.fd .sd-label i { will-change: transform }
 .fd .sd-say { bottom: 57%; right: 43%; left: -44px; --say: clamp(20px, min(3.5cqw, 17cqh), 46px) }
 .ft .fd .sd-lines p { font-size: inherit }
-.fd .sd-buttons { position: absolute; top: 62%; right: 43%; height: auto; margin: 0 }
-.fd .sd-buttons > span { opacity: .004; transition: opacity .25s }
-.fd .sd-buttons > span[data-on] { opacity: 1 }
+/* The two views of the page, as they are above the graph. */
+.fd .sd-buttons { position: absolute; top: 64%; right: 43%; display: flex; gap: 6px; height: auto; margin: 0; opacity: .004; transition: opacity .25s }
+.fd .sd-buttons[data-on] { opacity: 1 }
 
-.fd-music, .fd-music canvas, .fd-curve, .fd-curve > div, .fd-range div, .fd-curve svg { position: absolute; inset: 0; width: 100%; height: 100% }
+.fd-music, .fd-music canvas, .fd-curve, .fd-curve div, .fd-curve svg, .fd-window, .fd-window :is(div, .fd-tint), .fd-review, .fd-review > div, .fd-correction > div { position: absolute; inset: 0; width: 100%; height: 100% }
 .fd-music { filter: var(--spectrum) }
 .fd-curve { color: var(--fine-line) }
 .fd-curve svg { overflow: visible }
 .fd-curve polyline { stroke-width: 2.5; stroke-linejoin: round }
-.fd-range { clip-path: inset(0 0 0 var(--lo)) }
-.fd-range > div { overflow: clip }
-.fd-review { color: var(--mint-line) }
+.fd-part { overflow: clip }
+.fd-part div { overflow: clip }
+.fd-heard { color: var(--fg) }
 .fd-before { color: var(--muted) }
 .fd-before polyline { stroke-width: 1.5; stroke-dasharray: 4 4 }
+.fd-correction .fd-curve { color: var(--mint-line) }
+.fd-review span { position: absolute; left: 2px; top: calc(50% + 10px); font-size: 13px; line-height: 18px; font-weight: 650; color: var(--fg) }
+.fd-review span + span { margin-top: 20px; color: var(--mint) }
 
-.fd-window { position: absolute; inset: 0 calc(100% - var(--hi)) 0 var(--lo); color: var(--fine-line) }
-.fd-window :is(div, .fd-tint) { position: absolute; inset: 0 }
-.fd-window .fd-tint { top: -16px; transform-origin: left; border-top: 1.5px solid; background: linear-gradient(color-mix(in srgb, currentColor 26%, transparent), color-mix(in srgb, currentColor 8%, transparent)) }
+.fd-window { color: var(--fine-line) }
+.fd-window .fd-tint { top: -16px; height: auto; transform-origin: left; border-top: 1.5px solid; background: linear-gradient(color-mix(in srgb, currentColor 26%, transparent), color-mix(in srgb, currentColor 8%, transparent)) }
 .fd-rim { position: absolute; inset: -16px auto 0 -1px; width: 1.5px; background: currentColor }
 .fd-rim::after { content: ''; position: absolute; left: 50%; top: 78%; width: 14px; height: 40px; border-radius: 99px; background: linear-gradient(var(--bg), var(--bg)) center / 2px 14px no-repeat currentColor; transform: translate(-50%, -50%) }
 .fd-grip { position: absolute; left: 0; top: -16px; width: 38px; height: 20px; border-radius: 99px; transform: translate(-50%, -50%); --bar: linear-gradient(var(--bg), var(--bg)); background: var(--bar) 16px center / 2px 10px no-repeat, var(--bar) 20px center / 2px 10px no-repeat currentColor }
 
 /* As tall as the graph, so a gain is a share of its height. */
-.fd-review i { position: absolute; inset-block: 0; width: 0; transform-origin: 0 0; will-change: transform }
-.fd-review b { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; border: 2.5px solid var(--mint-line); border-radius: 50%; background: var(--bg); outline: 2px solid var(--bg); transition: background-color .2s }
-.fd-review [data-picked] b { background: var(--mint-fill) }
+:is(.fd-dot, .fd-ear) { position: absolute; inset-block: 0; width: 0; transform-origin: 0 0; will-change: transform, opacity }
+.fd-dot b { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; border: 2.5px solid var(--mint-line); border-radius: 50%; background: var(--bg); outline: 2px solid var(--bg); transition: background-color .15s }
+.fd-dot[data-picked] b { background: var(--mint-fill) }
+/* Beyond the peak or dip it belongs to. */
+.fd-ear { color: var(--balance) }
+.fd-ear svg { position: absolute; left: -13px; top: -34px }
+.fd-ear[data-dip] svg { top: 8px }
 
 .ft-track { scroll-margin: calc(var(--header-height) + 60px) 50px }
 @media (max-width: 760px) {
@@ -49,7 +58,8 @@
   .fd .sd-frame { inset-inline: -44px -12px; bottom: -36px }
   .fd .sd-label { right: 2px }
   .fd .sd-say { bottom: 60%; right: 44%; left: -36px; --say: clamp(16px, min(7cqw, 9.4cqh), 30px) }
-  .fd .sd-buttons { right: 44% }
-  .fd .sd-buttons > span { height: 38px; min-width: 0; padding: 0 12px; font-size: 13.5px }
+  .fd .sd-buttons { top: 58%; right: 44%; flex-direction: column; align-items: flex-end; gap: 5px }
+  .fd .sd-buttons > span { height: 36px; min-width: 0; padding: 0 12px; font-size: 13.5px }
   .fd .sd-buttons svg { display: none }
+  .fd-review span { font-size: 12px }
 }

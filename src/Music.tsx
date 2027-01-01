@@ -932,8 +932,8 @@ export function Music({ session, update, correction, rawPreference, compensation
   return <div className="mu" data-fine={fine || undefined} data-short={short || undefined} onBlurCapture={() => { pointerButton.current = null }}
     onClickCapture={e => {
       pointerButton.current = e.detail ? (e.target as Element).closest('button') : null
-      // Using anything here ends the demo, so it never plays beside something real.
-      if ((e.target as Element).closest('button, a, input, select, label')) demo.end()
+      // Using anything here ends the demo, so it never plays beside something real. Its own button does that by itself.
+      if ((e.target as Element).closest('button:not([data-demo]), a, input, select, label')) demo.end()
     }}>
     <div className="mu-screen" data-trying={trying || undefined}>
     <header className="stage-head" data-refining={refining || undefined}>

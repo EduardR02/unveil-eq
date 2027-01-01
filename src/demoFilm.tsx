@@ -18,7 +18,9 @@ type Stage<Moment, Places, Part extends string> = {
   /** What only changes now and then, and what is drawn on every frame while it moves. */
   change: (now: Moment) => void; draw: (now: Moment) => void
   /** How much of the stage has to be on the screen before it starts. */
-  share?: number; begin?: () => void; finish: () => void
+  share?: number
+  /** Waits until the page and the first picture are drawn, so nothing is missed while a new browser gets ready. */
+  settle?: boolean; begin?: () => void; finish: () => void
 }
 
 export const shift = ([x, y = 0]: number[]) => ({ transform: `translate(${100 * x}%, ${100 * y}%)` })
@@ -65,14 +67,20 @@ function sparse(all: number[][], first: number, last: number, tolerance: number)
 export function film<Moment extends { line: number }, Places, Part extends string>({ length, lines, moment }: Script<Moment>,
   tracks: Record<Part, Track<Moment, Places>>, scene: (now: Moment) => string, pose: (now: Moment) => number | string) {
   const names = Object.keys(tracks) as Part[]
-  let sampled: Moment[] | undefined
-  const samples = () => sampled ??= Array.from({ length: Math.round(length * rate) + 1 }, (_, i) => moment(i / rate))
+  let sampled: { all: Moment[]; scenes: string[]; poses: (number | string)[] } | undefined
+  function samples() {
+    if (sampled) return sampled
+    const all = Array.from({ length: Math.round(length * rate) + 1 }, (_, i) => moment(i / rate))
+    return sampled = { all, scenes: all.map(scene), poses: all.map(pose) }
+  }
 
-  return function run({ parts, stage, bar, said, measure, watch = [], change, draw, share, begin, finish }: Stage<Moment, Places, Part>) {
+  return function run({ parts, stage, bar, said, measure, watch = [], change, draw, share, settle, begin, finish }: Stage<Moment, Places, Part>) {
     const calm = matchMedia('(prefers-reduced-motion: reduce)')
     let places: Places, film: Animation | undefined
     // One animation for each part at a time. With more, browsers don't move them off the main thread.
     let paths: { node: HTMLElement; found: ReturnType<typeof stretches>; at: number; running?: Animation }[] = []
+    let planned: typeof paths | undefined
+    const plan = (): typeof paths => names.map(part => ({ node: parts[part]!, found: stretches(samples().all, tracks[part], places), at: -1 }))
     let seconds = 0, shown = '', drawn: number | string = NaN, line = -1, timer = 0, frame = 0, seen = false, begun = false
 
     function set(now: Moment) {
@@ -97,10 +105,31 @@ export function film<Moment extends { line: number }, Places, Part extends strin
       paths = []
       film?.cancel()
       film = undefined
+      planned = undefined
+    }
+    /** Starts once frames have come without a gap for a moment. */
+    function ready() {
+      const began = performance.now()
+      let calmSince = began, last = began
+      settle = false
+      set(moment(seconds))
+      rest(moment(seconds))
+      // A bar that ends between two pixels inside the label's round shape is drawn in a way of its own.
+      bar.style.transform = 'scaleX(.0137)'
+      // Each part gets its layer now, not when it first moves.
+      for (const part of names) parts[part]!.style.willChange = Object.keys(tracks[part].style(tracks[part].values(moment(0), places))).join()
+      planned = plan()
+      frame = requestAnimationFrame(function wait(now) {
+        if (now - last > 25) calmSince = now
+        last = now
+        if (now - calmSince < 100 && now - began < 1500) frame = requestAnimationFrame(wait)
+        else play()
+      })
     }
     function play() {
       rest(moment(seconds))
-      paths = names.map(part => ({ node: parts[part]!, found: stretches(samples(), tracks[part], places), at: -1 }))
+      paths = planned ?? plan()
+      planned = undefined
       film = bar.animate([{ transform: 'scaleX(0)' }, { transform: 'none' }], { duration: length * 1000, fill: 'both' })
       film.currentTime = seconds * 1000
       film.onfinish = () => finish()
@@ -108,8 +137,8 @@ export function film<Moment extends { line: number }, Places, Part extends strin
     }
     // Sleeps until the next thing happens. Only what has to be drawn keeps it awake, on every frame of the screen.
     function follow() {
-      const t = Number(film!.currentTime) / 1000, all = samples(), now = Math.min(all.length - 1, Math.floor(t * rate + .01))
-      const drawing = pose(all[now]) !== pose(all[Math.min(all.length - 1, now + 2)])
+      const t = Number(film!.currentTime) / 1000, { all, scenes, poses } = samples(), now = Math.min(all.length - 1, Math.floor(t * rate + .01))
+      const drawing = poses[now] !== poses[Math.min(all.length - 1, now + 2)]
       let due = length
       set(drawing ? moment(t) : all[now])
       for (const path of paths) {
@@ -127,7 +156,7 @@ export function film<Moment extends { line: number }, Places, Part extends strin
         frame = requestAnimationFrame(follow)
         return
       }
-      const next = all.findIndex((later, i) => i > now && (pose(later) !== pose(all[now]) || scene(later) !== shown))
+      const next = scenes.findIndex((later, i) => i > now && (poses[i] !== poses[now] || later !== shown))
       timer = window.setTimeout(follow, Math.max(1, (Math.min(due, next < 0 ? length : next / rate) - t) * 1000))
     }
     function rest(now: Moment) {
@@ -155,7 +184,7 @@ export function film<Moment extends { line: number }, Places, Part extends strin
       }
       if (calm.matches) {
         if (seen) show(moment(seconds).line)
-      } else if (seen) play()
+      } else if (seen) settle ? ready() : play()
       else rest(moment(seconds))
     }
     places = measure()

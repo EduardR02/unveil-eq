@@ -174,7 +174,7 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
       <button onClick={retry}>Try again</button>
     </div>}
     <div hidden={!sweeping}>
-      <Sweep active={active && sweeping} {...{ session, update, base, go, open }} />
+      <Sweep active={active && sweeping} shown={shown && sweeping} {...{ session, update, base, go, open }} />
     </div>
     <div hidden={!listening}>
       <Music active={active && listening} {...{ shown, update, compare, comparison, go, rawPreference, compensation, preferred, muted, setSweep, onHeard, published }} tryEQs={openEQ && (() => openEQ())}

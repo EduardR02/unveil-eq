@@ -16,15 +16,14 @@ type Moment = ReturnType<typeof moment>
 type Places = Record<Control | 'rest', [x: number, y: number]> // As shares of the stage.
 type Track = { values: (now: Moment, places: Places) => number[]; tolerance: number; style: (values: number[]) => { transform?: string; opacity?: string } }
 const shift = ([x, y = 0]: number[]) => ({ transform: `translate(${100 * x}%, ${100 * y}%)` })
-const drawnTo = (now: Moment) => now.looping ? spot.hi + 0.02 : now.x
 const louder = (now: Moment) => Math.min(1, Math.max(0, (loudness(now.x, now.jump) - 0.2) / 0.5))
 const dotSize = (now: Moment) => (13 + 15 * louder(now)) / 28
 const marked = (now: Moment) => Math.max(0, now.marked - spot.lo) / (spot.hi - spot.lo)
 const tracks = {
   stage: { values: now => [now.shown], tolerance: .004, style: ([opacity]) => ({ opacity: String(opacity) }) },
   // A window over the line opens to the right while the line itself stays where it is.
-  reveal: { values: now => [drawnTo(now) - 1], tolerance: .0002, style: shift },
-  trace: { values: now => [1 - drawnTo(now)], tolerance: .0002, style: shift },
+  reveal: { values: now => [now.drawn - 1], tolerance: .0002, style: shift },
+  trace: { values: now => [1 - now.drawn], tolerance: .0002, style: shift },
   head: { values: now => [now.x, height(loudness(now.x, now.jump)) / 100], tolerance: .0005, style: shift },
   dot: { values: now => [dotSize(now)], tolerance: .004, style: ([size]) => ({ transform: `scale(${size})` }) },
   halo: { values: now => [dotSize(now), .22 * louder(now)], tolerance: .004, style: ([size, opacity]) => ({ transform: `scale(${size})`, opacity: String(opacity) }) },

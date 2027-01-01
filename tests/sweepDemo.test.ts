@@ -17,8 +17,11 @@ test('the demo marks the jump, loops it and evens it out', () => {
   }
   expect(moment(9.69).x).toBeGreaterThan(spot.hi)
   const middle = (spot.lo + spot.hi) / 2, end = moment(length)
-  expect(loudness(middle, 1) - loudness(0.3, 1)).toBeGreaterThan(0.35)
-  expect(Math.abs(loudness(middle, end.jump) - loudness(spot.hi + 0.06, end.jump))).toBeLessThan(0.02)
+  expect(loudness(middle, 1) - loudness(0.385, 1)).toBeGreaterThan(0.35)
+  // The rise is gradual, stays up around the spot and is still there at the end.
+  for (const x of [0.385, 0.5, spot.lo - 0.03, spot.hi + 0.03]) expect(loudness(x, end.jump) - loudness(0, 0)).toBeGreaterThan(0.12)
+  expect(loudness(1, 0)).toBeLessThan(loudness(0.5, 0) - 0.15)
+  expect(Math.abs(loudness(middle, end.jump) - loudness(spot.hi + 0.025, end.jump))).toBeLessThan(0.02)
 })
 
 test('every sentence gets its turn, and its still picture belongs to it', () => {

@@ -2,7 +2,7 @@ import type { Picture } from './graphics'
 import { clock } from './motion'
 import * as ribbon from './ribbonWave'
 import { balance, fan, fragment } from './sheets'
-import { awayAt, elsewhere, sharp, sheetsAt, songs, songStoryTimes as T, steps, you } from './songStoryShapes'
+import { awayAt, ease, elsewhere, playlist, sharp, songsAt, songStoryTimes as T, steps, you } from './songStoryShapes'
 
 // There is only one program per surface. Compiling it and waiting for the driver never blocks the audio UI.
 export function render(canvas: OffscreenCanvas, picture: Picture, start: number, lost: () => void) {
@@ -36,9 +36,9 @@ export function render(canvas: OffscreenCanvas, picture: Picture, start: number,
       const on = Math.min(1, time / 3)
       gl.uniform3f(pose, spread, 2 * Math.PI * time / 7, on * on * (3 - 2 * on))
     } else if (time === start) {
-      const { match, rise, all, warm, harsh, dim } = sheetsAt(time), [a, b] = awayAt(time)
-      gl.uniform4f(amount, 1 - match, all, warm, harsh)
-      gl.uniform4f(opacity, rise, dim, dim, 1)
+      const [first, second, third] = songsAt(time), [a, b] = awayAt(time)
+      gl.uniform4f(amount, 1 - ease(time, T.move + 0.8, T.move + 2.3), first.amount, second.amount, third.amount)
+      gl.uniform4f(opacity, ease(time, T.headphones + 1, T.headphones + 1.5), first.level, second.level, third.level)
       gl.uniform3f(pose, a, b, time * 1.5)
     } else gl.uniform3f(pose, 0, 0, time * 1.5)
     gl.clear(gl.COLOR_BUFFER_BIT)
@@ -54,7 +54,8 @@ export function render(canvas: OffscreenCanvas, picture: Picture, start: number,
       for (let i = 0; i <= steps; i++) {
         const j = 4 * i, k = row + j
         data[j] = you[i]; data[j + 1] = elsewhere[0][i]; data[j + 2] = elsewhere[1][i]
-        data[k] = sharp[i]; data[k + 1] = songs.dull[i]; data[k + 2] = songs.warm[i]; data[k + 3] = songs.harsh[i]
+        data[k] = sharp[i]
+        for (let n = 0; n < playlist.length; n++) data[k + 1 + n] = playlist[n].shape[i]
       }
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, steps + 1, 2, 0, gl.RGBA, gl.FLOAT, data)
     }

@@ -20,7 +20,7 @@
 .sd-spot { stop-color: var(--spot); transition: stop-color .3s }
 .sd[data-even] { --spot: var(--mint-line) }
 .sd[data-looping]:not([data-even]) .sd-trace { mask-image: linear-gradient(90deg, #0006 calc(var(--lo) - 1.5%), #000 var(--lo), #000 var(--hi), #0006 calc(var(--hi) + 1.5%)) }
-.sd-volume { position: absolute; left: 0; top: 73%; font-size: 13px; font-weight: 600; line-height: 16px; color: var(--muted) }
+.sd-volume { position: absolute; left: 0; top: 82%; font-size: 13px; font-weight: 600; line-height: 16px; color: var(--muted) }
 .sd-band { position: absolute; inset-block: 0; left: var(--lo); right: calc(100% - var(--hi)); color: var(--spot); transition: color .3s }
 .sd-band :is(i, div) { position: absolute; inset: 0 }
 .sd-band .sd-rim { width: 2px; background: currentColor }

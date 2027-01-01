@@ -2,11 +2,11 @@
 // They are drawn to be read at a glance, not measured. One unit is the height of the picture.
 
 /** When things happen, in seconds. */
-export const songStoryTimes = { listener: 0.5, headphones: 3.7, move: 7.4, one: 11.1, any: 14.7, other: 19.7, choose: 23.6, rest: 25 }
+export const songStoryTimes = { listener: 0.5, headphones: 3.7, move: 7.4, one: 11.1, any: 14.7, other: 19.7, more: 22.4, choose: 25.2, rest: 26.6 }
 const T = songStoryTimes
 /** From when to when anything but the sheets and records moves. */
 export const moves = [[0, T.listener + 1.2], [T.headphones - 0.15, T.headphones + 1.5], [T.move, T.move + 2.4], [T.one - 0.2, T.one + 1.2],
-  [T.any, T.any + 2.4], [T.other - 0.9, T.other + 1.2], [T.choose, T.choose + 0.9]] as const
+  [T.any, T.any + 2.4], [T.other - 0.9, T.other + 1.2], [T.more, T.more + 1.2], [T.choose, T.choose + 0.9]] as const
 
 export const ease = (t: number, a: number, b: number) => { const x = Math.min(1, Math.max(0, (t - a) / (b - a))); return x * x * x * (x * (6 * x - 15) + 10) }
 export const mix = (a: number, b: number, p: number) => a + (b - a) * p
@@ -15,15 +15,6 @@ export const mix = (a: number, b: number, p: number) => a + (b - a) * p
 export function awayAt(t: number) {
   const first = ease(t, T.any, T.any + 0.6), second = ease(t, T.any + 1.8, T.any + 2.4), home = ease(t, T.other - 0.9, T.other - 0.3)
   return [first * (1 - second), second * (1 - home)]
-}
-
-export function sheetsAt(t: number) {
-  const all = ease(t, T.choose, T.choose + 0.9)
-  return {
-    match: ease(t, T.move + 0.8, T.move + 2.3), rise: ease(t, T.headphones + 1, T.headphones + 1.5),
-    all, dim: 1 - 0.38 * all, warm: ease(t, T.other + 0.5, T.other + 1.2),
-    harsh: ease(t, T.one + 0.4, T.one + 1.2) * (1 - ease(t, T.other, T.other + 0.6) * (1 - all)),
-  }
 }
 
 export const steps = 150
@@ -44,8 +35,18 @@ export const elsewhere = [
   shape(x => -0.07 * bump(x, 0.18, 0.07) + 0.09 * bump(x, 0.36, 0.06) - 0.07 * bump(x, 0.6, 0.06) + 0.05 * bump(x, 0.9, 0.05)),
 ]
 /** What each song adds: a harsh recording, a lot of bass, hardly any high notes. One thing each, so they can lie on top of each other. */
-export const songs = {
-  harsh: shape(x => 0.42 * bump(x, 0.77, 0.03) + 0.16 * bump(x, 0.88, 0.022)),
-  warm: shape(x => 0.24 * bump(x, 0.17, 0.075)),
-  dull: shape(x => 0.05 * bump(x, 0.18, 0.08) - 0.26 * ease(x, 0.52, 0.8)),
+export const playlist = [
+  { at: T.one, tone: 'pink', phase: 4, shape: shape(x => 0.42 * bump(x, 0.77, 0.03) + 0.16 * bump(x, 0.88, 0.022)) },
+  { at: T.other, tone: 'balance', phase: 2, shape: shape(x => 0.24 * bump(x, 0.17, 0.075)) },
+  { at: T.more, tone: 'balance', phase: 0, shape: shape(x => 0.05 * bump(x, 0.18, 0.08) - 0.26 * ease(x, 0.52, 0.8)) },
+]
+
+/** Earlier songs move up and get quieter. At the end all are alike. */
+export function songsAt(t: number) {
+  const all = ease(t, T.choose, T.choose + 0.9)
+  return playlist.map(({ at }, i) => {
+    let after = 0
+    for (let j = i + 1; j < playlist.length; j++) after += ease(t, playlist[j].at, playlist[j].at + 0.8)
+    return { after, level: mix(mix(1, 0.3, Math.min(1, after)), 0.8, all), amount: ease(t, at + 0.4, at + 1.2) }
+  })
 }

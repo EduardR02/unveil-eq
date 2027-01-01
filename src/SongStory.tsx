@@ -9,7 +9,7 @@ import { hd600 } from './HD600'
 import { hd800 } from './HD800'
 import { headphoneFamily } from './headphoneFamily'
 import { hifiMan } from './HiFiMan'
-import { awayAt, ease, elsewhere, mix, moves, sharp, sheetsAt, songs, songStoryTimes as T, steps, theirs, you, type Shape } from './songStoryShapes'
+import { awayAt, ease, elsewhere, mix, moves, playlist, sharp, songsAt, songStoryTimes as T, steps, theirs, you, type Shape } from './songStoryShapes'
 import { wh1000xm } from './WH1000XM'
 import './song-story.css'
 
@@ -23,12 +23,12 @@ function firstTime() {
 
 // The headline tells the story, always in two rows. Each line comes once the picture has begun to change, and stays while it holds.
 const lines: { at: number; text: [string, string] }[] = [
-  { at: 0, text: ['Different people', 'prefer different sounds'] },
+  { at: 0, text: ['Even when music sounds', 'natural, tastes differ'] },
   { at: T.headphones, text: ['Your headphones may not', 'sound the way you like'] },
   { at: T.move, text: ['In Balance, move', 'the slider until they do'] },
   { at: T.one, text: ['But one song can', 'give you the wrong idea'] },
   { at: T.any, text: ['Those cymbals might sound', 'harsh on any headphones'] },
-  { at: T.other, text: ['Check another song before', 'you turn down the highs'] },
+  { at: T.other, text: ['Try other songs.', 'Do you still hear it?'] },
 ]
 /** Which line is told. After the last one, the headline that stays. */
 const lineAt = (t: number) => t >= T.choose + 0.35 ? lines.length : lines.findLastIndex(({ at }) => t >= at + 0.35)
@@ -54,8 +54,6 @@ function Listener({ tone, long }: { tone: string; long?: boolean }) {
   </svg>
 }
 
-// From back to front, with how far each moves up when all of them are in sight.
-const discs = [{ up: 116, tone: 'var(--balance-line)' }, { up: 58, tone: 'var(--balance-line)' }, { up: 0, tone: 'var(--pink-line)' }]
 function Disc({ tone }: { tone: string }) {
   return <>
     <circle r="66" fill="var(--disc)" stroke="var(--groove)" strokeWidth="2.5" />
@@ -111,7 +109,6 @@ export function SongStory({ headphones: name, paused, top, children }: { headpho
       put(el, 'opacity', opacity.toFixed(3))
       put(el, 'visibility', opacity > 0.001 ? 'visible' : 'hidden')
     }
-    const starts = [T.choose, T.other, T.one]
     const spins: Animation[] = []
     let visible = false
     function pose(t: number, [a, b]: number[]) {
@@ -126,11 +123,13 @@ export function SongStory({ headphones: name, paused, top, children }: { headpho
       put(headphones.current[0]!, 'transform', on < 1 ? `translateY(${(-46 * unit * (1 - on)).toFixed(2)}px)` : 'none')
       // They turn mint once they sound the way you like.
       put(headphones.current[0]!, '--pads', `${Math.round(100 * ease(t, T.move + 1.5, T.move + 2.4))}%`)
-      const all = ease(t, T.choose, T.choose + 0.9), room = fits[0] * mine + fits[1] * a + fits[2] * b
+      const room = fits[0] * mine + fits[1] * a + fits[2] * b
+      // The song that plays is in front. Those before it move up.
+      const stacked = ease(t, T.other, T.other + 0.8), now = songsAt(t)
       records.current.forEach((el, i) => {
-        const p = ease(t, starts[i], starts[i] + 0.6), out = i === 2 ? ease(t, T.other, T.other + 0.5) * (1 - all) : 0
-        show(el!, p * (1 - out))
-        put(el!, 'transform', `translateY(${(unit * (70 * (1 - p) - 90 * out - all * discs[i].up)).toFixed(2)}px) scale(${mix(room, Math.min(fits[0], 0.78), all).toFixed(4)})`)
+        const p = ease(t, playlist[i].at, playlist[i].at + 0.6)
+        show(el!, p * Math.min(1, 0.35 + 0.8125 * now[i].level))
+        put(el!, 'transform', `translateY(${(unit * (70 * (1 - p) - 58 * now[i].after)).toFixed(2)}px) scale(${mix(room, Math.min(fits[0], 0.78), stacked).toFixed(4)})`)
         if (p && !spins[i]) {
           // The record spins independently of the sleeve's position and size.
           const disc = el!.firstElementChild!, angle = t * 38 + i * 50
@@ -178,7 +177,7 @@ export function SongStory({ headphones: name, paused, top, children }: { headpho
 
       const grow = ease(t, T.headphones, T.headphones + 0.9)
       const left = mix(from.listener, x0, grow)
-      const { match, rise, all, dim, warm, harsh } = sheetsAt(t)
+      const match = ease(t, T.move + 0.8, T.move + 2.3)
 
       // Other headphones have a line of their own. What the song adds stays.
       const elsewhereNow = a + b
@@ -218,10 +217,9 @@ export function SongStory({ headphones: name, paused, top, children }: { headpho
         ctx = sheets2d!
         if (dirty < width) ctx.clearRect(dirty, 0, width - dirty, height)
         dirty = width
-        if (match < 1) sheet(sharp, 1 - match, pink, rise, 0, 0)
-        sheet(songs.dull, all, sky, dim, 0)
-        sheet(songs.warm, warm, sky, dim, 2)
-        sheet(songs.harsh, harsh, pink, 1, 4)
+        if (match < 1) sheet(sharp, 1 - match, pink, ease(t, T.headphones + 1, T.headphones + 1.5), 0, 0)
+        const now = songsAt(t)
+        playlist.forEach(({ shape, tone, phase }, i) => sheet(shape, now[i].amount, tone === 'pink' ? pink : sky, now[i].level, phase))
       }
 
       if (settled && !moving) return
@@ -346,12 +344,12 @@ export function SongStory({ headphones: name, paused, top, children }: { headpho
       {lines.map(({ at, text }, i) => <p key={at} aria-hidden data-on={line === i || undefined}>{text[0]} <span>{text[1]}</span></p>)}
     </div>
     {children}
-    <p className="sr-only">{lines.map(({ text }) => `${text.join(' ')}.`).join(' ')}</p>
+    <p className="sr-only">{lines.map(({ text }) => text.join(' ').replace(/[^?]$/, '$&.')).join(' ')}</p>
     <div className="ss-stage" aria-hidden>
       <canvas ref={behind} />
       <canvas ref={front} />
       <div ref={art} className="ss-art">
-        {discs.map(({ tone }, i) => <div key={i} ref={el => { records.current[i] = el }} className="ss-disc"><svg viewBox="-70 -70 140 140" fill="none" strokeLinecap="round"><Disc tone={tone} /></svg></div>)}
+        {playlist.map(({ tone }, i) => <div key={i} ref={el => { records.current[i] = el }} className="ss-disc"><svg viewBox="-70 -70 140 140" fill="none" strokeLinecap="round"><Disc tone={`var(--${tone}-line)`} /></svg></div>)}
         {sets.map(({ art }, i) => <svg key={i} ref={el => { headphones.current[i] = el }} className="ss-headphones" viewBox="0 0 400 352" fill="none" stroke="#a9b5b4" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">{art}</svg>)}
       </div>
       {['var(--balance-line)', 'var(--mint-line)'].map((tone, i) => <div key={tone} className="ss-listener" ref={el => { people.current[i] = el }}>

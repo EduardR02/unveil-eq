@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Icon } from '../ui'
 import { drift, fluid } from '../motion'
 import { blendEars, earPaths, type EarShape } from './ear'
@@ -26,7 +26,7 @@ const ears: { at: number; shape: EarShape; hearing: Hearing }[] = [
 
 function measured() {
   const data = response(stealth)
-  return { data, peak: treblePeak(data), reach: reachOf(data) }
+  return { data, peak: treblePeak(data), reach: reachOf(data, Array.from({ length: 60 }, (_, i) => momentAt(i / 59 * T.end).hearing)) }
 }
 let ready: ReturnType<typeof measured> | undefined // only once somebody sees it
 
@@ -43,13 +43,14 @@ function momentAt(t: number) {
   return { shape, hearing, line: glide(t, T.line, T.drawn), fan: between(t, T.fan, T.end), peak: between(t, T.peak, T.peak + 0.45), left: between(t, T.second, T.second + 0.5) }
 }
 
-/** What the page is about. `play` tells it from the beginning, otherwise it opens at rest. */
-export function EarStory({ play, over }: { play: boolean; over: () => void }) {
+/** What the page is about. `play` tells it from the beginning, otherwise it opens at rest. Someone's own `title` takes the
+ * headline's place whenever it rests. */
+export function EarStory({ play, over, title }: { play: boolean; over: () => void; title?: string }) {
   const { data, peak, reach } = ready ??= measured(), calm = useStill()
   const [run, setRun] = useState({ from: play && !calm ? 0 : T.end })
   const time = useRef(run.from)
   const [line, setLine] = useState(run.from ? 2 : 0), [resting, setResting] = useState(!!run.from)
-  const rig = useRef<SVGSVGElement>(null)
+  const rig = useRef<SVGSVGElement>(null), corner = useRef<HTMLDivElement>(null)
   const outline = useRef<SVGPathElement>(null), folds = useRef<SVGPathElement>(null), plate = useRef<SVGGElement>(null), cup = useRef<SVGGElement>(null)
 
   // The drawing follows the same clock as the canvas, without React. Only what changed is written.
@@ -80,6 +81,7 @@ export function EarStory({ play, over }: { play: boolean; over: () => void }) {
     if (last?.page === page && last.stage === stage && last.height === height) return last
     const next = layOut(page, stage, height, data, reach), { x, y, width: w, height: h } = next.art
     Object.assign(rig.current!.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px`, transform: next.stacked ? '' : 'scaleX(-1)' })
+    Object.assign(corner.current!.style, { left: `${next.replay.x}px`, top: `${next.replay.y}px` })
     return laid.current = { ...next, page, stage, height }
   }
   function paint(sheet: Sheet) {
@@ -177,7 +179,11 @@ export function EarStory({ play, over }: { play: boolean; over: () => void }) {
   return <>
     <h1>Tune your headphones by ear</h1>
     <p className="sr-only">Headphones are measured on an artificial ear. Your own ears move the peaks and dips in the treble, so you hear them in other places.</p>
-    <div className="st-lead" aria-hidden>{lines.map((text, i) => <p key={text} data-on={i === line || undefined}>{text}</p>)}</div>
+    {title && <p className="sr-only">{title}</p>}
+    <div className="st-lead" aria-hidden>
+      {lines.map((text, i) => <p key={text} data-on={i === line && !(title && resting) || undefined}>{text}</p>)}
+      {title && <p className="st-title" title={title} style={{ '--letters': title.length } as CSSProperties} data-on={resting || undefined}>{title}</p>}
+    </div>
     <div className="st-stage">
       <svg ref={rig} className="sa-rig" viewBox={`${art.left} ${art.top} ${art.width} ${art.height}`} fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <g transform="translate(22 40.7) scale(.78)">
@@ -207,7 +213,7 @@ export function EarStory({ play, over }: { play: boolean; over: () => void }) {
         </g></g></g>
       </svg>
       <canvas ref={canvas} aria-hidden />
-      {resting && !calm && <button type="button" className="st-replay" onClick={() => { setLine(0); setResting(false); setRun({ from: 0 }) }}><Icon name="rewind" size={16} />Replay</button>}
+      <div ref={corner} className="st-corner">{resting && !calm && <button type="button" className="st-replay" onClick={() => { setLine(0); setResting(false); setRun({ from: 0 }) }}><Icon name="rewind" size={16} />Replay</button>}</div>
     </div>
   </>
 }

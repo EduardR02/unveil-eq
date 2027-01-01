@@ -103,12 +103,12 @@ vec2 point(int i) {
   float x = float(i) / float(last);
   vec3 base = texelFetch(samples, ivec2(i,0), 0).xyz;
   float extra = texelFetch(samples, ivec2(i,1), 0)[song];
-  float sway = song == 0 ? 1. : 1. + .07 * sin(x*7. - away.z + float(song-1)*2.);
+  float sway = song == 0 ? 1. : 1. + .07 * sin(x*7. - away.z + float(3-song)*2.);
   float heard = dot(base, vec3(1.,away.xy));
   return vec2(plot.x + x*plot.y, plot.z * (.57 - heard - extra * part * sway));
 }
 vec4 ink(float x) {
-  return vec4(song == 0 || song == 3 ? pink : sky, alpha * min(1.,min(x/.12,(1.-x)/.1)));
+  return vec4(song < 2 ? pink : sky, alpha * min(1.,min(x/.12,(1.-x)/.1)));
 }`
 
 export const fan = { vertex: header + ears + stroke, points: last + 1 }

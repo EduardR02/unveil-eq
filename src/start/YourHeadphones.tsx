@@ -1,14 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { models } from '../baseline'
 import { indexedCatalog, matchModels, type ModelEntry } from '../ModelPicker'
 import { Ribbon } from '../Ribbon'
+import type { Session } from '../session'
 import { keepsNothing } from '../sessions'
 import { startingLabel } from '../startingEQ'
 import { Icon } from '../ui'
 import { limitEQ } from '../upperEQ'
 import { Heard, useHeard } from './Heard'
 import { Picture, pictureOf } from './pictures'
-import type { StartProps } from './Start'
 
 // Well known, and drawn here. Anything else is one search away.
 const known: [name: string, label: string][] = [
@@ -53,7 +53,9 @@ function Search({ choose }: { choose: (name: string) => void }) {
 }
 
 /** The choice of headphones, in place of the start page. */
-export function YourHeadphones({ session, pick, choose: startingEQ, begin, back, covered }: StartProps & { back: () => void }) {
+export function YourHeadphones({ session, pick, startingEQ, next, back, covered }: {
+  session: Session; pick: (name: string) => void; startingEQ: () => void; next: ReactNode; back: () => void; covered: boolean
+}) {
   const { name, base, startingTarget, upperHz } = session
   const [changing, setChanging] = useState(false)
   const heading = useRef<HTMLParagraphElement>(null)
@@ -85,7 +87,7 @@ export function YourHeadphones({ session, pick, choose: startingEQ, begin, back,
       <button type="button" className="st-model" aria-haspopup="dialog" onClick={startingEQ}>
         <Icon name="peak" size={21} />{base.length ? <><span>{startingLabel(session)}</span><small>Change</small></> : <span>Choose a starting EQ <small>(optional)</small></span>}
       </button>
-      <button type="button" className="st-next" onClick={begin}>Start tuning<Icon name="next" size={22} /></button>
+      {next}
     </div>
   </section>
 }

@@ -1,3 +1,4 @@
+import { diamondReference } from './diamond-reference'
 import { clamp } from './grid'
 
 // The recorded demo on Sweep: what it shows at each moment. Everything only depends on the time, so it is the same on
@@ -5,7 +6,7 @@ import { clamp } from './grid'
 
 /** Seconds from the first frame to the last. */
 export const length = 20.2
-/** The jump, and so the marked spot. It is much narrower than the gradual rise before it. */
+/** The jump, and so the marked spot. It is narrow, and stands on the raised part after the gradual rise. */
 export const spot = { lo: 0.62, hi: 0.71 }
 
 /**
@@ -46,10 +47,14 @@ function pass(t: number) {
   return x0 * r*r*(1 + 2*q) + slope[i - 1] * d * q*r*r + x1 * q*q*(3 - 2*q) - slope[i] * d * q*q*r
 }
 
-/** How loud the tone is at `x`: a gradual rise that stays, and the jump at its present size. */
+/**
+ * How loud the tone is at `x`, from 1 to 20 kHz. Good headphones rise towards 3 kHz and stay up for a while, as the
+ * target does here. The slight wobble is normal too. Only the jump, at its present size, is not.
+ */
 export function loudness(x: number, jump: number) {
   const edge = 0.012, inside = smooth((x - spot.lo + edge) / edge / 2) * smooth((spot.hi + edge - x) / edge / 2)
-  return 0.2 + 0.12 * Math.exp(-(((x - 0.3) / 0.13) ** 2)) + 0.5 * jump * inside
+  const normal = 0.1 + 0.0203 * (diamondReference(1000 * 20 ** x) - diamondReference(1000)) + 0.005 * (Math.sin(43 * x + 3) + 0.6 * Math.sin(79 * x + 1))
+  return normal + 0.43 * jump * inside
 }
 
 const period = 1.5, loop = 9.7
@@ -59,7 +64,9 @@ export function moment(t: number) {
     line, looping, held: press.find(({ from, to }) => t >= from && t < to)?.on,
     /** Louder is the answer to a question, so it stays chosen. */
     answered: t >= 13.4,
-    /** Where the tone is, and how far it has drawn the loudness. */
+    /** How far the loudness is drawn. Once the spot is even, the rest of the line shows that only the spot has changed. */
+    drawn: looping ? spot.hi + 0.02 + (0.98 - spot.hi) * ramp(t, 18.5, 19.4) : pass(t),
+    /** Where the tone is. */
     x: looping ? spot.lo - 0.02 + since * (spot.hi - spot.lo + 0.04) : pass(t),
     /** The band starts where the jump did, a little before the press, as it does in the real sweep. */
     marked: t < 8.3 ? 0 : Math.min(looping ? spot.hi : pass(t), spot.hi),

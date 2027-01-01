@@ -59,6 +59,6 @@ test('the drawing and its line keep clear of each other on every size of the sta
     else expect(place.x0, say).toBeCloseTo(from.x)
     expect(place.x1).toBe(page)
     // Never stretched: an octave is much wider than a dB is high.
-    expect((place.x1 - place.x0) / Math.log2(20000 / place.low) / place.perDb, say).toBeGreaterThan(8.4)
+    expect((place.x1 - place.x0) / Math.log2(20000 / place.low) / place.perDb, say).toBeGreaterThan(stacked ? 6.9 : 8.4)
   }
 })

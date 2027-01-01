@@ -35,9 +35,10 @@
 .mu-screen > .mu-strength { margin-top: 16px }
 .mu-strength > .ghost { color: var(--step); padding: 0; justify-self: start; font-weight: 640 }
 .mu-strength strong { color: var(--fg) }
-.mu-strength summary { display: flex; align-items: center; gap: 6px; width: fit-content; color: var(--step); font-weight: 650; cursor: pointer; padding-block: 4px }
-.mu-strength details[open] summary svg { transform: rotate(180deg) }
-.mu-strength details p { margin-top: 10px }
+/* The dialog can be outside .mu-strength. */
+.mu-estimate summary { display: flex; align-items: center; gap: 6px; width: fit-content; color: var(--mint); font-weight: 650; cursor: pointer; padding-block: 4px }
+.mu-estimate[open] summary svg { transform: rotate(180deg) }
+.mu-estimate p { margin-top: 10px }
 .mu-strength[data-compact] { grid-template-columns: auto }
 .mu-strength[data-compact] > .ghost { color: var(--muted); font-weight: 600 }
 .mu-strength[data-compact] > .ghost:hover { color: var(--step); background: transparent }
@@ -354,7 +355,10 @@
   .mu-pair > div { grid-template-columns: minmax(0, 1fr); justify-items: start; align-content: start; gap: 6px; padding: 16px; border-radius: 26px }
   .mu-pair button[data-side] { --node: 60px; grid-row: auto }
   .mu-pair button[data-side]::after { border-radius: 26px }
-  .mu-pair select { width: 100%; font-size: 16px }
+  .mu-pair select { width: 100%; padding-right: 18px; background-position: right center; font-size: 16px }
+  @supports (appearance: base-select) {
+    .mu-pair select { white-space: normal; line-height: 1.2 }
+  }
   .mu-actions button { flex: 1 1 auto }
   .mu-balance .mu-actions button, .mu-complete .mu-actions button, .mu-vote .mu-actions button, .rp .mu-actions button { padding-inline: 14px }
   .mu-balance .mu-actions .primary { min-width: 0 }

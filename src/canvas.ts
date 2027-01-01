@@ -15,10 +15,11 @@ export function watchCanvas(node: Element, measure: () => void, other?: Element)
   size.observe(node)
   if (other) size.observe(other)
   let query: MediaQueryList
-  function watch() {
+  function watch(change?: MediaQueryListEvent) {
     query = matchMedia(`(resolution: ${devicePixelRatio}dppx)`)
     query.addEventListener('change', watch, { once: true })
-    measure()
+    // ResizeObserver already supplies the initial size before the first paint.
+    if (change) measure()
   }
   watch()
   return () => { query.removeEventListener('change', watch); size.disconnect() }

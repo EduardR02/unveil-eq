@@ -936,7 +936,7 @@ export function Music({ session, update, correction, rawPreference, compensation
       // Using anything here ends the demo, so it never plays beside something real. Its own button does that by itself.
       if ((e.target as Element).closest('button:not([data-demo]), a, input, select, label')) demo.end()
     }}>
-    <div className="mu-screen" data-trying={trying || undefined} data-complete={complete || undefined}>
+    <div className="mu-screen" data-trying={trying || undefined}>
     <header className="stage-head" data-refining={refining || undefined}>
       <div className="row wrap mu-title">
         <h1 ref={heading} tabIndex={-1}>{compare ? 'Compare' : fine ? 'Fine tune' : 'Balance'}</h1>
@@ -1033,7 +1033,7 @@ export function Music({ session, update, correction, rawPreference, compensation
       {!unchanged && shown && <BalanceSound session={session} correction={correction} total={beforeRefinement ?? total} />}
       <div className="row mu-decide">
         <div>
-          {!unchanged && audibleMarks.some(Boolean) && <p>If a sweep correction sounds unnatural in music, you can turn it down in Fine tune.</p>}
+          {!unchanged && <p>If something still sounds off{audibleMarks.some(Boolean) && ', or a sweep correction sounds unnatural'}, you can fix it in Fine tune.</p>}
         </div>
         <div className="row mu-actions">
           <button onClick={compareSaved}>Compare</button>

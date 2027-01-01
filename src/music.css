@@ -191,14 +191,11 @@
 
 /* Laid out like the slider before it: words, actions and one quiet line on the same axis.
    Anything optional is a row below them, so it leaves the rest in place. */
-.mu .mu-complete { margin-top: 0 }
-.mu-complete h2 { font-size: clamp(34px, 4vw, 56px); font-weight: 650; letter-spacing: -.05em; line-height: 1.1; outline: none }
-/* The result comes first, and the player that went with the rounds below it. */
-.mu-screen[data-complete] > :not(.stage-head, .mu-complete) { order: 1 }
-.mu-screen[data-complete] > .mu-complete + *, .mu-screen[data-complete] > .stage-head + * { margin-top: 36px }
+.mu .mu-complete { position: relative; margin-top: clamp(12px, 2.2svh, 24px) }
+.mu-complete h2 { font-size: min(9.4vw, clamp(32px, 5.2svh, 52px)); font-weight: 650; letter-spacing: -.05em; line-height: 1.1; outline: none }
 .mu-history { justify-content: center; margin-top: 16px; gap: 4px 16px }
 .mu-history:empty { display: none }
-.mu-options { width: min(100%, 680px); margin: clamp(28px, 4.6svh, 44px) auto 0; text-align: left }
+.mu-options { width: min(100%, 680px); margin: clamp(16px, 2.4svh, 36px) auto 0; text-align: left }
 .mu-option { min-height: 80px; padding-block: 14px; gap: 12px 24px; border-top: 1px solid var(--line) }
 .mu-option p { margin-top: 2px; font-size: 14px }
 .mu-option > button { flex: none; margin-right: -10px; padding-inline: 10px; color: var(--step) }
@@ -389,14 +386,19 @@
   .mu-extras:has(.mu-undo) summary { margin-left: 0; justify-content: start; max-width: calc(100% - 146px); text-align: left }
 }
 
-.mu-sound { --eq-height: clamp(200px, 36svh, 380px); --sg-start: var(--balance-line); position: relative; margin-top: 4px }
+/* The result and where to go from it fit below the player. */
+.mu-sound { --eq-height: clamp(150px, 100svh - 610px, 380px); --sg-start: var(--balance-line) }
+.mu[data-short] .mu-sound { --eq-height: clamp(130px, 100svh - 470px, 380px) }
+.mu-sound .sg { --phones: min(clamp(190px, 20vw, 320px), 1.12 * var(--eq-height)) }
+.mu-sound .sg .eq-graph { padding-bottom: 6px }
 .mu-sound > svg { position: absolute }
-.mu-sound-key { display: flex; justify-content: flex-end; gap: 22px; font-size: 14px; font-weight: 600; color: var(--muted) }
+.mu-sound-key { position: absolute; top: 20px; right: 0; display: flex; gap: 22px; font-size: 14px; font-weight: 600; color: var(--muted) }
 .mu-sound-key span { display: flex; align-items: center; gap: 7px }
 .mu-sound-key span::before { content: ''; width: 18px; border-top: 1.5px dashed }
 .mu-sound-key span + span { color: var(--fg) }
 .mu-sound-key span + span::before { width: 26px; height: 3px; border: 0; border-radius: 2px; background: linear-gradient(90deg, var(--balance-line), var(--mint-line)) }
 @media (max-width: 900px) {
-  .mu-sound { --eq-height: clamp(150px, 24svh, 240px) }
-  .mu-sound-key { justify-content: center; margin-block: 6px 10px; font-size: 13px }
+  .mu-sound, .mu[data-short] .mu-sound { --eq-height: clamp(130px, 20svh, 220px) }
+  .mu-sound .sg { --phones: min(40vw, 20svh) }
+  .mu-sound-key { position: static; justify-content: center; margin-block: 6px 10px; font-size: 13px }
 }

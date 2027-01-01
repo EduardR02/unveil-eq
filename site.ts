@@ -31,6 +31,7 @@ function gitBuild(): string | null {
 const appBuild = production ? gitBuild() : 'dev'
 
 // Fonts and the few icons used by the stylesheet stay files. The page's security policy blocks inlined images.
+let mainFont = ''
 const externalAssets: Bun.BunPlugin = {
   name: 'external-assets',
   setup(build) {
@@ -39,6 +40,7 @@ const externalAssets: Bun.BunPlugin = {
       const bytes = await Bun.file(full).bytes()
       const ext = extname(full), stem = basename(full, ext)
       const name = `${stem}${production ? `-${shortHash(bytes)}` : ''}${ext}`
+      if (stem === 'manrope-latin-wght-normal') mainFont = name
       await Bun.write(join(outdir, name), bytes)
       return { path: `./${name}`, external: true }
     })
@@ -71,7 +73,8 @@ async function writePage() {
     .replace('./main.css', `./${mainCss}`)
     .replace('./main.js', `./${mainJs}`)
     .replace('./theme.boot.js', `./${themeJs}`)
-  if (![mainCss, mainJs, themeJs].every(file => html.includes(`./${file}`))) {
+    .replace('./manrope.woff2', `./${mainFont}`)
+  if (![mainCss, mainJs, themeJs, mainFont].every(file => file && html.includes(`./${file}`))) {
     throw new Error('Could not inject bundle URLs into index.html')
   }
   await Bun.write(join(outdir, 'index.html'), html.replaceAll('="./', `="${root}`))

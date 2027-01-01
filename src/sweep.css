@@ -21,6 +21,10 @@
 .sw-frequency span:last-child { font-size: .34em; font-weight: 500; letter-spacing: -.01em; color: var(--muted) }
 .sw-clock, .sw-range { font-size: 14px; line-height: 20px; font-weight: 550 }
 .sw-clock span:last-child { color: var(--muted) }
+.sw-digits i { display: inline-grid; height: 1lh; overflow: clip; font-style: normal }
+.sw-digits b { height: 1lh; white-space: pre; font-weight: inherit; text-align: left }
+.sw-digits b::before { content: '0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9' }
+.is-moving .sw-digits b, .is-moving .sw-readouts { will-change: transform }
 .sw-range { color: var(--spot) }
 
 .sw-chart {
@@ -30,7 +34,7 @@
 .sw-chart:focus-visible { outline: none }
 .sw-chart:focus-visible .sw-head { outline: 2px solid var(--mint-line); outline-offset: 4px; border-radius: 4px }
 .sw-axis, .sw-progress, .sw-head, .sw-band, .sw-selection, .sw-shape { position: absolute; pointer-events: none }
-.sw-chart:has(.sw-selection) .ribbon { opacity: .5 }
+.sw-chart:has(.sw-selection, .sw-held) .ribbon { opacity: .5 }
 .sw-axis { inset: 0; font-size: 13px; line-height: 1; font-weight: 550; color: var(--muted) }
 .sw-axis::after {
   content: ''; position: absolute; bottom: 0; left: 50%; width: 100vw; height: 1px; transform: translateX(-50%);
@@ -60,8 +64,12 @@
 .sw-band.is-cut span { background: var(--pink-fill) }
 .sw-band.is-boost span { background: var(--mint-fill) }
 .sw-band.is-protected span { background: var(--guard) }
-.sw-selection {
-  color: var(--spot-line); border-inline: 2px solid;
+.sw-held, .sw-held i { position: absolute; inset: 0; pointer-events: none; color: var(--spot-line) }
+.sw-held { overflow: clip }
+.sw-held::after { content: ''; position: absolute; inset-block: 0; left: 0; border-left: 2px solid }
+.sw-held i { border-right: 2px solid }
+.sw-selection { color: var(--spot-line); border-inline: 2px solid }
+.sw-selection, .sw-held i {
   background: linear-gradient(color-mix(in srgb, currentColor 30%, transparent), color-mix(in srgb, currentColor 9%, transparent));
 }
 .sw-chart:has(.sw-shape) .ribbon { opacity: .2 }

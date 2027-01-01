@@ -24,6 +24,27 @@ type Props = {
 // Keep a readout over its place on the axis without letting it leave the page.
 const over = (x: number) => `translateX(clamp(0px, ${100 * x}cqw - 50%, 100cqw - 100%))`
 
+// Tabular figures: lay out a column of numerals once, then slide only the places
+// that changed. Commas and the clock separator stay in the normal text flow.
+function digits(node: HTMLElement, text: string) {
+  const prior = node.ariaLabel
+  if (text === prior) return
+  node.ariaLabel = text
+  if (!prior || prior.length !== text.length) {
+    node.replaceChildren(...Array.from(text, ch => {
+      if (ch < '0' || ch > '9') return ch
+      const slot = document.createElement('i')
+      slot.append(document.createElement('b'))
+      return slot
+    }))
+  }
+  for (let i = 0; i < text.length; i++) {
+    if (prior?.length === text.length && prior[i] === text[i]) continue
+    const strip = node.childNodes[i].firstChild as HTMLElement | null
+    if (strip) strip.style.transform = `translateY(${-100 * Number(text[i])}%)`
+  }
+}
+
 function ticks(low: number, high: number, span: number) {
   const frequencies = [low]
   if (span < 3.5) {
@@ -145,23 +166,20 @@ export function SweepDisplay({ settings, view, reverse, playing, disabled, curso
   // Keep audio frames and pointer samples out of React. Repaint on a change of
   // ruler or mode even if the next sample is still at the same frequency.
   const paint = useMemo(() => {
-    let last = 0, second = -1, lastLo = 0, lastHi = 0, shown = 0, shownRange = '', shownAt = 0
-    // Digits blur when they change on every frame of a fast screen, so playback updates them
-    // about 60 times a second. The line still moves every frame, and a stop shows the exact value.
-    return (value: number, sampled = false) => {
+    let last = 0, second = -1, lastLo = 0, lastHi = 0, shown = 0
+    return (value: number) => {
       live.current = value
       const freq = clamp(value, low, high)
-      const rounded = Math.round(freq), now = performance.now(), due = !sampled || now - shownAt >= 15
-      if (freq === last && rounded === shown) return
+      if (freq === last) return
+      const rounded = Math.round(freq)
       const x = position(freq), extent = reverse ? 1 - x : x
       head.current!.style.transform = `translateX(${100 * x}cqw) translateX(-50%)`
       progress.current!.style.transform = `scaleX(${extent})`
       if (!loop) flag.current!.style.transform = over(x)
-      if (due && rounded !== shown) {
+      if (rounded !== shown) {
         shown = rounded
-        shownAt = now
         const text = number(rounded)
-        readout.current!.textContent = text
+        digits(readout.current!, text)
         const slider = loop ? head.current! : chartNode.current!
         slider.setAttribute('aria-valuenow', String(rounded))
         slider.setAttribute('aria-valuetext', `${text} hertz`)
@@ -173,17 +191,21 @@ export function SweepDisplay({ settings, view, reverse, playing, disabled, curso
         // backwards to the preceding frame.
         const end = reverse ? Math.min(holding, freq) : Math.max(holding, freq)
         const { lo, hi } = capture(holding, end, settings, reverse)
-        if (lo !== lastLo) heldBand.current!.style.left = `${100 * position(lo)}%`
-        if (hi !== lastHi) heldBand.current!.style.right = `${100 - 100 * position(hi)}%`
-        const range = `${number(lo)}–${number(hi)}`
-        if (due && range !== shownRange) detail.current!.textContent = shownRange = range
-        lastLo = lo
-        lastHi = hi
+        const left = position(lo), right = position(hi)
+        const band = heldBand.current!
+        band.style.transform = `translateX(${100 * left}%)`
+        const fill = band.firstElementChild as HTMLElement
+        fill.style.transform = `translateX(max(2px - 100%, ${100 * (right - left - 1)}%))`
+        if (Math.round(lo) !== lastLo || Math.round(hi) !== lastHi) {
+          lastLo = Math.round(lo)
+          lastHi = Math.round(hi)
+          digits(detail.current!, `${number(lastLo)}–${number(lastHi)}`)
+        }
       } else {
         // Only time changes with sweep mode; the ruler always shows octaves.
         const elapsed = settings.linearSeconds === undefined ? extent : fraction(reverse ? high : low, reverse ? low : high, freq, true)
         const next = Math.floor(seconds * elapsed)
-        if (next !== second) detail.current!.textContent = clock(next)
+        if (next !== second) digits(detail.current!, clock(next))
         second = next
       }
     }
@@ -195,7 +217,8 @@ export function SweepDisplay({ settings, view, reverse, playing, disabled, curso
   const sample = useEffectEvent(() => {
     const frequency = player.frequency
     if (!frequency) { ended(); return false }
-    paint(frequency, true)
+    // A free-running CSS animation cannot follow output latency, seeks or a loop wrap.
+    paint(frequency)
     return true
   })
   // Cancel the frame in the same commit that stops the sweep, before a
@@ -328,10 +351,10 @@ export function SweepDisplay({ settings, view, reverse, playing, disabled, curso
   }
   return <div className={'sw-display' + (selection ? ' is-loop' : '') + (playing || scrubbing ? ' is-moving' : '')}>
     <div className="sw-readouts" ref={flag} style={mark && { transform: over(position(Math.sqrt(mark.lo * mark.hi))) }}>
-      <div className="sw-frequency"><span ref={readout} /> <span>Hz</span></div>
+      <div className="sw-frequency"><span className="sw-digits" role="img" ref={readout} /> <span>Hz</span></div>
       <span className="sr-only" role="status">{status()}</span>
       {overlay?.range ?? <div className={holding ? 'sw-range' : 'sw-clock'} aria-live={holding ? 'off' : undefined}>
-        <span ref={detail} /> <span>{holding ? 'Hz' : `/ ${clock(seconds)}`}</span>
+        <span key={holding ? 'range' : 'clock'} className="sw-digits" role="img" ref={detail} /> <span>{holding ? 'Hz' : `/ ${clock(seconds)}`}</span>
       </div>}
     </div>
     <div className="sw-chart" ref={chartNode}
@@ -344,7 +367,7 @@ export function SweepDisplay({ settings, view, reverse, playing, disabled, curso
       {bands}
       <div className="sw-progress" ref={progress} style={{ transformOrigin: reverse ? 'right' : 'left' }} />
       <div className="sw-head" ref={head} {...selection && slider} />
-      {overlay?.band ?? (!!holding && <div className="sw-selection" ref={heldBand} />)}
+      {overlay?.band ?? (!!holding && <div className="sw-held" ref={heldBand}><i /></div>)}
       {shape}
       {overlay?.handles}
       {children}

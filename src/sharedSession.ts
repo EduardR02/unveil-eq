@@ -1,9 +1,10 @@
 import { add, clamp, flat, OCT, type Curve, type Filter } from './grid'
 import { diamond } from './diamond'
 import { preference } from './inference'
+import { overlapOffset } from './measurement'
 import { createManualLayer, type ManualFilter } from './manual'
 import { defaultSweepMode, fresh, startingFit, type Session } from './session'
-import { carryOver, leastSwing, limitCurve, pack, safeCurve, sharedCurve, swing, toGraph, withinLimits, type SharedDetail, type SharedEQ } from './sharedEQ'
+import { carryOver, leastSwing, limitCurve, pack, safeCurve, sharedCurve, swing, toGraph, withinLimits, type SharedDetail, type SharedEQ, type SharedSummary } from './sharedEQ'
 import { reviewedLayers } from './sweepReview'
 import { limitEQ } from './upperEQ'
 
@@ -15,10 +16,24 @@ export type TriedEQ = { detail: SharedDetail; model: string; from: Curve | null;
 // A measurement exists but couldn't be loaded, so trying again can help.
 export class MeasurementError extends Error {}
 
+// The Diamond EQ of each model, for playing its EQs and for drawing them. A failed one is forgotten, so it can be asked for again.
+const asked = new Map<string, Promise<Curve | null>>(), ready = new Map<string, Curve | null>()
+export function loadDiamond(name: string): Promise<Curve | null> {
+  let request = asked.get(name)
+  if (!request) {
+    asked.set(name, request = diamond(name).then(curve => {
+      ready.set(name, curve)
+      return curve
+    }))
+    request.catch(() => asked.delete(name))
+  }
+  return request
+}
+
 export async function tryOn(detail: SharedDetail, model: string): Promise<TriedEQ> {
   const { eq } = detail
   if (!model || model === eq.model) return { detail, model, from: null, to: null }
-  const load = (name: string) => diamond(name).catch(cause => { throw new MeasurementError('Couldn’t load the headphone measurement.', { cause }) })
+  const load = (name: string) => loadDiamond(name).catch(cause => { throw new MeasurementError('Couldn’t load the headphone measurement.', { cause }) })
   const [from, to] = await Promise.all([eq.start === 'none' ? load(eq.model) : null, load(model)])
   return { detail, model, from, to }
 }
@@ -118,6 +133,23 @@ export function sessionGraph(session: Session): number[] {
     }
     return sum / weight
   }))
+}
+
+// The models whose Diamond EQs are needed before an EQ can be drawn on the listener's headphones.
+export function missingFor({ id, model: made }: SharedSummary, model: string): string[] {
+  return !id || !model || model === made ? [] : [made, model].filter(name => !ready.has(name))
+}
+
+// A published EQ as it will play on the listener's headphones, in the same form as a published graph. Lists have only
+// its graph, but the difference between two headphones adds to that like it does to the curves. Without the sweep and
+// upper limit, like the listener's own, and level with it as in the large graph.
+export function listenerGraph(eq: SharedSummary | SharedDetail, model: string, own: number[] | null): number[] {
+  const from = ready.get(eq.model) ?? null, to = ready.get(model) ?? null
+  const other = !!eq.id && !!model && model !== eq.model
+  const curve = other && 'eq' in eq ? carryOver(eq.eq, model, from, to)
+    : other && from && to ? graphCurve(eq.graph).map((db, i) => db + to[i] - from[i]) : graphCurve(eq.graph)
+  const offset = overlapOffset(own ? graphCurve(own) : flat(), curve)
+  return toGraph(curve.map(db => db + offset))
 }
 
 // How differently two graphs shape the sound, in dB. Overall gain doesn't count.

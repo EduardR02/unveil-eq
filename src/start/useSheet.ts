@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { sizeCanvas, watchCanvas } from '../canvas'
 import { clock, inView } from '../motion'
+import { motionWorker } from '../graphics'
 import { fanLayer, type Fan } from './fan'
 
 export type Sheet = { ctx: CanvasRenderingContext2D; width: number; stage: number; height: number; token: (name: string) => string; fan: Fan }
@@ -51,7 +52,7 @@ export const useStill = () => useSyncExternalStore(watch, () => !!calm?.matches,
 export function useFrames(node: RefObject<Element | null>, frame: (seconds: number) => number, run: unknown, moving: boolean) {
   const latest = useRef(frame)
   useLayoutEffect(() => { latest.current = frame })
-  const play = useMemo(() => clock(time => latest.current(time)), [run])
+  const play = useMemo(() => clock(time => latest.current(time), motionWorker), [run])
   useEffect(() => {
     if (run == null || moving) return
     return inView(node.current!, play)

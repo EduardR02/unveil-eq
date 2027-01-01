@@ -11,6 +11,11 @@ export type Picture = { width: number; height: number; scale: number; left: numb
 export type Message = { canvas: OffscreenCanvas; picture: Picture; time: number } | Picture | number | 'stop' | 'play' | 'close'
 export type Layer = { fit(picture: Picture): void; seek(value: number): void; run(on: boolean): void; close(): void }
 
+export function motionWorker() {
+  if (typeof Worker === 'undefined') return null
+  try { return new Worker(url, { type: 'module' }) } catch { return null }
+}
+
 /** Resolve CSS colors the same way as the canvas pen. */
 export function colors(ctx: CanvasRenderingContext2D, tokens: string[]) {
   return tokens.flatMap(color => {
@@ -22,10 +27,10 @@ export function colors(ctx: CanvasRenderingContext2D, tokens: string[]) {
 
 /** The moving layer starts only from a visible tick. Keep the 2D strokes until its first frame is ready. */
 export function openLayer(node: HTMLCanvasElement, picture: Picture, time: number, ready: () => void, lost: () => void, fade = 0): Layer | null {
-  if (!node.transferControlToOffscreen || typeof Worker === 'undefined') return null
-  const canvas = document.createElement('canvas')
-  let worker: Worker
-  try { worker = new Worker(url, { type: 'module' }) } catch { return null }
+  if (!node.transferControlToOffscreen) return null
+  const thread = motionWorker()
+  if (!thread) return null
+  const worker = thread, canvas = document.createElement('canvas')
   function place(p: Picture) {
     if (p.kind === 'wave') return p
     // Don't allocate a full page of pixels when the fan only occupies its last third.

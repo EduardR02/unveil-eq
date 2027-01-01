@@ -6,6 +6,7 @@ import { clock, number, player, short, type Settings } from './session'
 import { capture, move, type Grip } from './sweep-model'
 import { duration, fraction } from './sweep-time'
 import { Ribbon } from './Ribbon'
+import { clock as animate, fluid } from './motion'
 import { Icon } from './ui'
 
 const grips = ['lo', 'center', 'hi'] as const
@@ -201,11 +202,9 @@ export function SweepDisplay({ settings, view, reverse, playing, disabled, curso
   // stopped player can be mistaken for natural completion.
   useLayoutEffect(() => {
     if (!playing || scrubbing) return
-    let frame = requestAnimationFrame(track)
-    function track() {
-      if (sample()) frame = requestAnimationFrame(track)
-    }
-    return () => cancelAnimationFrame(frame)
+    const run = animate(() => sample() ? fluid : Infinity)
+    run(true)
+    return () => run(false)
   }, [playing, scrubbing])
 
   const mark = preview ?? selection
@@ -341,7 +340,7 @@ export function SweepDisplay({ settings, view, reverse, playing, disabled, curso
       onPointerMove={e => pointer(e, false)} onPointerUp={e => pointer(e, true)} onPointerCancel={cancel}
       onLostPointerCapture={e => { if (e.target === e.currentTarget) cancel(e) }}>
       <div className="sw-axis" aria-hidden>{axis}</div>
-      <Ribbon />
+      <Ribbon paused={playing || scrubbing || disabled} />
       {bands}
       <div className="sw-progress" ref={progress} style={{ transformOrigin: reverse ? 'right' : 'left' }} />
       <div className="sw-head" ref={head} {...selection && slider} />

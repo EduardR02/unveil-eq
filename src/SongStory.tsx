@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { airPodsMax } from './AirPodsMax'
+import { sizeCanvas, watchCanvas } from './canvas'
+import { clock, drift, fluid, inView } from './motion'
+import { useStill } from './start/useSheet'
 import { dt770 } from './DT770'
 import { hd600 } from './HD600'
 import { hd800 } from './HD800'
@@ -16,7 +19,6 @@ function firstTime() {
   if (seenHere || typeof window === 'undefined') return false
   try { return !localStorage.getItem(seenKey) } catch { return true }
 }
-const still = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
 // The headline tells the story, always in two rows. Each line comes once the picture has begun to change, and stays while it holds.
 const lines: { at: number; text: [string, string] }[] = [
@@ -74,10 +76,11 @@ function awayAt(t: number) {
 
 /** Why one song isn't enough to judge your headphones, told by the page's headline. Plays once by itself.
  * `top` shares its row with Replay, and `children` stay below the headline. */
-export function SongStory({ headphones: name, top, children }: { headphones: string; top: ReactNode; children: ReactNode }) {
+export function SongStory({ headphones: name, paused, top, children }: { headphones: string; paused: boolean; top: ReactNode; children: ReactNode }) {
   const family = headphoneFamily(name)
   const sets = [drawings[family], ...Object.entries(drawings).filter(([other]) => other !== family).slice(0, 2).map(([, other]) => other)]
-  const [first] = useState(() => !still() && firstTime())
+  const calm = useStill()
+  const [first] = useState(() => !calm && !paused && firstTime())
   const [run, setRun] = useState(first ? 1 : 0) // 0 is the picture it ends with
   const [line, setLine] = useState(first ? -1 : lines.length)
   const behind = useRef<HTMLCanvasElement>(null), front = useRef<HTMLCanvasElement>(null), art = useRef<HTMLDivElement>(null)
@@ -94,7 +97,8 @@ export function SongStory({ headphones: name, top, children }: { headphones: str
     if (!lines2d || !sheets2d) return
     let ctx = lines2d
     let width = 0, height = 0, unit = 1, from = { listener: 0, headphones: 0 }
-    let time = run ? 0 : T.rest, last = 0, id = 0, timer = 0, visible = true, tokens: Record<string, string> = {}, inks: Record<string, CanvasGradient> = {}
+    const start = run && !calm && !paused ? 0 : T.rest
+    let time = start, tokens: Record<string, string> = {}, inks: Record<string, CanvasGradient> = {}
     const token = (name: string) => tokens[name] ??= getComputedStyle(node).getPropertyValue(name).trim()
     const fade = (hex: string, alpha: number) => hex + Math.round(255 * Math.min(1, Math.max(0, alpha))).toString(16).padStart(2, '0')
     const fits = sets.map(({ fit }) => fit)
@@ -112,7 +116,9 @@ export function SongStory({ headphones: name, top, children }: { headphones: str
       put(el, 'opacity', opacity.toFixed(3))
       put(el, 'visibility', opacity > 0.001 ? 'visible' : 'hidden')
     }
-    const starts = [T.choose, T.other, T.one], places: string[] = [] // when each record comes in, and where it is now
+    const starts = [T.choose, T.other, T.one]
+    const spins: Animation[] = []
+    let visible = false
     function pose(t: number, [a, b]: number[]) {
       const gone = ease(t, T.headphones - 0.15, T.headphones + 0.4), on = ease(t, T.headphones, T.headphones + 0.7)
       people.current.forEach((el, i) => {
@@ -129,7 +135,14 @@ export function SongStory({ headphones: name, top, children }: { headphones: str
       records.current.forEach((el, i) => {
         const p = ease(t, starts[i], starts[i] + 0.6), out = i === 2 ? ease(t, T.other, T.other + 0.5) * (1 - all) : 0
         show(el!, p * (1 - out))
-        places[i] = `translateY(${(unit * (70 * (1 - p) - 90 * out - all * discs[i].up)).toFixed(2)}px) scale(${mix(room, Math.min(fits[0], 0.78), all).toFixed(4)})`
+        put(el!, 'transform', `translateY(${(unit * (70 * (1 - p) - 90 * out - all * discs[i].up)).toFixed(2)}px) scale(${mix(room, Math.min(fits[0], 0.78), all).toFixed(4)})`)
+        if (p && !spins[i]) {
+          // The record spins independently of the sleeve's position and size.
+          const disc = el!.firstElementChild!, angle = t * 38 + i * 50
+          const spin = spins[i] = disc.animate([{ transform: `rotate(${angle}deg)` }, { transform: `rotate(${angle + 360}deg)` }],
+            { duration: 360000 / 38, iterations: Infinity })
+          if (!visible) spin.pause()
+        }
       })
     }
 
@@ -247,14 +260,10 @@ export function SongStory({ headphones: name, top, children }: { headphones: str
         ctx.globalAlpha = 1
       }
     }
-    function turn(t: number) {
-      records.current.forEach((el, i) => { if (t >= starts[i]) put(el!, 'transform', `${places[i]} rotate(${((t * 38 + i * 50) % 360).toFixed(2)}deg)`) })
-    }
     function draw() {
       if (!width) return
       const away = awayAt(time), moving = moves.some(([from, to]) => time >= from && time < to)
       if (moving || !settled) pose(time, away)
-      turn(time)
       paint(time, away, moving)
     }
 
@@ -263,67 +272,53 @@ export function SongStory({ headphones: name, top, children }: { headphones: str
       const drawing = art.current!.clientWidth
       unit = drawing / 400
       from = { listener: people.current[0]!.clientWidth + 6, headphones: drawing * 0.93 }
-      const scale = Math.min(3, Math.max(2, devicePixelRatio))
-      for (const { canvas, context } of [{ canvas: node, context: lines2d! }, { canvas: behind.current!, context: sheets2d! }]) {
-        canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale)
-        context.setTransform(scale, 0, 0, scale, 0, 0)
+      if (!width || !height) return
+      for (const context of [lines2d!, sheets2d!]) {
+        const { canvas } = context
+        sizeCanvas(canvas, width, height)
+        context.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0)
         context.lineCap = context.lineJoin = 'round'
       }
       inks = {}
       settled = false
       draw()
     }
-    const size = new ResizeObserver(measure)
-    size.observe(node)
+    const stop = watchCanvas(node, measure)
     const theme = new MutationObserver(() => { tokens = {}; inks = {}; settled = false; draw() })
     theme.observe(document.documentElement, { attributeFilter: ['data-theme'] })
-    measure()
 
-    let told = NaN, pause = 0, fast = false
-    function next(now: number) {
-      if (last && !pause && now - last < 12) fast = true
-      time += last ? Math.min(pause + 100, now - last) / 1000 : 0
-      last = now
+    let told = lineAt(start)
+    setLine(told)
+    if (start && run) setRun(0)
+    const play = clock(seconds => {
+      time = start + seconds
       draw()
       const line = lineAt(time)
       if (line !== told) setLine(told = line)
-      // Between scenes the sheets only sway, for which half the frames are enough. Without a sheet, nothing happens until the next scene.
-      const scene = moves.find(([, to]) => time < to), until = scene ? (scene[0] - time) * 1000 : Infinity
-      pause = until <= 0 ? fast ? 16 : 0 : Math.min(until, time < T.one ? Infinity : 33)
-      if (pause) timer = window.setTimeout(() => { id = requestAnimationFrame(next) }, pause - (fast ? 4 : 8))
-      else id = requestAnimationFrame(next)
-    }
-    function stop() {
-      cancelAnimationFrame(id)
-      clearTimeout(timer)
-    }
-    function go() {
-      stop()
-      last = 0
-      if (!visible || still()) return
-      id = requestAnimationFrame(next)
-    }
-    const sight = new IntersectionObserver(entries => { visible = entries.at(-1)!.isIntersecting; go() })
-    sight.observe(node)
-    const motion = matchMedia('(prefers-reduced-motion: reduce)')
-    function settle() {
-      if (still()) { time = T.rest; setLine(lines.length); settled = false; draw() }
-      go()
-    }
-    motion.addEventListener('change', settle)
-    go()
+      // Between scenes only the sheets sway. Before the first record there's nothing to draw.
+      const scene = moves.find(([, to]) => time < to)
+      if (!scene) return drift
+      const until = (scene[0] - time) * 1000
+      return until <= 0 ? fluid : time < T.one ? until : Math.min(until, drift)
+    })
+    const leave = inView(node, seen => {
+      visible = seen && !calm && !paused
+      play(visible)
+      spins.forEach(spin => visible ? spin.play() : spin.pause())
+    })
     return () => {
+      leave()
       stop()
-      for (const observer of [size, theme, sight]) observer.disconnect()
-      motion.removeEventListener('change', settle)
+      theme.disconnect()
+      spins.forEach(spin => spin.cancel())
     }
-  }, [run, family])
+  }, [run, family, calm, paused])
 
   const told = line === lines.length
   return <>
     <div className="ss-top">
       {top}
-      {told && !still() && <button type="button" className="ss-replay" onClick={() => { setLine(-1); setRun(run + 1) }}>Replay</button>}
+      {told && !calm && !paused && <button type="button" className="ss-replay" onClick={() => { setLine(-1); setRun(run + 1) }}>Replay</button>}
     </div>
     <div className="ss-head">
       <h1 data-on={told || undefined}>Choose a few songs <span>you know well</span></h1>

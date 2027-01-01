@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { clamp, index } from '../grid'
+import { drift, fluid } from '../motion'
 import { loadMeasurement, measurementSource } from '../measurement'
 import { artificialEar, earColors, heardAt, levelled, lineInk, paintEars, response, splits, strokeFrom, xOf, type Curve, type Place, type Response } from './hearing'
 import { isStacked, pens, proportion } from './layout'
@@ -52,7 +53,7 @@ const blend = (a: Response, b: Response, p: number): Response => p <= 0 ? a : p 
 /** The model's own measurement, with the starting EQ if there is one, and what other ears make of its treble.
  * Everything waits while it is `covered`, so that a new EQ is seen to change the shape. */
 export function Heard({ loaded: { name, state, curve, inEar }, eq, eqName, covered }: { loaded: Loaded; eq: Curve | null; eqName: string; covered: boolean }) {
-  const calm = useStill(), time = useRef(0), last = useRef(0), painted = useRef(0)
+  const calm = useStill(), time = useRef(0), last = useRef(0)
   const out = useRef<HTMLDivElement>(null), same = useRef<HTMLSpanElement>(null), yours = useRef<HTMLSpanElement>(null)
   const plain = useMemo(() => curve ? levelled(response(curve, 4.5)) : null, [curve])
   const target = useMemo(() => curve && eq ? levelled(response(curve.map((db, i) => db + eq[i]), 4.5)) : plain, [curve, eq, plain])
@@ -134,17 +135,11 @@ export function Heard({ loaded: { name, state, curve, inEar }, eq, eqName, cover
     }
     draw()
   }, [target, covered, calm])
-  useFrames(out, seconds => {
-    const step = seconds - last.current
+  useFrames(canvas, seconds => {
+    const t = time.current += Math.max(0, seconds - last.current)
     last.current = seconds
-    if (calm || !plain) return false
-    if (covered) return true
-    const t = time.current += Math.max(0, step)
-    // At rest it moves slowly enough for half the frames.
-    if (t >= T.end && t > (shapes.current?.at ?? 0) + slide && t - painted.current < 0.024) return true
-    painted.current = t
     draw()
-    return true
+    return t >= T.end && t > (shapes.current?.at ?? 0) + slide ? drift : fluid
   }, calm ? null : plain)
   const drawn = pictureOf(name) !== 'hifiMan' || inEar !== undefined || state !== 'loading' ? pictureOf(name, inEar) : null
   return <div className="st-stage sc-heard">

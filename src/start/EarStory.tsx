@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../ui'
+import { drift, fluid } from '../motion'
 import { blendEars, earPaths, type EarShape } from './ear'
 import { artificialEar, earColors, faded, heardAt, kept, lineInk, movedTo, paintEars, response, splits, strokeFrom, trace, treblePeak, xOf, type Hearing } from './hearing'
 import { art, layOut, reachOf } from './layout'
@@ -45,7 +46,7 @@ function momentAt(t: number) {
 export function EarStory({ play, over }: { play: boolean; over: () => void }) {
   const { data, peak, reach } = ready ??= measured(), calm = useStill()
   const [run, setRun] = useState({ from: play && !calm ? 0 : T.end })
-  const time = useRef(run.from), painted = useRef(0)
+  const time = useRef(run.from)
   const [line, setLine] = useState(run.from ? 2 : 0), [resting, setResting] = useState(!!run.from)
   const rig = useRef<SVGSVGElement>(null)
   const outline = useRef<SVGPathElement>(null), folds = useRef<SVGPathElement>(null), plate = useRef<SVGGElement>(null), cup = useRef<SVGGElement>(null)
@@ -147,16 +148,14 @@ export function EarStory({ play, over }: { play: boolean; over: () => void }) {
   }
   const [canvas, draw] = useSheet(paint)
 
-  useFrames(rig, seconds => {
-    if (calm) return false
+  useFrames(canvas, seconds => {
     const t = time.current = run.from + seconds, rest = t >= T.end
-    // At rest it moves slowly enough for half the frames.
-    if (rest ? t >= painted.current && t - painted.current < 0.024 : pauses.some(([from, to]) => painted.current >= from && painted.current <= t && t < to)) return true
-    painted.current = t
     draw()
+    if (rest && resting) return drift
     setLine(t < T.second ? 0 : t < T.fan ? 1 : 2)
     setResting(rest)
-    return true
+    const pause = pauses.find(([from, to]) => t >= from && t < to)
+    return rest ? drift : pause ? (pause[1] - t) * 1000 : fluid
   }, calm ? null : run)
   // Someone who asks for less motion on the way gets the end.
   useLayoutEffect(() => {

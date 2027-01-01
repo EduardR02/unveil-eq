@@ -5,6 +5,7 @@ import { linearDefault } from './sweep-time'
 import { flat, hz } from './grid'
 import { maxUpperHz, minUpperHz } from './upperEQ'
 import { countAction } from './traffic'
+import { cover } from './motion'
 import './upperLimit.css'
 
 const paths = {
@@ -50,8 +51,9 @@ export function Modal({title, close, back, action, children}: {title:string; clo
   useLayoutEffect(() => {
     const dialog = ref.current!
     dialog.showModal()
+    const uncover = cover()
     if (matchMedia('(pointer: fine)').matches) dialog.querySelector<HTMLInputElement>('input[type=search]')?.focus()
-    return () => dialog.close()
+    return () => { dialog.close(); uncover() }
   }, [])
   return <dialog aria-label={title} ref={ref}
     onCancel={event => {

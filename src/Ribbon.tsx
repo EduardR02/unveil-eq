@@ -1,4 +1,6 @@
-import { memo, useCallback, useEffect, useRef } from 'react'
+import { memo, useCallback, useLayoutEffect, useRef } from 'react'
+import { sizeCanvas } from './canvas'
+import { inView } from './motion'
 import { colorStops, fine, gaps, strand, strong } from './ribbonShape'
 import { openWave, type Wave } from './ribbonWave'
 import { Strands, type Sheet } from './Strands'
@@ -32,63 +34,65 @@ function still({ ctx, width, height, left, axis, token }: Sheet) {
 }
 
 /** Turns slowly while it can be seen. Without WebGL or with reduced motion it is a still drawing. */
-export const Ribbon = memo(function Ribbon({ className }: { className?: string }) {
+export const Ribbon = memo(function Ribbon({ className, paused = false }: { className?: string; paused?: boolean }) {
   const box = useRef<HTMLDivElement>(null), sheet = useRef<Sheet | null>(null), wave = useRef<Wave | null>(null)
   const paint = useCallback((next: Sheet) => {
     sheet.current = next
     if (wave.current) wave.current.fit(next)
     else still(next)
   }, [])
-  useEffect(() => {
+  const pause = useRef<(paused: boolean) => void>(null)
+  useLayoutEffect(() => {
     const calm = matchMedia('(prefers-reduced-motion: reduce)')
-    let seen = false, able = true, later = 0, opened: Wave | null = null
-    const visible = () => seen && !document.hidden
+    let seen = false, blocked = paused, later = 0, opening: Wave | null = null
     function open() {
-      opened = openWave(begin, stop)
-      able = !!opened
-    }
-    function begin() {
-      const { canvas } = sheet.current!.ctx
-      wave.current = opened!
-      wave.current.fit(sheet.current!)
-      canvas.after(wave.current.canvas)
-      canvas.style.visibility = 'hidden'
-      wave.current.run(visible())
-    }
-    function end() {
-      clearTimeout(later)
       later = 0
-      opened?.close()
-      opened = wave.current = null
+      if (!seen || blocked || calm.matches || !sheet.current) return
+      opening = openWave(() => {
+        const current = sheet.current!, node = current.ctx.canvas
+        wave.current = opening!
+        opening = null
+        wave.current.fit(current)
+        node.after(wave.current.canvas)
+        node.hidden = true
+        node.width = node.height = 1
+        wave.current.run(true)
+      }, stop)
+    }
+    function cancel() {
+      clearTimeout(later)
+      opening?.close()
+      opening = null
     }
     function stop() {
-      const turning = wave.current
-      end()
-      if (!turning) return
-      const { ctx, width, height } = sheet.current!
-      ctx.clearRect(0, 0, width, height)
-      still(sheet.current!)
-      ctx.canvas.style.visibility = ''
+      cancel()
+      if (!wave.current) return
+      wave.current.close()
+      wave.current = null
+      const current = sheet.current!, { ctx, width, height, scale } = current
+      sizeCanvas(ctx.canvas, width, height, scale)
+      ctx.setTransform(ctx.canvas.width / width, 0, 0, ctx.canvas.height / height, 0, 0)
+      still(current)
+      ctx.canvas.hidden = false
     }
     function sync() {
       if (calm.matches) return stop()
-      // Let the page settle first. After a lost context, this tries again when the ribbon next comes into view.
-      if (visible() && able && !later) later = window.setTimeout(open, 500)
-      wave.current?.run(visible())
+      const on = seen && !blocked
+      if (!on) cancel()
+      if (wave.current) wave.current.run(on)
+      else if (on) later = window.setTimeout(open, 500)
     }
-    const view = new IntersectionObserver(entries => {
-      seen = entries[entries.length - 1].isIntersecting
-      sync()
-    })
-    view.observe(box.current!)
-    document.addEventListener('visibilitychange', sync)
+    pause.current = value => { blocked = value; sync() }
+    const leave = inView(box.current!, visible => { seen = visible; sync() })
     calm.addEventListener('change', sync)
     return () => {
-      view.disconnect()
-      document.removeEventListener('visibilitychange', sync)
+      leave()
       calm.removeEventListener('change', sync)
-      end()
+      cancel()
+      wave.current?.close()
+      wave.current = null
     }
   }, [])
+  useLayoutEffect(() => pause.current?.(paused), [paused])
   return <Strands ref={box} className={className} paint={paint} />
 })

@@ -1,5 +1,7 @@
 import { coefficients, colorStops, fine, gaps, strong } from './ribbonShape'
 import type { Sheet } from './Strands'
+import { graphics, rgb } from './graphics'
+import { clock, drift } from './motion'
 
 /**
  * Lines passed per millisecond. Every point of the ribbon brightens and darkens as the lines go by. Eyes notice that
@@ -66,82 +68,30 @@ export type Wave = NonNullable<ReturnType<typeof openWave>>
  * anymore. Null if this browser has no graphics card for it.
  */
 export function openWave(ready: () => void, lost: () => void) {
-  const canvas = document.createElement('canvas')
-  const context = canvas.getContext('webgl2', { antialias: false, depth: false, powerPreference: 'low-power', failIfMajorPerformanceCaveat: true })
-  if (!context) return null
-  const gl = context
-  let phase = 0, last = 0, frame = 0
-  const program = gl.createProgram()
-  for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
-    const shader = gl.createShader(type)!
-    gl.shaderSource(shader, source)
-    gl.compileShader(shader)
-    gl.attachShader(program, shader)
-  }
-  gl.linkProgram(program)
-  const parallel = gl.getExtension('KHR_parallel_shader_compile')
-  const at = (name: string) => gl.getUniformLocation(program, name)
-  let tones: WebGLUniformLocation | null, size: typeof tones, axis: typeof tones, scale: typeof tones, turned: typeof tones
-  // Asking for anything before the shaders are compiled would hold up the page.
-  function check() {
-    if (parallel && !gl.isContextLost() && !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) {
-      frame = requestAnimationFrame(check)
-      return
-    }
-    frame = 0
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return lost()
-    gl.useProgram(program)
+  let phase = 0, turned: WebGLUniformLocation | null
+  const layer = graphics(vertex, fragment, () => {
     gl.uniform4fv(at('shape'), shape)
-    gl.enable(gl.BLEND)
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
-    tones = at('tones'); size = at('size'); axis = at('axis'); scale = at('scale'); turned = at('phase')
+    turned = at('phase')
     ready()
-  }
-  canvas.addEventListener('webglcontextlost', lost)
-  frame = requestAnimationFrame(check)
-
-  function draw() {
+  }, lost)
+  if (!layer) return null
+  const { gl, at, canvas, draw } = layer
+  function paint() {
     gl.uniform1f(turned, phase)
-    gl.clear(gl.COLOR_BUFFER_BIT)
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 2 * (curves * detail + 1), gaps + 3)
+    draw(curves * detail + 1, gaps + 3)
   }
-  function tick(now: number) {
-    frame = requestAnimationFrame(tick)
-    // Every frame up to 100 Hz, every second or third one on faster screens, so the steps stay even.
-    if (now - last < 9) return
-    phase = (phase + Math.min(now - last, 50) * speed) % 1
-    last = now
-    draw()
+  const run = clock(seconds => {
+    phase = (seconds * 1000 * speed) % 1
+    paint()
+    return drift
+  })
+  function fit({ ctx, width, height, left, axis, scale, token }: Sheet) {
+    layer!.fit(width, height, scale)
+    gl.uniform2f(at('size'), width, height)
+    gl.uniform2f(at('axis'), left, axis)
+    gl.uniform1f(at('scale'), gl.drawingBufferWidth / width)
+    gl.uniform3fv(at('tones'), colorStops.flatMap((_, i) => rgb(ctx, token(`--r${i + 1}`))))
+    paint()
   }
-  function run(on: boolean) {
-    if (on === !!frame) return
-    cancelAnimationFrame(frame)
-    frame = 0
-    if (!on) return
-    last = performance.now()
-    frame = requestAnimationFrame(tick)
-  }
-  /** Take over the still drawing's size and colors. */
-  function fit(sheet: Sheet) {
-    const { ctx, width, height, left, token } = sheet
-    if (canvas.width !== ctx.canvas.width) canvas.width = ctx.canvas.width
-    if (canvas.height !== ctx.canvas.height) canvas.height = ctx.canvas.height
-    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight)
-    gl.uniform2f(size, width, height)
-    gl.uniform2f(axis, left, sheet.axis)
-    gl.uniform1f(scale, gl.drawingBufferWidth / width)
-    gl.uniform3fv(tones, colorStops.flatMap((_, i) => {
-      ctx.fillStyle = token(`--r${i + 1}`) // Reads back as #rrggbb.
-      return [1, 3, 5].map(n => parseInt(String(ctx.fillStyle).slice(n, n + 2), 16) / 255)
-    }))
-    draw()
-  }
-  function close() {
-    cancelAnimationFrame(frame)
-    canvas.removeEventListener('webglcontextlost', lost)
-    canvas.remove()
-    // Browsers only allow a few of these at once and are slow to notice that one is gone.
-    gl.getExtension('WEBGL_lose_context')?.loseContext()
-  }
-  return { canvas, fit, run, close }
+  return { canvas, fit, run, close() { run(false); layer.close() } }
 }

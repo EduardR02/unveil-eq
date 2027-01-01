@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from 'react'
+import { sizeCanvas, watchCanvas } from '../canvas'
+import { clock, inView } from '../motion'
 
 export type Sheet = { ctx: CanvasRenderingContext2D; width: number; stage: number; height: number; token: (name: string) => string }
 
@@ -20,20 +22,15 @@ export function useSheet(paint: (sheet: Sheet) => void) {
     function measure() {
       const width = node.clientWidth, height = node.clientHeight
       if (!width || !height) { sheet.current = null; return }
-      const scale = Math.min(3, Math.max(2, devicePixelRatio)), w = Math.round(width * scale), h = Math.round(height * scale)
-      if (node.width !== w) node.width = w
-      if (node.height !== h) node.height = h
-      ctx!.setTransform(w / width, 0, 0, h / height, 0, 0)
+      sizeCanvas(node, width, height)
+      ctx!.setTransform(node.width / width, 0, 0, node.height / height, 0, 0)
       sheet.current = { ctx: ctx!, width, stage: node.closest<HTMLElement>('.st-stage')!.clientWidth, height, token }
       draw()
     }
-    const size = new ResizeObserver(measure)
-    size.observe(node)
-    size.observe(node.closest('.st-stage')!)
+    const stop = watchCanvas(node, measure, node.closest('.st-stage')!)
     const theme = new MutationObserver(() => { tokens = {}; draw() })
     theme.observe(document.documentElement, { attributeFilter: ['data-theme'] })
-    measure()
-    return () => { size.disconnect(); theme.disconnect() }
+    return () => { stop(); theme.disconnect() }
   }, [draw])
   return [canvas, draw] as const
 }
@@ -43,27 +40,13 @@ const watch = (change: () => void) => { calm?.addEventListener('change', change)
 /** Whether someone asked for less motion, which can change at any time. */
 export const useStill = () => useSyncExternalStore(watch, () => !!calm?.matches, () => false)
 
-/** Calls `frame` with seconds since the start until it returns false. Waits while the tab is hidden or `node` is off
- * the screen. `run` changes to start again. */
-export function useFrames(node: RefObject<Element | null>, frame: (seconds: number) => boolean, run: unknown) {
+/** Changing the run starts the story again. A null run doesn't even observe the screen. */
+export function useFrames(node: RefObject<Element | null>, frame: (seconds: number) => number, run: unknown) {
   const latest = useRef(frame)
   useLayoutEffect(() => { latest.current = frame })
   useEffect(() => {
-    let id = 0, last = 0, time = 0, going = true
-    function next(now: number) {
-      // After a break it goes on where it stopped.
-      time += last ? Math.min(0.1, (now - last) / 1000) : 0
-      last = now
-      going = latest.current(time)
-      id = going ? requestAnimationFrame(next) : 0
-    }
-    const screen = new IntersectionObserver(entries => {
-      if (!entries.at(-1)!.isIntersecting) { cancelAnimationFrame(id); id = last = 0 }
-      else if (going && !id) id = requestAnimationFrame(next)
-    })
-    screen.observe(node.current!)
-    id = requestAnimationFrame(next)
-    return () => { screen.disconnect(); cancelAnimationFrame(id) }
+    if (run == null) return
+    return inView(node.current!, clock(time => latest.current(time)))
   }, [run])
 }
 

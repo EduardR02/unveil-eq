@@ -28,9 +28,13 @@ test('the ribbon turns only while it runs and gives its context back', () => {
   }
   const gl = new Proxy(calls, { get: (own, name: string) => own[name] ?? (() => ({})) })
   const canvas = Object.assign(new EventTarget(), { getContext: () => gl, remove() {} })
-  const kept = { document: globalThis.document, requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame }
+  const kept = { document: globalThis.document, requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame,
+    setTimeout, clearTimeout }
+  let wake: (() => void) | undefined
   Object.assign(globalThis, {
     document: { createElement: () => canvas },
+    setTimeout: (run: () => void) => { wake = run; return 1 },
+    clearTimeout: () => { wake = undefined },
     requestAnimationFrame: (run: (now: number) => void) => { frames.set(++id, run); return id },
     cancelAnimationFrame: (n: number) => { frames.delete(n) },
   })
@@ -49,22 +53,25 @@ test('the ribbon turns only while it runs and gives its context back', () => {
     expect(frames.size).toBe(0)
 
     const ctx = { canvas: { width: 200, height: 100 }, fillStyle: '#000000' }
-    wave.fit({ ctx, width: 100, height: 50, left: 10, axis: 80, token: () => '#7feac6' } as unknown as Sheet)
+    wave.fit({ ctx, width: 100, height: 50, scale: 2, left: 10, axis: 80, token: () => '#7feac6' } as unknown as Sheet)
     expect(phases).toEqual([0]) // It starts from the still drawing.
 
     wave.run(true)
-    const start = performance.now() + 20
-    for (let i = 0; i <= 60; i++) frame(start + i * 1000 / 60)
-    expect(draws).toBe(62)
-    expect(phases.every(phase => phase >= 0 && phase < 1)).toBe(true)
-    // One second takes every line 0.45 places further, however long it was away before.
+    const start = performance.now() + 100
+    frame(start)
+    for (let i = 1; i <= 20; i++) {
+      wake!()
+      frame(start + i * 50)
+    }
     expect((phases.at(-1)! - phases[1] + 1) % 1).toBeCloseTo(0.45, 6)
-
     wave.run(false)
+    expect(wake).toBeUndefined()
+    expect(draws).toBe(22)
+    expect(phases.every(phase => phase >= 0 && phase < 1)).toBe(true)
     expect(frames.size).toBe(0)
     wave.run(true)
-    frame(start + 60_000)
-    expect((phases.at(-1)! - phases.at(-2)! + 1) % 1).toBeLessThan(0.07)
+    frame(60_000)
+    expect(phases.at(-1)).toBe(phases.at(-2))
 
     wave.close()
     expect(frames.size).toBe(0)

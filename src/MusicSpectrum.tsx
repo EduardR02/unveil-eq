@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef } from 'react'
 import { player } from './session'
 import { spectrumBands } from './spectrumBands'
+import { clock, fluid, inView } from './motion'
 
 function animate(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')
@@ -15,20 +16,14 @@ function animate(canvas: HTMLCanvasElement) {
   fill.addColorStop(1, 'rgba(141, 168, 189, .05)')
   ctx.fillStyle = fill
 
-  const interval = 1000 / 60
-  let next = 0, previous = 0
-  const draw = (now: number) => {
-    frame = requestAnimationFrame(draw)
-    if (now + .5 < next) return
-    // Keep the deadline on its original cadence across fractional refresh
-    // intervals, but don't try to replay missed frames after a stall.
-    next = (now - next >= interval ? now : next) + interval
-    const elapsed = previous ? now - previous : interval
-    previous = now
+  let previous = 0
+  const run = clock(seconds => {
+    const elapsed = seconds ? (seconds - previous) * 1000 : fluid
+    previous = seconds
     ctx.clearRect(0, 0, width, height)
     if (!source.read(left, right)) {
       levels.fill(0)
-      return
+      return fluid
     }
     update(left, right, elapsed)
     ctx.beginPath()
@@ -36,11 +31,11 @@ function animate(canvas: HTMLCanvasElement) {
     for (let i = 0; i < levels.length; i++) ctx.lineTo(i * step, (1 - levels[i]) * height)
     ctx.lineTo(width, height)
     ctx.fill()
-  }
-
-  let frame = requestAnimationFrame(draw)
+    return fluid
+  })
+  run(true)
   return () => {
-    cancelAnimationFrame(frame)
+    run(false)
     source.close()
     ctx.clearRect(0, 0, width, height)
   }
@@ -50,27 +45,12 @@ export const MusicSpectrum = memo(function MusicSpectrum() {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const canvas = ref.current!
-    let visible = false, stop: (() => void) | undefined
-    function sync() {
-      if (visible && !document.hidden) stop ??= animate(canvas)
-      else {
-        stop?.()
-        stop = undefined
-      }
-    }
+    let stop: (() => void) | undefined
     // Also suspends analysis when reduced motion hides the canvas.
-    const observer = new IntersectionObserver(entries => {
-      visible = entries[entries.length - 1].isIntersecting
-      sync()
+    return inView(canvas, visible => {
+      if (visible) stop = animate(canvas)
+      else stop?.()
     })
-    observer.observe(canvas)
-    document.addEventListener('visibilitychange', sync)
-    return () => {
-      observer.disconnect()
-      observer.takeRecords() // Discard pending entries that could restart analysis.
-      document.removeEventListener('visibilitychange', sync)
-      stop?.()
-    }
   }, [])
 
   // CSS fits the fixed, low-resolution backing store to the plot on resize.

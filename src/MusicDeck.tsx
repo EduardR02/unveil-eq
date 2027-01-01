@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type RefObject } from 'react'
+import { clock as animate, fluid, inView } from './motion'
 import { passageSeconds } from './excerpts'
 import { balanceSeconds, balanceSelector } from './passage'
 import { preparedTrack, TrackCache, type Track } from './trackCache'
@@ -182,8 +183,8 @@ const Waveform = memo(function Waveform({ track, loop, playhead, select, seek }:
 
   useLayoutEffect(() => {
     const marker = head.current!, label = elapsed.current!
-    let pixelsPerSecond = 0, previousX = -1, second = -1, visible = true
-    let pausedAt: number | null = null, frame: number | null = null
+    let pixelsPerSecond = 0, previousX = -1, second = -1, visible = false
+    let pausedAt: number | null = null
     function paint() {
       const at = pausedAt ?? player.position
       const x = pixelsPerSecond * at
@@ -196,12 +197,12 @@ const Waveform = memo(function Waveform({ track, loop, playhead, select, seek }:
         second = whole
         label.textContent = clock(at)
       }
-      if (pausedAt === null) frame = requestAnimationFrame(paint)
+      return fluid
     }
+    const run = animate(paint)
     function sync() {
-      if (frame !== null) cancelAnimationFrame(frame)
-      frame = null
-      if (pixelsPerSecond && (pausedAt !== null || visible && !document.hidden)) paint()
+      run(!!pixelsPerSecond && pausedAt === null && visible)
+      if (pixelsPerSecond && (pausedAt !== null || visible)) paint()
     }
     playhead.current = at => { pausedAt = at; sync() }
     // Local CSS pixels stay aligned under zoom. Observe the whole editor
@@ -211,19 +212,11 @@ const Waveform = memo(function Waveform({ track, loop, playhead, select, seek }:
       sync()
     })
     resize.observe(wave.current!)
-    const observer = new IntersectionObserver(entries => {
-      const next = entries[entries.length - 1].isIntersecting
-      if (next !== visible) { visible = next; sync() }
-    })
-    observer.observe(editor.current!)
-    document.addEventListener('visibilitychange', sync)
+    const leave = inView(editor.current!, next => { visible = next; sync() })
     return () => {
       playhead.current = null
       resize.disconnect()
-      observer.disconnect()
-      observer.takeRecords()
-      document.removeEventListener('visibilitychange', sync)
-      if (frame !== null) cancelAnimationFrame(frame)
+      leave()
     }
   }, [duration, playhead])
 
@@ -912,7 +905,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   const filesButton = songs.length ? <button className="ghost dk-live-btn" onClick={() => choose(index)}>
     <Icon name="music" size={15} /><span>Return to files</span>
   </button> : <SongPicker add={addSongs} compact />
-  const panel = choosing ? <SongChoice headphones={headphones} add={addSongs} addPreview={addPreview} previewing={songs.some(isPreview)} back={back} captureTab={startTabCapture} liveError={liveError} />
+  const panel = choosing ? <SongChoice headphones={headphones} playing={playing} add={addSongs} addPreview={addPreview} previewing={songs.some(isPreview)} back={back} captureTab={startTabCapture} liveError={liveError} />
     : !hasSource ? <MusicPrompt add={addSongs} addPreview={addPreview} ended={tabEnded} captureTab={startTabCapture}
       resumeFiles={songs.length ? () => choose(index) : undefined} liveError={liveError} />
     : frozen ? <SongArea add={addSongs}>

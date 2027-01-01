@@ -26,7 +26,7 @@ function answer(reply: (url: string) => Response | Promise<Response>) {
 
 test('previews are open where a tab can’t be shared, and one link away where it can', () => {
   const choice = (previewing = false) => renderToStaticMarkup(
-    <SongChoice add={() => {}} addPreview={async () => {}} previewing={previewing} captureTab={() => {}} />)
+    <SongChoice playing={false} add={() => {}} addPreview={async () => {}} previewing={previewing} captureTab={() => {}} />)
   for (const userAgent of ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 Version/18.5 Mobile/15E148 Safari/604.1',
     'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36',
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0',

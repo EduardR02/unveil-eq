@@ -1,9 +1,10 @@
 import { useCallback, useLayoutEffect, useRef, type Ref } from 'react'
+import { density, sizeCanvas, watchCanvas } from './canvas'
 
 export type Sheet = {
   ctx: CanvasRenderingContext2D
   /** Drawing area in CSS pixels. The axis is centered in it and starts at `left`. */
-  width: number; height: number; left: number; axis: number
+  width: number; height: number; left: number; axis: number; scale: number
   /** Read a theme token. */
   token: (name: string) => string
 }
@@ -15,7 +16,7 @@ export function Strands({ className = '', paint, ref }: { className?: string; pa
   const draw = useCallback(() => {
     const current = sheet.current
     if (!current) return
-    current.ctx.clearRect(0, 0, current.width, current.height)
+    if (!current.ctx.canvas.hidden) current.ctx.clearRect(0, 0, current.width, current.height)
     painter.current(current)
   }, [])
   // Paint in the commit that changed the value, so the lines never trail what they show.
@@ -27,30 +28,21 @@ export function Strands({ className = '', paint, ref }: { className?: string; pa
     let tokens: Record<string, string> = {}
     function token(name: string) { return tokens[name] ??= getComputedStyle(node).getPropertyValue(name).trim() }
     function measure() {
-      const width = node.clientWidth, height = node.clientHeight
+      const width = box.clientWidth, height = box.clientHeight
       if (!width || !height) { sheet.current = null; return }
-      // Hairlines need more than one sample per pixel, so ordinary screens get twice their own density.
-      const scale = devicePixelRatio < 2 ? devicePixelRatio * 2 : Math.min(devicePixelRatio, 3)
-      const w = Math.round(width * scale), h = Math.round(height * scale)
-      if (node.width !== w) node.width = w
-      if (node.height !== h) node.height = h
-      ctx!.setTransform(w / width, 0, 0, h / height, 0, 0)
-      sheet.current = { ctx: ctx!, width, height, left: (width - axis.offsetWidth) / 2, axis: axis.offsetWidth, token }
+      const scale = density(width, height, devicePixelRatio < 2 ? devicePixelRatio * 2 : devicePixelRatio)
+      if (!node.hidden) {
+        sizeCanvas(node, width, height, scale)
+        ctx!.setTransform(node.width / width, 0, 0, node.height / height, 0, 0)
+      }
+      sheet.current = { ctx: ctx!, width, height, left: (width - axis.offsetWidth) / 2, axis: axis.offsetWidth, scale, token }
       draw()
     }
-    const size = new ResizeObserver(measure)
-    // Observing device pixels also catches a move to a denser screen or a zoom. Safari only offers the CSS box.
-    try { size.observe(node, { box: 'device-pixel-content-box' }) } catch { size.observe(node) }
-    size.observe(axis)
-    window.addEventListener('resize', measure)
+    const box = node.parentElement!
+    const stop = watchCanvas(box, measure, axis)
     const theme = new MutationObserver(() => { tokens = {}; draw() })
     theme.observe(document.documentElement, { attributeFilter: ['data-theme'] })
-    measure()
-    return () => {
-      size.disconnect()
-      theme.disconnect()
-      window.removeEventListener('resize', measure)
-    }
+    return () => { stop(); theme.disconnect() }
   }, [draw])
   return <div className={`ribbon ${className}`} aria-hidden ref={ref}><canvas ref={canvas} /><span className="ribbon-axis" ref={ruler} /></div>
 }

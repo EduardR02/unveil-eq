@@ -1,6 +1,7 @@
 import { type CSSProperties, type PointerEvent, useEffectEvent, useLayoutEffect, useRef } from 'react'
 import { length, lines, loudness, moment, spot, type Control } from './demoScript'
 import { Icon } from './ui'
+import { inView } from './motion'
 import './sweepDemo.css'
 
 const points = Array.from({ length: 201 }, (_, i) => i / 200)
@@ -96,7 +97,7 @@ export function SweepDemo({ done }: { done: () => void }) {
     let places: Places, film: Animation | undefined
     // One animation for each part at a time. With more, browsers don't move them off the main thread.
     let paths: { node: HTMLElement; found: ReturnType<typeof stretches>; at: number; running?: Animation }[] = []
-    let seconds = 0, shown = '', drawn = -1, line = -1, timer = 0, seen = true
+    let seconds = 0, shown = '', drawn = -1, line = -1, timer = 0, seen = false
 
     function measure() {
       const { left, top, width, height } = stage.getBoundingClientRect()
@@ -187,8 +188,8 @@ export function SweepDemo({ done }: { done: () => void }) {
     function go() {
       halt()
       if (calm.matches) {
-        if (seen && !document.hidden) show(moment(seconds).line)
-      } else if (seen && !document.hidden) play()
+        if (seen) show(moment(seconds).line)
+      } else if (seen) play()
       else rest(moment(seconds))
     }
     measure()
@@ -200,21 +201,13 @@ export function SweepDemo({ done }: { done: () => void }) {
       go()
     })
     for (const node of [stage, ...Object.values(buttons.current)]) if (node) size.observe(node)
-    const view = new IntersectionObserver(entries => {
-      const now = entries[entries.length - 1].isIntersecting
-      if (now === seen) return
-      seen = now
-      go()
-    })
-    view.observe(stage)
+    const leave = inView(stage, visible => { seen = visible; go() })
     calm.addEventListener('change', go)
-    document.addEventListener('visibilitychange', go)
     return () => {
+      leave()
       halt()
       size.disconnect()
-      view.disconnect()
       calm.removeEventListener('change', go)
-      document.removeEventListener('visibilitychange', go)
     }
   }, [])
   // A finger may only want to scroll the page, so a touch counts once it lifts without having done that.

@@ -150,14 +150,14 @@ export function MusicPrompt({ add, addPreview, captureTab, resumeFiles, ended, l
   </SongArea>
 }
 
-export function SongChoice({ headphones = '', add, addPreview, previewing = false, back, captureTab, liveError }: {
-  headphones?: string; add: AddSongs; addPreview: AddPreview; previewing?: boolean; back?: () => void; captureTab?: () => void; liveError?: string
+export function SongChoice({ headphones = '', playing, add, addPreview, previewing = false, back, captureTab, liveError }: {
+  headphones?: string; playing: boolean; add: AddSongs; addPreview: AddPreview; previewing?: boolean; back?: () => void; captureTab?: () => void; liveError?: string
 }) {
   const tabCapture = captureTab && canCaptureTab() ? captureTab : undefined
   const [searching, setSearching] = useState(previewing)
   return <SongArea add={add} intro>
     <div className="song-start">
-      <SongStory headphones={headphones} top={back ? <button className="ghost song-back" autoFocus onClick={back}>
+      <SongStory headphones={headphones} paused={playing} top={back ? <button className="ghost song-back" autoFocus onClick={back}>
         <Icon name="back" size={16} /> Back to Balance
       </button> : <p className="eyebrow">Step 2 · Balance</p>}>
         <p className="song-lead">You’ll blend between two EQ settings on the same song.</p>

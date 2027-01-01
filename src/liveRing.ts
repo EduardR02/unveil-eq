@@ -160,6 +160,7 @@ export class LiveRecorder {
     private readonly source: MediaStreamAudioSourceNode,
     private readonly onSeconds: (seconds: number) => void,
     private readonly meter: LiveSpectrum,
+    failed: (url: string) => void,
   ) {
     if (typeof AudioWorkletNode === 'undefined' || !ctx.audioWorklet) return
     void loadWorklet(ctx).then(() => {
@@ -195,6 +196,7 @@ export class LiveRecorder {
       }
     }).catch(() => {
       // Live tab playback still works cleanly if AudioWorklet is unavailable.
+      failed(liveRingWorkletUrl)
     })
   }
 

@@ -33,6 +33,7 @@ import { add, clamp } from './grid'
 import { emptyLayer, exportPlan, prepareFit, type FitLookup, type FitRequest, type FitResult, type Scope } from './peq'
 import { createManualLayer, type ManualFilter } from './manual'
 import { saveTheme, storedTheme } from './theme'
+import { reloadIfGone, reloadOnlyIf } from './outdated'
 
 declare const FIT_WORKER_URL: string | undefined
 const fitWorkerUrl = typeof FIT_WORKER_URL !== 'undefined' ? FIT_WORKER_URL : './fit.worker.js'
@@ -79,7 +80,8 @@ function useLayer(request: FitRequest | null, enabled: boolean) {
       worker.onmessage = ({ data }: MessageEvent<FitResult>) => {
         if (!cancelled) setCache(finish(data))
       }
-      worker.onerror = worker.onmessageerror = fail
+      worker.onmessageerror = fail
+      worker.onerror = () => { fail(); void reloadIfGone(fitWorkerUrl) }
       // Clone the checkpoint: cancelling a worker must leave it reusable.
       worker.postMessage(job)
     } catch { fail() }
@@ -224,6 +226,7 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
   const inUse = tab.inUse = studio !== 'closed' || dialog === 'settings' || dialog === 'headphones'
   useLayoutEffect(() => {
     tab.show = show
+    reloadOnlyIf(() => tab.settled())
     if (!opening) tab.open(store)
   }, [tab, opening, store])
   useEffect(() => {
@@ -245,10 +248,14 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
   }, [device, tab])
   useEffect(() => {
     if (!unsaved) return
-    function warn(event: BeforeUnloadEvent) { event.preventDefault(); event.returnValue = true }
+    function warn(event: BeforeUnloadEvent) {
+      if (!tab.unsaved) return // Saved since the last render.
+      event.preventDefault()
+      event.returnValue = true
+    }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
-  }, [unsaved])
+  }, [tab, unsaved])
 
   useEffect(() => {
     function hide() { flushSync(() => setVisible(false)) }

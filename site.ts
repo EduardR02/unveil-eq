@@ -1,15 +1,14 @@
-import { cp, mkdir, rm, watch } from 'node:fs/promises'
+import { cp, mkdir, rename, rm, watch } from 'node:fs/promises'
 import { basename, extname, join, resolve } from 'node:path'
-import { publishCloud } from './scripts/cloudAssets'
 
 process.chdir(import.meta.dir)
 const production = Bun.argv.includes('--build')
 const cloud = production && Bun.argv.includes('--cloud')
-// Local test builds must not replace the last release or the files it keeps for open tabs.
+// Local test builds must not replace the last release.
 const local = Bun.argv.includes('--local')
 // The hosted app also opens at /eq/…, so its files need paths from the root. A local copy can be anywhere.
 const root = cloud ? '/' : './'
-// Leave the last release intact until the new bundle and retained assets are ready.
+// Leave the last release intact until the new one is complete.
 const outdir = cloud ? local ? '.wrangler/dev-stage' : '.wrangler/unveil-stage' : 'dist'
 // Only explicitly listed assets belong in either build.
 await rm(outdir, { recursive: true, force: true })
@@ -130,9 +129,9 @@ async function bundle() {
   mainCss = outputName(app, 'main', '.css')
   await writePage()
   if (cloud) {
-    await publishCloud(outdir, local ? '.wrangler/dev-cloud' : '.cloud', `.wrangler/${local ? 'dev' : 'unveil'}-assets.json`, [
-      fitWorker, trackWorker, eqWorker, motionWorker, liveRingWorklet, ...Object.values(autoeqFiles),
-    ])
+    const release = local ? '.wrangler/dev-cloud' : '.cloud'
+    await rm(release, { recursive: true, force: true })
+    await rename(outdir, release)
   }
 }
 

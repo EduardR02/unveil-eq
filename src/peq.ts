@@ -133,8 +133,7 @@ export function fitLayer({ target, rate, tolerance, upperHz, maxFilters }: FitRe
 }
 
 export type FitJob = FitRequest & { resume?: FitCheckpoint }
-// null means the search stopped independently of the budget. Older workers
-// omit next (and sometimes prefixes), so don't assume they converged.
+// null means the search stopped independently of the budget. Without next, don't assume it converged.
 export type FitResult = Layer & { prefixes?: Filter[][]; next?: FitCheckpoint | null }
 
 export function runFit({ target, rate, tolerance, upperHz, maxFilters, resume }: FitJob): FitResult {

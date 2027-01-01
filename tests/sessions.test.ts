@@ -913,6 +913,25 @@ test('rapid edits share a save, and changes to the list have their own', async (
   expect([tab.warning, tab.unsaved]).toEqual([undefined, false])
 })
 
+test('a reload waits for every save, including ones added meanwhile, and is refused if one failed', async () => {
+  const { tab, saves, control, release } = slowTab(initialLibrary({ ...tuned(), name: 'A' }))
+  const limit = (upperHz: number) => tab.edit(editSession(tab.library, { upperHz }))
+  expect(await tab.settled()).toBe(true)
+  control.hold = true
+  void limit(9000)
+  let settled: boolean | undefined
+  const waiting = tab.settled().then(result => { settled = result })
+  await Bun.sleep(1)
+  void limit(9001)
+  expect(settled).toBeUndefined()
+  release()
+  await waiting
+  expect([settled, saves.at(-1)]).toEqual([true, 'A 9001'])
+  control.fail = writeFailed
+  void limit(9002)
+  expect(await tab.settled()).toBe(false)
+})
+
 test('edits and new sessions made while the list is being saved keep both changes, in any order', async () => {
   const model = (library: Library) => changeStartingEQ(library, { name: 'Mine', base: focusDirection('low', 1), startingTarget: 'Imported' }, false)
   const start = newSession(initialLibrary({ ...tuned(), name: 'A' }), 'B')

@@ -16,6 +16,7 @@ import { countAction, countMusic } from './traffic'
 import { MusicPrompt, SongArea, SongChoice, SongPicker } from './SongChoice'
 import { songSearchOn, isPreview, loadPreview, previewIndex, SongSearch, type Song } from './SongSearch'
 import { Icon } from './ui'
+import { reloadIfGone } from './outdated'
 import './deck.css'
 
 type LiveSource = { stream: MediaStream; label: string }
@@ -115,19 +116,16 @@ const trackWorkerUrl = typeof TRACK_WORKER_URL !== 'undefined' ? TRACK_WORKER_UR
 
 async function preparePcm(sampleRate: number, channels: Samples['channels'], signal: AbortSignal, tail?: Samples['tail']): Promise<Track> {
   signal.throwIfAborted()
-  const length = channels[0].length + (tail?.[0].length ?? 0)
   const worker = new Worker(trackWorkerUrl, { type: 'module' })
   try {
-    const prepared = await new Promise<Prepared>((resolve, reject) => {
+    return preparedTrack(await new Promise<Prepared>((resolve, reject) => {
       signal.addEventListener('abort', () => reject(signal.reason), { once: true })
-      worker.onerror = worker.onmessageerror = reject
+      worker.onmessageerror = reject
+      worker.onerror = error => { reject(error); void reloadIfGone(trackWorkerUrl) }
       worker.onmessage = ({ data }: MessageEvent<Prepared>) => resolve(data)
       // A wrapped live clip's tail aliases the same two transferred buffers.
       worker.postMessage({ sampleRate, channels, tail } satisfies Samples, channels.map(c => c.buffer))
-    })
-    // A worker served after a rollback may have ignored the wrapped tail.
-    if (prepared.channels[0].length !== length) throw new Error('Incomplete audio returned by track worker')
-    return preparedTrack(prepared)
+    }))
   } finally { worker.terminate() }
 }
 

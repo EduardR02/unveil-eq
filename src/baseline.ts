@@ -1,5 +1,6 @@
 import { flat, index, N } from './grid'
 import type { Curve } from './grid'
+import { reloadIfGone } from './outdated'
 
 declare const AUTOEQ_TXT_URL: string | undefined
 declare const AUTOEQ_BIN_URL: string | undefined
@@ -10,7 +11,10 @@ const autoeqUrls = {
 
 async function asset(kind: keyof typeof autoeqUrls) {
   const res = await fetch(autoeqUrls[kind])
-  if (!res.ok) throw new Error(`Couldn’t load the AutoEq library (HTTP ${res.status}).`)
+  if (!res.ok) {
+    void reloadIfGone(autoeqUrls[kind])
+    throw new Error(`Couldn’t load the AutoEq library (HTTP ${res.status}).`)
+  }
   return res
 }
 

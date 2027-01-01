@@ -20,6 +20,7 @@ export class LibraryTab {
   private store?: SessionStore
   private waiting: Save[] = []
   private saving = false
+  private saves?: Promise<void>
 
   constructor(public library: Library) {}
 
@@ -52,6 +53,12 @@ export class LibraryTab {
   // A save takes a few milliseconds and says so if it fails, so what depends on this doesn't come and go with each one.
   get stored() { return this.saving && !!this.store?.has && !this.warning || !this.unsaved && !!this.store?.has?.(this.library.active) }
 
+  // Whether everything is stored, after waiting for the saves under way.
+  async settled() {
+    while (this.saving) await this.saves
+    return !this.unsaved
+  }
+
   // Looks for sessions other tabs saved.
   async sync() {
     try { await this.store?.refresh?.() } catch { return } // The next save shows the warning.
@@ -77,7 +84,7 @@ export class LibraryTab {
         last.library = save.library
         last.done = saved => { done(saved); resolve(saved) }
       } else this.waiting.push({ ...save, done: resolve })
-      if (!this.saving) void this.run()
+      if (!this.saving) this.saves = this.run()
     })
   }
 

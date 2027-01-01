@@ -93,6 +93,10 @@ async function file(request: Request) {
 }
 const server = Bun.serve({
   hostname: Bun.env.HOST || 'localhost', port: Number(Bun.env.PORT || 8791),
-  fetch: request => /^\/(?:api|eq)\//.test(new URL(request.url).pathname) ? worker.fetch(request, env) : file(request),
+  // As in production, the Worker gets /api/ and whatever isn't a file.
+  async fetch(request) {
+    const response = new URL(request.url).pathname.startsWith('/api/') ? null : await file(request)
+    return response?.ok ? response : worker.fetch(request, env)
+  },
 })
 console.log(`Hosted build: ${server.url}`)

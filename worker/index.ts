@@ -1,5 +1,6 @@
 import { tuningStateHash, validFeedback, validTuning } from '../src/tuningResearch'
 import { validTelemetry, type TelemetryPayload } from '../src/telemetry'
+import { reloadScript } from '../src/outdated'
 import { network } from './browser'
 import { eqRoute, handleEQs, type Database, type Statement } from './eqs'
 import { eqPage, type Assets } from './page'
@@ -116,6 +117,10 @@ export default {
     }
     if (pathname.startsWith('/eq/')) {
       return request.method === 'GET' || request.method === 'HEAD' ? eqPage(request, env.DB, env.ASSETS) : result(405)
+    }
+    // The page is from an earlier release. Anything but a working script would leave it blank.
+    if (/^\/main-\w+\.js$/.test(pathname)) {
+      return new Response(reloadScript, { headers: { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' } })
     }
     const telemetry = pathname === '/api/telemetry', feedback = pathname === '/api/feedback'
     if (!telemetry && !feedback && pathname !== '/api/tuning') return result(404)

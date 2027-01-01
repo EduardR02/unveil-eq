@@ -7,6 +7,7 @@ import { passagePower, type PassageIndex } from './passage'
 import { linearPeak, matchLoop, playbackTrim, usesMusicMatch, volumeLimit, type Comparison, type Match, type Setting } from './loudness'
 import { LiveSpectrum, type LiveState } from './liveMatch'
 import { LIVE_SILENCE_RMS, LiveRecorder } from './liveRing'
+import { reloadIfGone } from './outdated'
 import { flatResponse, renderPinkImpulse, type Impulse, type PinkSetting } from './eqImpulse'
 import { ImpulseWorker } from './eqWorker'
 
@@ -719,7 +720,7 @@ export class Player {
     const ctx = this.context
     const source = ctx.createMediaStreamSource(stream)
     const meter = new LiveSpectrum(ctx.sampleRate)
-    const recorder = new LiveRecorder(ctx, source, onSeconds, meter)
+    const recorder = new LiveRecorder(ctx, source, onSeconds, meter, reloadIfGone)
     this.liveTap = { stream, source, recorder, meter, eq: new MusicFilter(meter.base) }
     return recorder
   }

@@ -29,8 +29,8 @@ const press: { from: number; to: number; on: Control }[] = [
   { from: 8.3, to: 9.6, on: 'mark' }, { from: 13.4, to: 13.65, on: 'louder' },
   { from: 17.5, to: 17.7, on: 'stronger' }, { from: 18.1, to: 18.3, on: 'stronger' },
 ]
-const smooth = (x: number) => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t) }
-const ramp = (t: number, from: number, to: number) => smooth((t - from) / (to - from))
+export const smooth = (x: number) => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t) }
+export const ramp = (t: number, from: number, to: number) => smooth((t - from) / (to - from))
 
 // It takes its time over the gradual rise and almost stands still at the jump, so there is time to read.
 const path = [[0.3, 0], [2.3, 0.2], [4.6, 0.44], [5.2, 0.55], [5.6, 0.645], [8.3, 0.655], [9.6, spot.hi + 0.015], [9.8, spot.hi + 0.02]]

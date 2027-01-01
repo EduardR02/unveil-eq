@@ -5,7 +5,7 @@ import { hd600 } from './HD600'
 import { hd800 } from './HD800'
 import { headphoneFamily } from './headphoneFamily'
 import { hifiMan } from './HiFiMan'
-import { ease, elsewhere, mix, sharp, songs, songStoryTimes as T, steps, theirs, you, type Shape } from './songStoryShapes'
+import { ease, elsewhere, mix, moves, sharp, songs, songStoryTimes as T, steps, theirs, you, type Shape } from './songStoryShapes'
 import { wh1000xm } from './WH1000XM'
 import './song-story.css'
 
@@ -80,8 +80,8 @@ export function SongStory({ headphones: name, top, children }: { headphones: str
   const [first] = useState(() => !still() && firstTime())
   const [run, setRun] = useState(first ? 1 : 0) // 0 is the picture it ends with
   const [line, setLine] = useState(first ? -1 : lines.length)
-  const canvas = useRef<HTMLCanvasElement>(null), art = useRef<HTMLDivElement>(null)
-  const people = useRef<(HTMLDivElement | null)[]>([]), records = useRef<(SVGSVGElement | null)[]>([]), headphones = useRef<(SVGSVGElement | null)[]>([])
+  const behind = useRef<HTMLCanvasElement>(null), front = useRef<HTMLCanvasElement>(null), art = useRef<HTMLDivElement>(null)
+  const people = useRef<(HTMLDivElement | null)[]>([]), records = useRef<(HTMLDivElement | null)[]>([]), headphones = useRef<(SVGSVGElement | null)[]>([])
 
   useEffect(() => {
     seenHere = true
@@ -89,10 +89,12 @@ export function SongStory({ headphones: name, top, children }: { headphones: str
   }, [])
 
   useEffect(() => {
-    const node = canvas.current!, ctx = node.getContext('2d')
-    if (!ctx) return
+    // The songs' sheets sway all the time, the lines in front of them only move between scenes. So each has a canvas.
+    const node = front.current!, lines2d = node.getContext('2d'), sheets2d = behind.current!.getContext('2d')
+    if (!lines2d || !sheets2d) return
+    let ctx = lines2d
     let width = 0, height = 0, unit = 1, from = { listener: 0, headphones: 0 }
-    let time = run ? 0 : T.rest, last = 0, id = 0, visible = true, tokens: Record<string, string> = {}
+    let time = run ? 0 : T.rest, last = 0, id = 0, timer = 0, visible = true, tokens: Record<string, string> = {}, inks: Record<string, CanvasGradient> = {}
     const token = (name: string) => tokens[name] ??= getComputedStyle(node).getPropertyValue(name).trim()
     const fade = (hex: string, alpha: number) => hex + Math.round(255 * Math.min(1, Math.max(0, alpha))).toString(16).padStart(2, '0')
     const fits = sets.map(({ fit }) => fit)
@@ -110,6 +112,7 @@ export function SongStory({ headphones: name, top, children }: { headphones: str
       put(el, 'opacity', opacity.toFixed(3))
       put(el, 'visibility', opacity > 0.001 ? 'visible' : 'hidden')
     }
+    const starts = [T.choose, T.other, T.one], places: string[] = [] // when each record comes in, and where it is now
     function pose(t: number, [a, b]: number[]) {
       const gone = ease(t, T.headphones - 0.15, T.headphones + 0.4), on = ease(t, T.headphones, T.headphones + 0.7)
       people.current.forEach((el, i) => {
@@ -123,45 +126,44 @@ export function SongStory({ headphones: name, top, children }: { headphones: str
       // They turn mint once they sound the way you like.
       put(headphones.current[0]!, '--pads', `${Math.round(100 * ease(t, T.move + 1.5, T.move + 2.4))}%`)
       const all = ease(t, T.choose, T.choose + 0.9), room = fits[0] * mine + fits[1] * a + fits[2] * b
-      const starts = [T.choose, T.other, T.one]
       records.current.forEach((el, i) => {
         const p = ease(t, starts[i], starts[i] + 0.6), out = i === 2 ? ease(t, T.other, T.other + 0.5) * (1 - all) : 0
         show(el!, p * (1 - out))
-        if (p) put(el!, 'transform', `translateY(${(unit * (70 * (1 - p) - 90 * out - all * discs[i].up)).toFixed(2)}px) scale(${mix(room, Math.min(fits[0], 0.78), all).toFixed(4)}) rotate(${((t * 38 + i * 50) % 360).toFixed(2)}deg)`)
+        places[i] = `translateY(${(unit * (70 * (1 - p) - 90 * out - all * discs[i].up)).toFixed(2)}px) scale(${mix(room, Math.min(fits[0], 0.78), all).toFixed(4)})`
       })
     }
 
     // Every line runs out at the right edge.
     function ink(color: string, alpha: number, left: number, start = 1) {
-      const paint = ctx!.createLinearGradient(left, 0, width, 0)
+      const key = `${color} ${alpha.toFixed(3)} ${left.toFixed(1)} ${start}`
+      if (inks[key]) return inks[key]
+      const paint = ctx.createLinearGradient(left, 0, width, 0)
       paint.addColorStop(0, fade(color, alpha * start))
       paint.addColorStop(0.12, fade(color, alpha))
       paint.addColorStop(0.9, fade(color, alpha))
       paint.addColorStop(1, fade(color, 0))
-      return paint
+      // Only those that come back are worth keeping.
+      return alpha === 1 ? inks[key] = paint : paint
     }
-    /** `line`, plus `amount` of `more`. */
-    function trace(line: Shape, left: number, y: number, scale: number, upTo = 1, more?: Shape, amount = 0) {
+    /** `line`, plus `amount` of `more`, from the step `first` on. With a `tail`, it skips from `upTo` to there. */
+    function trace(line: Shape, left: number, y: number, scale: number, upTo = 1, more?: Shape, amount = 0, first = 0, tail = steps + 1) {
       const wide = (width - left) / steps, tall = height * scale, end = upTo * steps
-      ctx!.beginPath()
-      for (let i = 0; i <= end; i++) ctx!.lineTo(left + wide * i, y - tall * (more ? line[i] + amount * more[i] : line[i]))
-      ctx!.stroke()
+      ctx.beginPath()
+      const at = (i: number) => y - tall * (more ? line[i] + amount * more[i] : line[i])
+      for (let i = first; i <= end; i++) ctx.lineTo(left + wide * i, at(i))
+      if (tail <= steps) ctx.moveTo(left + wide * tail, at(tail))
+      for (let i = tail + 1; i <= steps; i++) ctx.lineTo(left + wide * i, at(i))
+      ctx.stroke()
     }
 
     const other: Shape = new Float32Array(steps + 1), swayed: Shape = new Float32Array(steps + 1)
-    function paint(t: number, [a, b]: number[]) {
-      ctx!.clearRect(0, 0, width, height)
-      ctx!.lineCap = ctx!.lineJoin = 'round'
+    let dirty = 0 // where the sheets begin
+    let settled = false // whether the lines are already drawn as they stay until the next scene
+    function paint(t: number, [a, b]: number[], moving: boolean) {
       const wide = width > 450, x0 = from.headphones, base = 0.57 * height, bold = wide ? 3.6 : 3
       const fg = token('--fg'), mint = token('--mint-line'), sky = token('--balance-line'), pink = token('--pink-line')
 
-      // Two people, two lines. The second one is yours and grows into the picture.
-      const grow = ease(t, T.headphones, T.headphones + 0.9), out = 1 - ease(t, T.headphones - 0.1, T.headphones + 0.3)
-      if (out > 0) {
-        ctx!.lineWidth = bold
-        ctx!.strokeStyle = ink(sky, out, from.listener)
-        trace(theirs, from.listener, 0.38 * height, 0.8, ease(t, 0.2, 1.2))
-      }
+      const grow = ease(t, T.headphones, T.headphones + 0.9)
       const match = ease(t, T.move + 0.8, T.move + 2.3), left = mix(from.listener, x0, grow)
 
       // Other headphones have a line of their own. What the song adds stays.
@@ -176,16 +178,30 @@ export function SongStory({ headphones: name, top, children }: { headphones: str
       function sheet(shape: Shape, amount: number, color: string, alpha: number, phase: number, sway = 0.07) {
         if (amount * alpha <= 0.01) return
         const count = wide ? 11 : 8
-        for (let i = 0; i <= steps; i++) swayed[i] = amount * shape[i] * (1 + sway * Math.sin(i / steps * 7 - t * 1.5 + phase))
-        ctx!.strokeStyle = ink(color, 1, x0, 0)
+        // Where the sheet is thinner than a third of a pixel, the line in front covers it, except at its faded end.
+        let first = steps, end = 0
+        for (let i = 0; i <= steps; i++) {
+          swayed[i] = amount * shape[i] * (1 + sway * Math.sin(i / steps * 7 - t * 1.5 + phase))
+          if (Math.abs(swayed[i]) * height > 0.33) { first = Math.min(first, i); end = i }
+        }
+        if (first > end) return
+        first = Math.max(0, first - 1)
+        end = Math.min(steps, end + 1)
+        const faded = Math.round(0.88 * steps)
+        if (end >= faded) end = steps
+        dirty = Math.min(dirty, x0 + (width - x0) * first / steps - 3)
+        ctx.strokeStyle = ink(color, 1, x0, 0)
         for (let n = 1; n <= count; n++) {
           const u = n / count
-          ctx!.lineWidth = n === count ? 2.2 : 1.1
-          ctx!.globalAlpha = alpha * (n === count ? 1 : 0.3 + 0.3 * u)
-          trace(heard, x0, base, 1, 1, swayed, u)
+          ctx.lineWidth = n === count ? 2.2 : 1.1
+          ctx.globalAlpha = alpha * (n === count ? 1 : 0.3 + 0.3 * u)
+          trace(heard, x0, base, 1, end / steps, swayed, u, first, end < steps ? faded : undefined)
         }
-        ctx!.globalAlpha = 1
+        ctx.globalAlpha = 1
       }
+      ctx = sheets2d!
+      if (dirty < width) ctx.clearRect(dirty, 0, width - dirty, height)
+      dirty = width
       const drawn = ease(t, T.headphones + 0.4, T.headphones + 1.3)
       if (match < 1) sheet(sharp, 1 - match, pink, ease(t, T.headphones + 1, T.headphones + 1.5), 0, 0)
 
@@ -194,15 +210,25 @@ export function SongStory({ headphones: name, top, children }: { headphones: str
       sheet(songs.warm, ease(t, T.other + 0.5, T.other + 1.2), sky, dim, 2)
       sheet(songs.harsh, ease(t, T.one + 0.4, T.one + 1.2) * (1 - ease(t, T.other, T.other + 0.6) * (1 - all)), pink, 1, 4)
 
-      ctx!.lineWidth = bold
-      ctx!.strokeStyle = ink(mint, 1 - elsewhereNow, left)
+      if (settled && !moving) return
+      settled = !moving
+      ctx = lines2d!
+      ctx.clearRect(0, 0, width, height)
+      ctx.lineWidth = bold
+      // Two people, two lines. The second one is yours and grows into the picture.
+      const out = 1 - ease(t, T.headphones - 0.1, T.headphones + 0.3)
+      if (out > 0) {
+        ctx.strokeStyle = ink(sky, out, from.listener)
+        trace(theirs, from.listener, 0.38 * height, 0.8, ease(t, 0.2, 1.2))
+      }
+      ctx.strokeStyle = ink(mint, 1 - elsewhereNow, left)
       trace(heard, left, mix(0.84 * height, base, grow), mix(0.8, 1, grow), ease(t, T.listener + 0.2, T.listener + 1.2))
       if (elsewhereNow) {
-        ctx!.strokeStyle = ink(fg, elsewhereNow, x0)
+        ctx.strokeStyle = ink(fg, elsewhereNow, x0)
         trace(heard, x0, base, 1)
       }
       if (drawn > 0 && match < 1) {
-        ctx!.strokeStyle = ink(fg, 1 - ease(match, 0.6, 1), x0)
+        ctx.strokeStyle = ink(fg, 1 - ease(match, 0.6, 1), x0)
         trace(you, x0, base, 1, drawn, sharp, 1 - match)
       }
 
@@ -210,22 +236,26 @@ export function SongStory({ headphones: name, top, children }: { headphones: str
       const slider = ease(t, T.move, T.move + 0.5) * (1 - ease(t, T.one - 0.2, T.one + 0.2))
       if (slider > 0) {
         const start = x0 + 0.1 * (width - x0), end = x0 + 0.52 * (width - x0), y = 0.89 * height, x = mix(start, end, match)
-        ctx!.globalAlpha = slider
-        ctx!.lineWidth = 4
+        ctx.globalAlpha = slider
+        ctx.lineWidth = 4
         for (const [to, color] of [[end, token('--lift')], [x, sky]] as const) {
-          ctx!.strokeStyle = color
-          ctx!.beginPath(); ctx!.moveTo(start, y); ctx!.lineTo(to, y); ctx!.stroke()
+          ctx.strokeStyle = color
+          ctx.beginPath(); ctx.moveTo(start, y); ctx.lineTo(to, y); ctx.stroke()
         }
-        ctx!.fillStyle = sky
-        ctx!.beginPath(); ctx!.arc(x, y, wide ? 9 : 7, 0, 7); ctx!.fill()
-        ctx!.globalAlpha = 1
+        ctx.fillStyle = sky
+        ctx.beginPath(); ctx.arc(x, y, wide ? 9 : 7, 0, 7); ctx.fill()
+        ctx.globalAlpha = 1
       }
+    }
+    function turn(t: number) {
+      records.current.forEach((el, i) => { if (t >= starts[i]) put(el!, 'transform', `${places[i]} rotate(${((t * 38 + i * 50) % 360).toFixed(2)}deg)`) })
     }
     function draw() {
       if (!width) return
-      const away = awayAt(time)
-      pose(time, away)
-      paint(time, away)
+      const away = awayAt(time), moving = moves.some(([from, to]) => time >= from && time < to)
+      if (moving || !settled) pose(time, away)
+      turn(time)
+      paint(time, away, moving)
     }
 
     function measure() {
@@ -234,41 +264,56 @@ export function SongStory({ headphones: name, top, children }: { headphones: str
       unit = drawing / 400
       from = { listener: people.current[0]!.clientWidth + 6, headphones: drawing * 0.93 }
       const scale = Math.min(3, Math.max(2, devicePixelRatio))
-      node.width = Math.round(width * scale); node.height = Math.round(height * scale)
-      ctx!.setTransform(scale, 0, 0, scale, 0, 0)
+      for (const { canvas, context } of [{ canvas: node, context: lines2d! }, { canvas: behind.current!, context: sheets2d! }]) {
+        canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale)
+        context.setTransform(scale, 0, 0, scale, 0, 0)
+        context.lineCap = context.lineJoin = 'round'
+      }
+      inks = {}
+      settled = false
       draw()
     }
     const size = new ResizeObserver(measure)
     size.observe(node)
-    const theme = new MutationObserver(() => { tokens = {}; draw() })
+    const theme = new MutationObserver(() => { tokens = {}; inks = {}; settled = false; draw() })
     theme.observe(document.documentElement, { attributeFilter: ['data-theme'] })
     measure()
 
+    let told = NaN, pause = 0, fast = false
     function next(now: number) {
-      id = requestAnimationFrame(next)
-      // 60 frames a second are enough, and half of them at rest, where it only sways.
-      if (last && now - last < (time >= T.rest ? 30 : 14)) return
-      time += last ? Math.min(0.1, (now - last) / 1000) : 0
+      if (last && !pause && now - last < 12) fast = true
+      time += last ? Math.min(pause + 100, now - last) / 1000 : 0
       last = now
       draw()
-      setLine(lineAt(time))
+      const line = lineAt(time)
+      if (line !== told) setLine(told = line)
+      // Between scenes the sheets only sway, for which half the frames are enough. Without a sheet, nothing happens until the next scene.
+      const scene = moves.find(([, to]) => time < to), until = scene ? (scene[0] - time) * 1000 : Infinity
+      pause = until <= 0 ? fast ? 16 : 0 : Math.min(until, time < T.one ? Infinity : 33)
+      if (pause) timer = window.setTimeout(() => { id = requestAnimationFrame(next) }, pause - (fast ? 4 : 8))
+      else id = requestAnimationFrame(next)
+    }
+    function stop() {
+      cancelAnimationFrame(id)
+      clearTimeout(timer)
     }
     function go() {
-      cancelAnimationFrame(id)
+      stop()
       last = 0
-      if (visible && !still()) id = requestAnimationFrame(next)
+      if (!visible || still()) return
+      id = requestAnimationFrame(next)
     }
     const sight = new IntersectionObserver(entries => { visible = entries.at(-1)!.isIntersecting; go() })
     sight.observe(node)
     const motion = matchMedia('(prefers-reduced-motion: reduce)')
     function settle() {
-      if (still()) { time = T.rest; setLine(lines.length); draw() }
+      if (still()) { time = T.rest; setLine(lines.length); settled = false; draw() }
       go()
     }
     motion.addEventListener('change', settle)
     go()
     return () => {
-      cancelAnimationFrame(id)
+      stop()
       for (const observer of [size, theme, sight]) observer.disconnect()
       motion.removeEventListener('change', settle)
     }
@@ -287,9 +332,10 @@ export function SongStory({ headphones: name, top, children }: { headphones: str
     {children}
     <p className="sr-only">{lines.map(({ text }) => `${text.join(' ')}.`).join(' ')}</p>
     <div className="ss-stage" aria-hidden>
-      <canvas ref={canvas} />
+      <canvas ref={behind} />
+      <canvas ref={front} />
       <div ref={art} className="ss-art">
-        {discs.map(({ tone }, i) => <svg key={i} ref={el => { records.current[i] = el }} className="ss-disc" viewBox="-70 -70 140 140" fill="none" strokeLinecap="round"><Disc tone={tone} /></svg>)}
+        {discs.map(({ tone }, i) => <div key={i} ref={el => { records.current[i] = el }} className="ss-disc"><svg viewBox="-70 -70 140 140" fill="none" strokeLinecap="round"><Disc tone={tone} /></svg></div>)}
         {sets.map(({ art }, i) => <svg key={i} ref={el => { headphones.current[i] = el }} className="ss-headphones" viewBox="0 0 400 352" fill="none" stroke="#a9b5b4" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">{art}</svg>)}
       </div>
       {['var(--balance-line)', 'var(--mint-line)'].map((tone, i) => <div key={tone} className="ss-listener" ref={el => { people.current[i] = el }}>

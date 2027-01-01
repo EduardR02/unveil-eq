@@ -6,6 +6,8 @@
 }
 [data-theme='light'] .ss-stage { --ink: #2f2b3a; --skin: #d9a988; --hair-a: #4a4552; --hair-b: #7d5a49; --disc: #2b2e35; --groove: #7f8890 }
 .ss-stage + .song-actions { margin-top: 0 }
+/* Layers of their own, so moving and fading them draws nothing anew. */
+.ss-disc, .ss-headphones, .ss-listener { will-change: transform, opacity }
 /* All lines share one place. Each has two rows that fit the width, so nothing below moves and nothing is left empty. */
 .ss-head { display: grid; container-type: inline-size }
 .ss-head > * {
@@ -16,12 +18,11 @@
 .ss-head > [data-on] { opacity: 1; transform: none; transition: opacity .4s .15s, transform .5s .15s cubic-bezier(.2, .7, .2, 1) }
 .ss-stage canvas { position: absolute; inset: 0; width: 100%; height: 100% }
 .ss-art { position: absolute; left: 0; top: 0; height: 100%; aspect-ratio: 400 / 352 }
-.ss-art svg { position: absolute; overflow: visible }
+.ss-art svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible }
 .ss-headphones {
   --mint-line: color-mix(in srgb, var(--yours) var(--pads, 0%), var(--ink)); --pink-line: var(--mint-line);
-  inset: 0; width: 100%; height: 100%;
 }
-.ss-disc { left: 32.5%; top: 48.3%; width: 35%; aspect-ratio: 1; will-change: transform }
+.ss-disc { position: absolute; left: 32.5%; top: 48.3%; width: 35%; aspect-ratio: 1; }
 .ss-listener { position: absolute; left: 0; height: 50%; aspect-ratio: 1; padding-top: 4px }
 .ss-listener + .ss-listener { top: 50% }
 .ss-listener svg { width: 100%; height: 100% }

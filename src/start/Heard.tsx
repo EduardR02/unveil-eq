@@ -64,7 +64,7 @@ export function Heard({ loaded: { name, state, curve, inEar }, eq, eqName, cover
   // Where everything goes, from the size of the stage and the measurement alone.
   const laid = useRef<{ width: number; stage: number; height: number; plain: Response | null; settled: number; geometry: ReturnType<typeof arrange> }>(null)
   function arrange(width: number, stage: number, height: number) {
-    const left = (width - stage) / 2, stacked = isStacked(stage, height), low = stacked ? 420 : 260, narrow = width < 580, labels = narrow ? 48 : 38
+    const left = (width - stage) / 2, stacked = isStacked(stage, height), low = stacked ? 420 : 260, narrow = width < 620, labels = narrow ? 48 : 38
     const octave = (width - (stacked ? 30 : left)) / Math.log2(20000 / low) / proportion
     if (stacked) {
       const tall = Math.min(0.4 * height, 0.44 * stage, 300), wide = tall * 400 / 352, x = (stage - wide) / 2

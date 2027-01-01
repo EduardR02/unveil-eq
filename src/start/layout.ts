@@ -1,18 +1,20 @@
 import { clamp, index } from '../grid'
-import { anyEar, artificialEar, heardAt, splits, type Place, type Response } from './hearing'
+import { anyEar, artificialEar, heardAt, splits, type Hearing, type Place, type Response } from './hearing'
 
 /** The drawing of the headphones and the ear in EarStory, in its own units. The line leaves at the canal. */
 export const art = { left: 0, top: -72, width: 520, height: 400, canal: { x: 100, y: 185 } }
 
-/** The highest and lowest point of everything any ear hears. */
-export function reachOf(data: Response) {
+/** The highest and lowest point of everything any ear hears, and these `ears` too. At rest the outer ones go a little beyond 0 and 1. */
+export function reachOf(data: Response, ears: Hearing[] = []) {
   let high = -Infinity, low = Infinity
-  for (let k = -1; k <= 24; k++) {
-    const ear = k < 0 ? artificialEar : anyEar(k / 24, 1)
+  for (const ear of [artificialEar, ...Array.from({ length: 28 }, (_, k) => anyEar(k / 25 - 0.04, 1)), ...ears]) {
     for (let i = splits; i <= index(20000); i += 2) { const db = heardAt(data, i, ear); high = Math.max(high, db); low = Math.min(low, db) }
   }
   return { high, low }
 }
+
+/** Replay, in pixels. */
+export const button = { width: 92, height: 34 }
 
 /** An octave is at least this many times as wide as a dB is high, so a tall window doesn't stretch the line. */
 export const proportion = 8.5
@@ -38,22 +40,24 @@ export function layOut(page: number, width: number, height: number, data: Respon
   const look = { stacked, ...pens(page) }
   if (stacked) {
     // The ear stands above the line, which turns down into its own row.
-    const low = 420, tall = Math.min(0.38 * height, 0.36 * width, 300), wide = tall * ratio, x = Math.max(24, 0.4 * width - wide / 2)
-    const gap = 16 + 0.05 * tall, room = height - tall - gap + 4, octave = (page - 30) / Math.log2(20000 / low), perDb = Math.min((room - 8) / (high - deep), octave / proportion)
+    const low = 420, tall = Math.min(0.38 * height, 0.42 * width, 300, (width - button.width - 20) / ratio), wide = tall * ratio, x = Math.max(8, Math.min(0.42 * (width - wide), width - wide - button.width - 12))
+    const gap = 16 + 0.05 * tall, room = height - tall - gap + 4, octave = (page - 30) / Math.log2(20000 / low), perDb = Math.min((room - 8) / (high - deep), octave / 7)
     const y = (room - 8 - perDb * (high - deep)) / 2
     const place: Place = { x0: 30, x1: page, low, y: y + tall + gap + perDb * high, perDb }
-    return { ...look, art: { x, y, width: wide, height: tall }, from: { x: left + x + canal.x * wide, y: y + canal.y * tall }, place }
+    const replay = { x: width - button.width, y: y + (tall - button.height) / 2 }
+    return { ...look, replay, art: { x, y, width: wide, height: tall }, from: { x: left + x + canal.x * wide, y: y + canal.y * tall }, place }
   }
   // The line runs straight out of the ear, which looks to the right.
   const low = 300 * (700 / 300) ** small, start = heardAt(data, index(low), artificialEar)
-  const head = 36 * clamp((900 - width) / 200, 0, 1), room = height - head // Replay's corner
-  let tall = Math.min(0.92 * room, 440, 0.4 * width / ratio)
+  let tall = Math.min(0.92 * height, 440, 0.4 * width / ratio)
   const x = left + (1 - canal.x) * tall * ratio
-  let perDb = Math.min((room - 8) / (high - deep), (page - x) / Math.log2(20000 / low) / proportion)
+  let perDb = Math.min((height - 8) / (high - deep), (page - x) / Math.log2(20000 / low) / proportion)
   let above = Math.max(perDb * (high - start) + 4, canal.y * tall), below = Math.max(perDb * (start - deep) + 4, (1 - canal.y) * tall)
-  const fit = Math.min(1, room / (above + below))
+  const fit = Math.min(1, height / (above + below))
   tall *= fit; perDb *= fit; above *= fit; below *= fit
-  const wide = tall * ratio, y = head + (room - above - below) / 2 + above, from = { x: left + (1 - canal.x) * wide, y }
+  const wide = tall * ratio, y = (height - above - below) / 2 + above, from = { x: left + (1 - canal.x) * wide, y }
   const place: Place = { x0: from.x, x1: page, low, y: y + perDb * start, perDb }
-  return { ...look, art: { x: 0, y: y - canal.y * tall, width: wide, height: tall }, from, place }
+  // The corner is free on wide pages. On others there is room under the line, before the treble falls.
+  const replay = width >= 900 ? { x: width - button.width, y: 0 } : { x: from.x - left + 0.12 * wide, y: Math.min(y + 12, height - button.height) }
+  return { ...look, replay, art: { x: 0, y: y - canal.y * tall, width: wide, height: tall }, from, place }
 }

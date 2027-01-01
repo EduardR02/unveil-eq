@@ -20,7 +20,9 @@ main[data-step='Start']:has(.st) { display: block; min-height: 0; padding-block:
 .st h1 + .st-lead, .st h1 + .sr-only + .st-lead { margin-top: 4px }
 .st-stage { position: relative; width: 100%; min-height: 0; pointer-events: none }
 .st-stage canvas { position: absolute; inset-block: 0; left: 50%; width: 100vw; height: 100%; transform: translateX(-50%) }
-.st-replay { position: absolute; right: 0; top: 0; min-height: 36px; padding: 0 16px 0 12px; font-size: 14px; color: var(--soft); pointer-events: auto; animation: st-in .5s both }
+/* layout.ts knows its size and where there is room for it. */
+.st-corner { position: absolute }
+.st-replay { width: 92px; min-height: 34px; padding: 0 4px 0 0; font-size: 14px; color: var(--soft); pointer-events: auto; animation: st-in .5s both }
 .st-how { max-width: 90ch; font-size: 17px; line-height: 1.5; color: var(--soft); text-wrap: balance }
 .st-steps { display: flex; justify-content: center; align-items: center; margin: clamp(8px, 1.8svh, 18px) 0 0; padding: 0; list-style: none; font-size: 17px; line-height: 1.5 }
 .st-steps li { display: flex; align-items: center; color: var(--step); font-weight: 700 }

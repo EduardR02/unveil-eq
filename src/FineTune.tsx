@@ -314,12 +314,21 @@ export function FineTune({ onRangeChange, onSoloPreview, onTry, upperHz, setLaye
   const canCheck = available.length > 0
   const sweep = useSweepMarks(review, layer === 'correction' && canCheck, ready, available)
   const editable = layer === 'both' || layer === 'manual'
+  const toggleManual = useCallback((open: boolean) => {
+    if (open && !editable) setLayer?.('both')
+    setManualOpen(open)
+  }, [editable, setLayer, setManualOpen])
   const editor = { filters, onFilters, selected, select }
   const hint = useId()
   const [draft, setDraft] = useState<{ lowHz: string; highHz: string } | null>(null)
   const low = Number(draft?.lowHz ?? displayRange.lowHz), high = Number(draft?.highHz ?? displayRange.highHz)
   const outside = upperHz !== undefined && low >= upperHz
   const midpoint = Math.sqrt(displayRange.lowHz * displayRange.highHz)
+  const examples = useMemo(() => <optgroup label="Example ranges">
+    {sounds.map(({ name, lowHz, highHz }) => <option key={name} value={name}>
+      {name} · {lowHz >= 1000 ? `${lowHz / 1000}–${highHz / 1000} kHz` : `${lowHz}–${number(highHz)} Hz`}
+    </option>)}
+  </optgroup>, [])
   const example = sounds.find(s => s.lowHz === displayRange.lowHz && s.highHz === displayRange.highHz)
   const sound = example ?? sounds.findLast(s => midpoint >= s.lowHz)!
   const warning = !Number.isInteger(low) || !Number.isInteger(high) || low < floorHz || high > ceilingHz || high < floorHz
@@ -377,11 +386,7 @@ export function FineTune({ onRangeChange, onSoloPreview, onTry, upperHz, setLaye
         change({ lowHz, highHz })
       }}>
         <option value="" disabled>Custom</option>
-        <optgroup label="Example ranges">
-          {sounds.map(({ name, lowHz, highHz }) => <option key={name} value={name}>
-            {name} · {lowHz >= 1000 ? `${lowHz / 1000}–${highHz / 1000} kHz` : `${lowHz}–${number(highHz)} Hz`}
-          </option>)}
-        </optgroup>
+        {examples}
       </select>
       <div className="ft-bounds">{field('lowHz', 'From')}{field('highHz', 'To')}</div>
       <button className="primary ft-adjust" disabled={!ready || !!warning || outside} onClick={onTry}>
@@ -392,10 +397,7 @@ export function FineTune({ onRangeChange, onSoloPreview, onTry, upperHz, setLaye
         : outside ? <>Start below {number(upperHz)} Hz or raise the upper EQ limit in Settings.</>
         : <>Listen for {sound.cue}</>}</p>
       </div>
-      <ManualFilters {...editor} panels={panels} manualOpen={manualOpen} upperHz={upperHz} setManualOpen={open => {
-        if (open && !editable) setLayer?.('both')
-        setManualOpen(open)
-      }} />
+      <ManualFilters {...editor} panels={panels} manualOpen={manualOpen} upperHz={upperHz} setManualOpen={toggleManual} />
     </div>}
   </section>
 }

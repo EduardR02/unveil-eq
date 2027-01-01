@@ -187,7 +187,7 @@ const FilterRow = memo(function FilterRow({ filter, i, selected, select, edit }:
   </div>
 })
 
-export function ManualFilters({ filters, onFilters, manualOpen, setManualOpen, panels, selected, select, upperHz }:
+export const ManualFilters = memo(function ManualFilters({ filters, onFilters, manualOpen, setManualOpen, panels, selected, select, upperHz }:
   Editor & ManualProps & { upperHz?: number }) {
   const panel = useId()
   // An unchanged row can skip drag previews, but its next edit must still
@@ -236,4 +236,4 @@ export function ManualFilters({ filters, onFilters, manualOpen, setManualOpen, p
     </div>
     </>, panels)}
   </>
-}
+})

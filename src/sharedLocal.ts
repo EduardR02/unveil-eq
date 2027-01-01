@@ -67,6 +67,7 @@ export function setHeard({ id, published }: { id: string; published: number }, c
   if (next.counted) save(({ heard }) => { heard[id] = [published, next.liked ? 1 : 0] })
 }
 
+export const ownFor = (model: string) => current().mine.find(eq => eq.model === model)
 export const isOwn = (id: string) => current().own.has(id)
 // Whether the server has to say which EQs are yours. If this browser knows of none, it has none,
 // unless what it knew was cleared: the cookie can outlive it.

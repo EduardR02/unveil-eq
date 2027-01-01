@@ -7,8 +7,8 @@ import { alignedResponse } from '../src/measurement'
 import { decodeSession, fresh, idCurve, type Session } from '../src/session'
 import { add as addSession, initialLibrary } from '../src/sessions'
 import { eqPath, mainOrigin, newID } from '../src/eqLink'
-import { CookieError, deleteEQ, getEQ, hear, likeEQ, linkedEQ, listEQs, loadOwn, publishEQ, reportEQ, SharedError } from '../src/sharedAPI'
-import { heardOf, isOwn } from '../src/sharedLocal'
+import { CookieError, deleteEQ, getEQ, hear, likeEQ, linkedEQ, listEQs, loadOwn, publishEQ, reloadOwn, reportEQ, SharedError } from '../src/sharedAPI'
+import { heardOf, isOwn, ownFor } from '../src/sharedLocal'
 import { carryOver, graphOf, graphPoints, pack, safeCurve, sharedCurve, unpack, withinLimits, type SharedDetail, type SharedEQ } from '../src/sharedEQ'
 import { adjusted, graphCurve, graphDistance, MeasurementError, ownGraph, publishProblem, sharedSession, toSharedEQ, triedCurve, tryOn, type TriedEQ } from '../src/sharedSession'
 import { reviewedLayers } from '../src/sweepReview'
@@ -385,6 +385,20 @@ test('asks which EQs are yours only if there may be some', async () => {
   expect(sent).toEqual(['mine'])
   expect(isOwn(id)).toBe(true)
   expect(saved().own).toEqual([id])
+})
+
+test('asks again for your EQs when another tab may have published one', async () => {
+  localStorage.removeItem('eq.shared')
+  const sent = serve(Response.json({ eqs: [], next: null }), Response.json({ eqs: [{ id, model: 'A' }], next: null }))
+  await reloadOwn()
+  expect(ownFor('A')).toBeUndefined()
+  localStorage.setItem('eq.shared', JSON.stringify({ ...saved(), own: [id] })) // The other tab.
+  await loadOwn()
+  expect(ownFor('A')).toBeUndefined()
+  await reloadOwn()
+  expect(ownFor('A')?.id).toBe(id)
+  expect(ownFor('B')).toBeUndefined()
+  expect(sent).toEqual(['mine', 'mine'])
 })
 
 test('notices when the browser blocks the cookie', async () => {

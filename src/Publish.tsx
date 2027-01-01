@@ -2,8 +2,8 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ModelPicker, useKnownModel } from './ModelPicker'
 import type { Session } from './session'
 import { byLimit, cleanName, nameKey, nameLimit, graphOf, type PublishError } from './sharedEQ'
-import { loadOwn, publishEQ, SharedError } from './sharedAPI'
-import { useLocal } from './sharedLocal'
+import { publishEQ, reloadOwn, SharedError } from './sharedAPI'
+import { ownFor, useLocal } from './sharedLocal'
 import { curveProblem, publishProblem, toSharedEQ, tryEQs } from './sharedSession'
 import { CopyLink, SharedGraph } from './TryEQs'
 import { Modal } from './ui'
@@ -42,7 +42,7 @@ export function Publish({ session, setModel, close, openEQ }: { session: Session
   useEffect(() => { if (!choosing && matchMedia('(pointer: fine)').matches) first.current?.focus() }, [choosing])
 
   useEffect(() => {
-    if (!reason) loadOwn().catch(() => { /* Publishing still works without the prefilled name. */ })
+    if (!reason) reloadOwn().catch(() => { /* Publishing still works without the prefilled name. */ })
   }, [reason])
   const previousName = previous?.name
   useEffect(() => { if (previousName) setName(name => name || previousName) }, [previousName])
@@ -53,6 +53,8 @@ export function Publish({ session, setModel, close, openEQ }: { session: Session
     if (nickname === null) return setError('by')
     setError(null)
     setSending(true)
+    // If another tab has published one since this opened, say what this replaces before doing it.
+    if (!previous && await reloadOwn().then(() => ownFor(eq.model), () => undefined)) return setSending(false)
     try {
       setPublished(await publishEQ({ name: title, by: nickname, eq }))
       try { localStorage.setItem(nicknameKey, nickname) } catch { /* Ask again next time. */ }

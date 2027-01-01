@@ -60,6 +60,11 @@ export const listEQs = (query: ListQuery, after?: string): Promise<SharedPage & 
 export const getEQ = (id: string): Promise<SharedDetail> => get(`/${id}${isOwn(id) ? '?mine' : ''}`)
 const askOwn = () => get<void>('/mine', () => request('/mine').then(({ eqs }) => { setOwn(eqs) }))
 export const loadOwn = () => ownUnknown() ? askOwn() : Promise.resolve()
+// Another tab may have published since the last answer.
+export function reloadOwn() {
+  answers.delete('/mine')
+  return loadOwn()
+}
 
 // Your lists have changed, and the counts of everything else in them hardly have.
 function changed() {

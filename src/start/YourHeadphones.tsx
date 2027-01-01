@@ -75,7 +75,7 @@ export function YourHeadphones({ id, session, pick, startingEQ, next, back, cove
     <h1>Your headphones</h1>
     <div className="st-lead"><p data-on key={String(asking)} ref={heading} tabIndex={-1}>{asking ? 'Which headphones do you use?' : 'Your ears change the sound.'}</p></div>
     {asking ? <Search key={id} choose={choose} />
-      : <div className="sc-chosen"><strong>{name}</strong><button type="button" onClick={() => setChanging(true)}>Change</button></div>}
+      : <button type="button" className="sc-chosen" onClick={() => setChanging(true)}><Icon name="headphones" size={21} /><strong>{name}</strong><small>Change</small></button>}
     {asking ? <div className="st-stage sc-known" role="group" aria-label="Common headphones">
       <Ribbon />
       {known.map(([model, label], i) => <button type="button" key={model} style={{ animationDelay: `${0.12 + i * 0.07}s` }} onClick={() => choose(model)}><Picture of={pictureOf(model)} /><span>{label}</span></button>)}

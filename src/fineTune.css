@@ -10,7 +10,7 @@
 .ft-guidance { text-align: center; text-wrap: balance }
 .ft .ft-guidance { font-size: 15px }
 .ft-guidance .lead { display: block; margin-bottom: 2px }
-.ft-guidance b, .ft[data-review] strong:where(:not(.lead)) { color: var(--step) }
+.ft[data-review] strong:where(:not(.lead)) { color: var(--step) }
 /* The range you drew, in words, with the button that opens it. */
 .ft-detail {
   display: flex; align-items: center; gap: 6px 18px; padding: 8px; border-radius: 99px; background: var(--panel); box-shadow: var(--shade);

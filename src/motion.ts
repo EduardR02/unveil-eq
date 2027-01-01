@@ -51,17 +51,22 @@ export function cover() {
   return () => { if (!--covers) sync() }
 }
 
-/** A visible window can be beside another app. Only the tab, viewport and dialogs matter. */
-export function inView(node: Element, change: (visible: boolean) => void) {
-  let seen = false, active = false
+/**
+ * A visible window can be beside another app. Only the tab, viewport and dialogs matter. Once `share` of the node has been
+ * in the viewport, any part of it will do.
+ */
+export function inView(node: Element, change: (visible: boolean) => void, share = 0) {
+  let seen = false, active = false, entered = !share
   function update() {
     const next = seen && !covers && document.visibilityState === 'visible'
     if (active !== next) change(active = next)
   }
   const view = new IntersectionObserver(entries => {
-    seen = entries.at(-1)!.isIntersecting
+    const last = entries.at(-1)!
+    entered ||= last.intersectionRatio >= share
+    seen = last.isIntersecting && entered
     update()
-  })
+  }, { threshold: share ? [0, share] : 0 })
   view.observe(node)
   views.add(update)
   if (views.size === 1) document.addEventListener('visibilitychange', sync)

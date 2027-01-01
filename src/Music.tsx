@@ -9,6 +9,7 @@ import { reviewableMarks, reviewedLayers, reviewStrengths } from './sweepReview'
 import { restoreMarks, reviewCurve, reviewPair, strengthAt, turnOffMarks, withReview } from './reviewRound'
 import { limitEQ, previewEQ } from './upperEQ'
 import { FineTune } from './FineTune'
+import { useFineDemo } from './FineDemo'
 import { SweepStrength, SweepStrengthDialog } from './SweepStrength'
 import { playlistLink } from './SongChoice'
 import { RefineGraph, RefinePad } from './RefinePad'
@@ -517,6 +518,8 @@ export function Music({ session, update, correction, rawPreference, compensation
   const needsMarks = onBalance || fine
   const audibleMarks = useMemo(() => needsMarks ? reviewableMarks(marks, upperHz) : [], [needsMarks, marks, upperHz])
   const offerPair = exploring && layer === 'correction' && marks.length > 1
+  const canReview = audibleMarks.some(Boolean)
+  const demo = useFineDemo({ open: fine && shown, free: exploring && !manualOpen && !(layer === 'correction' && canReview), playing: deck.playing, marks: canReview })
   const coverage = fixed ? deck.reviewCoverage : undefined
   const pairSuggestion = useMemo(() => offerPair ? suggestAxes(session, strengths, total, coverage) : undefined,
     [offerPair, session, strengths, total, coverage])
@@ -844,7 +847,7 @@ export function Music({ session, update, correction, rawPreference, compensation
     }
     // Escape closes an open list. It shouldn’t stop the music as well.
     if (target.closest('select')) return
-    if (key === 'escape') { clearPointerFocus(); deck.stop(); return }
+    if (key === 'escape') { clearPointerFocus(); demo.end(); deck.stop(); return }
     if (target.closest('select,textarea,input:not([type=range]),[contenteditable]')) return
     if (key === ' ' && deck.hasSource && (!target.closest('button,label,summary') || target === pointerButton.current)) {
       e.preventDefault(); clearPointerFocus(); if (!e.repeat) deck.toggle()
@@ -927,7 +930,11 @@ export function Music({ session, update, correction, rawPreference, compensation
   const playlist = <a className="button ghost mu-exit" {...playlistLink}><Icon name="music" size={17} /> Playlist</a>
   // Space controls playback after a pointer click, but activates a button reached by Tab.
   return <div className="mu" data-fine={fine || undefined} data-short={short || undefined} onBlurCapture={() => { pointerButton.current = null }}
-    onClickCapture={e => { pointerButton.current = e.detail ? (e.target as Element).closest('button') : null }}>
+    onClickCapture={e => {
+      pointerButton.current = e.detail ? (e.target as Element).closest('button') : null
+      // Using anything here ends the demo, so it never plays beside something real.
+      if ((e.target as Element).closest('button, a, input, select, label')) demo.end()
+    }}>
     <div className="mu-screen" data-trying={trying || undefined}>
     <header className="stage-head" data-refining={refining || undefined}>
       <div className="row wrap mu-title">
@@ -1012,7 +1019,7 @@ export function Music({ session, update, correction, rawPreference, compensation
       <FineTune curve={graphCurve} before={manualReference ? withoutManual : beforeFineTune} manualReference={manualReference}
         backdrop={spectrum} range={selection} upperHz={upperHz} onRangeChange={setSelection} onSoloPreview={previewSolo}
         layer={layer} setLayer={hasCorrection || filters.length ? setGraphLayer : undefined} hasBase={!!session.base.length}
-        {...{ filters, onFilters, manualOpen, setManualOpen, hasCorrection, result }}
+        {...{ filters, onFilters, manualOpen, setManualOpen, hasCorrection, result, demo }}
         enabled={active} solo={deck.solo} onSoloChange={deck.setSolo} ready={deck.loaded} onTry={() => tryRange(selection)}
         review={{ marks, strengths, audibleMarks, fixed, picked, setPicked, pairSuggestion, onTry: checkMarks,
           options: <SweepStrength session={session} update={update} compact

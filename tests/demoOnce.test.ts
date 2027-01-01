@@ -42,3 +42,16 @@ test('without storage it stays once per page', async () => {
   expect(page.demoDue()).toBe(false)
   expect((await load()).demoDue()).toBe(true)
 })
+
+test('the two halves of the Fine tune demo are remembered apart from each other and from Sweep', async () => {
+  storage({ 'overtone.sweepDemo': 'seen' })
+  const page = await load()
+  expect([page.demoDue('range'), page.demoDue('marks')]).toEqual([true, true])
+  page.demoSeen('range')
+  const next = await load()
+  expect([next.demoDue(), next.demoDue('range'), next.demoDue('marks')]).toEqual([false, false, true])
+  expect([next.fineDue(false), next.fineDue(true)]).toEqual([undefined, 'marks'])
+  storage({})
+  const fresh = await load()
+  expect([fresh.fineDue(false), fresh.fineDue(true)]).toEqual(['range', 'all'])
+})

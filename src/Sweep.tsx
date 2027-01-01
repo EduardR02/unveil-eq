@@ -10,6 +10,7 @@ import { remember, undo, type Observations } from './sweep-history'
 import { SweepDisplay } from './SweepDisplay'
 import { countAction } from './traffic'
 import { SweepDemo } from './SweepDemo'
+import { Spoken } from './demoFilm'
 import { demoDue, demoSeen, newToSweep } from './demoOnce'
 import { lines } from './demoScript'
 import { Icon, SweepMode, useSweepSignal } from './ui'
@@ -571,7 +572,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
     <div className="sw-intro" ref={heading}>
       <h1>{review ? 'Review spot' : pink ? 'Pink noise sweep' : 'Tone sweep'}</h1>
       {showDemo ? <>
-        <div className="sr-only" role="note" aria-label="Recorded demo · No sound"><ol>{lines.map(({ text }) => <li key={text}>{text}</li>)}</ol></div>
+        <Spoken lines={lines} />
         <p className="lead">{lead}</p>
         <p><button className="ghost sw-examples is-alone">Skip demo</button></p>
       </> : <>

@@ -4,7 +4,10 @@ import { ceilingHz, drawRange, floorHz, frequencyAt, minRatio, moveRange, type G
 import { at, index, N, OCT, type Curve } from './grid'
 import type { ChoiceRange, Mark } from './inference'
 import { ManualFilters, ManualPoints, type Editor, type ManualProps } from './ManualFilters'
-import { Icon } from './ui'
+import { FineDemo, type useFineDemo } from './FineDemo'
+import { scripts } from './fineDemoScript'
+import { Spoken } from './demoFilm'
+import { Icon, reveal } from './ui'
 import type { Scope } from './peq'
 import type { Axes } from './refinement'
 import { center, signed, db, number } from './session'
@@ -75,7 +78,7 @@ function useSweepMarks({ marks, strengths, fixed, picked, setPicked, pairSuggest
     setPicked(next)
   }
 
-  const guidance = !count ? <>A smoother sweep can sound less natural in music. <strong>Select a dot or a mark below</strong> to hear how much to keep.</>
+  const guidance = !count ? <>With real music, some of these might be a bit too much. <strong>Select one or more dots or marks below</strong> to turn them down.</>
     : !ready ? 'Choose music above to hear your changes in the full mix.'
     : off ? <>Choose <strong>Turn on</strong> to restore saved strengths, or adjust them while you listen.</>
     : <>Choose <strong>Adjust strength</strong> to compare amounts in the full mix.</>
@@ -118,9 +121,9 @@ function useSweepMarks({ marks, strengths, fixed, picked, setPicked, pairSuggest
 }
 
 function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, onRangeChange, onRangePreview, onPreviewEnd, enabled, solo, onSoloChange, ready,
-  editor, manualReference, minTop, sweep, left, hasBase }: PlotProps & {
+  editor, manualReference, minTop, sweep, left, hasBase, demo }: PlotProps & {
   committedRange: ChoiceRange; onRangePreview: (range: ChoiceRange) => void; onPreviewEnd: () => void
-  minTop: number; editor?: Editor; sweep?: SweepPlot; left?: React.ReactNode; hasBase: boolean
+  minTop: number; editor?: Editor; sweep?: SweepPlot; left?: React.ReactNode; hasBase: boolean; demo?: React.ReactNode
 }) {
   const { lowHz, highHz } = range
   const low = index(lowHz), high = index(highHz)
@@ -241,7 +244,7 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, 
           : layer === 'preference' ? 'Showing Balance and Fine tune only (playback is still the full EQ).'
           : layer === 'manual' ? 'Adjusting a range doesn’t change your manual filters.'
           : layer === 'correction' ? `Range adjustments don’t alter your ${hasBase ? 'starting EQ' : 'sweep corrections'}.`
-          : 'Drag the top handle to shift the range.'}</small>}
+          : 'Drag across the graph to hear just that part.'}</small>}
     </div>
     <div className="ft-info">
       {before && <div className="ft-legend">
@@ -256,7 +259,7 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, 
   </div>
   return <>
     {caption}
-    <EQPlot traces={traces} minTop={minTop} backdrop={backdrop} className="ft-track" role="group"
+    <EQPlot traces={traces} minTop={minTop} backdrop={backdrop} className="ft-track" id="ft-graph" role="group"
       aria-label={sweep ? 'Correction: select sweep marks' : `${layerNames[layer]}: select a frequency range`}
       tabIndex={-1} aria-describedby={sweep ? undefined : hint} onPointerDown={sweep ? inspect : start} onPointerMove={pointer}
       onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
@@ -277,6 +280,7 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, 
           style={{ left: position(index(frequency)) }}><i style={{ top: `${50 - gain / top * 50}%` }} /></div>}
         {sweep?.points(curve, top)}
         {editor && <ManualPoints {...editor} {...{ enabled, curve, top }} />}
+        {demo}
       </>}
     </EQPlot>
     {sweep?.actions}
@@ -284,10 +288,10 @@ function FrequencyPlot({ curve, before, layer, backdrop, range, committedRange, 
 }
 
 export function FineTune({ onRangeChange, onSoloPreview, onTry, upperHz, setLayer, hasBase, hasCorrection, presets, review,
-  filters, onFilters, manualOpen, setManualOpen, panels, result, ...plot }: PlotProps & ManualProps & {
+  filters, onFilters, manualOpen, setManualOpen, panels, result, demo, ...plot }: PlotProps & ManualProps & {
   onSoloPreview?: (range: ChoiceRange) => void
   onTry: () => void; upperHz?: number; setLayer?: (layer: Scope) => void; hasBase: boolean; hasCorrection: boolean
-  presets: React.ReactNode; result: React.ReactNode; review: Review
+  presets: React.ReactNode; result: React.ReactNode; review: Review; demo: ReturnType<typeof useFineDemo>
 }) {
   const [selected, select] = useState(0)
   const { range, ready, solo, layer } = plot
@@ -298,11 +302,14 @@ export function FineTune({ onRangeChange, onSoloPreview, onTry, upperHz, setLaye
     if (solo && previewRef.current) onSoloPreview?.(previewRef.current)
   }, [solo, onSoloPreview])
   const displayRange = preview ?? range
+  // A press on the graph just before the demo appears is meant for the graph.
+  const endDemo = demo.end
   const previewRange = useCallback((next: ChoiceRange) => {
+    endDemo()
     setDraft(null)
     setPreview(next)
     onSoloPreview?.(next)
-  }, [onSoloPreview])
+  }, [onSoloPreview, endDemo])
   const clearPreview = useCallback(() => setPreview(null), [])
   const available = useMemo(() => {
     const spots = []
@@ -337,6 +344,7 @@ export function FineTune({ onRangeChange, onSoloPreview, onTry, upperHz, setLaye
     : high < low * minRatio ? `End the range at ${number(Math.ceil(low * minRatio))} Hz or higher.` : ''
 
   function change(next: ChoiceRange) {
+    endDemo()
     setDraft(null)
     setPreview(null)
     onRangeChange(next)
@@ -368,14 +376,19 @@ export function FineTune({ onRangeChange, onSoloPreview, onTry, upperHz, setLaye
   </div>
 
   return <section className="ft" aria-label="Fine tune" data-layer={layer} data-review={!!sweep || undefined} data-solo={solo || undefined}>
-    <p className="ft-guidance">
-      <strong className="lead">{sweep ? 'Is any correction too strong?' : 'Does anything still sound off?'}</strong>{' '}
-      {sweep ? sweep.guidance : ready ? <>Drag across the graph to hear a range on its own. Choose <b>Adjust</b> to tune it in the full mix.</>
-        : 'Choose music above to hear a range on its own and adjust it in the full mix.'}
-    </p>
+    {sweep ? <p className="ft-guidance"><strong className="lead">Is any correction too strong?</strong> {sweep.guidance}</p>
+      : <div className="ft-guidance">
+        <strong className="lead">Does anything still sound off?</strong>
+        {demo.part && demo.running && <Spoken lines={scripts[demo.part].lines} />}
+        <button className="ghost sw-examples is-alone" onClick={demo.running ? demo.end : () => {
+          demo.replay()
+          reveal('ft-graph')
+        }}>{demo.running ? 'Skip demo' : 'Replay demo'}</button>
+      </div>}
     {result}
     <FrequencyPlot key={sweep ? 'review' : 'range'} {...plot} range={displayRange} committedRange={range}
       onRangeChange={change} onRangePreview={previewRange} onPreviewEnd={clearPreview} sweep={sweep} left={sweep ? review.options : layers} hasBase={hasBase}
+      demo={!sweep && demo.part && <FineDemo key={demo.part} part={demo.part} begin={demo.begin} done={demo.end} />}
       minTop={filters.length && editable ? 10 : 0} editor={manualOpen && editable ? editor : undefined} />
     {sweep ? sweep.list : <div className="ft-more">
       {presets}

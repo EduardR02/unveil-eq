@@ -4,7 +4,7 @@ import { Icon } from '../ui'
 import { drift } from '../motion'
 import { blendEars, earPaths, type EarShape } from './ear'
 import { artificialEar, earColors, heardAt, kept, lineInk, movedTo, paintEars, response, splits, strokeFrom, trace, treblePeak, xOf, type Hearing } from './hearing'
-import { storySeen } from './firstVisit'
+import { storyDue, storySeen } from './firstVisit'
 import { art, layOut, reachOf } from './layout'
 import { stealth } from './stealth'
 import { between, glide, mix, useFrames, useSheet, useStill, type Sheet } from './useSheet'
@@ -171,7 +171,19 @@ export function EarStory({ play, over, title, row }: { play: boolean; over: () =
   }
   const [canvas, draw, moving] = useSheet(paint)
 
+  function finish() {
+    time.current = T.end
+    setRun({ from: T.end })
+    setLine(2)
+    setResting(true)
+    draw(null)
+  }
+  const began = useRef(!!run.from)
   useFrames(canvas, seconds => {
+    if (!began.current) {
+      began.current = true
+      if (!storyDue()) { finish(); return Infinity } // Another tab has told it by now.
+    }
     const t = time.current = run.from + seconds, rest = t >= T.end
     if (!resting) storySeen() // it runs only in view
     // The fan's own layer also takes a moment to get ready. It opens in the pause after the line, still empty.
@@ -186,11 +198,7 @@ export function EarStory({ play, over, title, row }: { play: boolean; over: () =
   useLayoutEffect(() => {
     if (!calm) return
     storySeen()
-    time.current = T.end
-    setRun({ from: T.end })
-    setLine(2)
-    setResting(true)
-    draw(null)
+    finish()
   }, [calm])
   useEffect(() => { if (resting) over() }, [resting])
 

@@ -288,7 +288,7 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
     if (linkedEQ(location.pathname)) history.replaceState(null, '', '/')
   }, [])
   const openEQs = useCallback((id?: string) => {
-    setLinked(id)
+    if (id) setLinked(id) // Opening it again keeps the one from the address.
     setTrying(true)
     setStudio(current => current === 'closed' ? 'hidden' : current)
   }, [])

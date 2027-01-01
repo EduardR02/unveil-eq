@@ -1,13 +1,10 @@
 import { coefficients, colorStops, fine, gaps, strong } from './ribbonShape'
-import type { Sheet } from './Strands'
-import { graphics, rgb } from './graphics'
-import { clock, drift } from './motion'
 
 /**
  * Lines passed per millisecond. Every point of the ribbon brightens and darkens as the lines go by. Eyes notice that
  * most from about 3 times a second, so a line takes over two seconds to reach the next one's place.
  */
-const speed = 0.45 / 1000
+export const speed = 0.45 / 1000
 /** Straight pieces per Bézier curve. */
 const detail = 40
 const shape = coefficients(), numbers = shape.length / 4, curves = (numbers - 3) / 6
@@ -16,7 +13,7 @@ const shape = coefficients(), numbers = shape.length / 4, curves = (numbers - 3)
 // middle line stay, so the outline does too. The fine lines move across, each to where the next one was, which looks
 // like the ribbon turning. A line fades while it leaves or reaches one that stays, so there is always the same
 // amount of ribbon, and at phase 0 it is exactly the still drawing.
-const vertex = `#version 300 es
+export const vertex = `#version 300 es
 precision highp float;
 uniform vec4 shape[${numbers}];
 uniform vec3 tones[${colorStops.length}];
@@ -50,7 +47,7 @@ void main() {
   float near = abs(line - ${(gaps / 2).toFixed(1)});
   color = vec4(tone, dot(shape[${numbers - 1}], parts) * (moves ? min(1., min(near, ${(gaps / 2).toFixed(1)} - near)) : 1.));
 }`
-const fragment = `#version 300 es
+export const fragment = `#version 300 es
 precision highp float;
 in vec4 color;
 in float across;
@@ -61,37 +58,4 @@ void main() {
   pixel = vec4(color.rgb * alpha, alpha);
 }`
 
-export type Wave = NonNullable<ReturnType<typeof openWave>>
-
-/**
- * The ribbon on a canvas of its own, turning. It can be used once `ready` was called. `lost` means it can't be drawn
- * anymore. Null if this browser has no graphics card for it.
- */
-export function openWave(ready: () => void, lost: () => void) {
-  let phase = 0, turned: WebGLUniformLocation | null
-  const layer = graphics(vertex, fragment, () => {
-    gl.uniform4fv(at('shape'), shape)
-    turned = at('phase')
-    ready()
-  }, lost)
-  if (!layer) return null
-  const { gl, at, canvas, draw } = layer
-  function paint() {
-    gl.uniform1f(turned, phase)
-    draw(curves * detail + 1, gaps + 3)
-  }
-  const run = clock(seconds => {
-    phase = (seconds * 1000 * speed) % 1
-    paint()
-    return drift
-  })
-  function fit({ ctx, width, height, left, axis, scale, token }: Sheet) {
-    layer!.fit(width, height, scale)
-    gl.uniform2f(at('size'), width, height)
-    gl.uniform2f(at('axis'), left, axis)
-    gl.uniform1f(at('scale'), gl.drawingBufferWidth / width)
-    gl.uniform3fv(at('tones'), colorStops.flatMap((_, i) => rgb(ctx, token(`--r${i + 1}`))))
-    paint()
-  }
-  return { canvas, fit, run, close() { run(false); layer.close() } }
-}
+export const wave = { shape, points: curves * detail + 1, lines: gaps + 3 }

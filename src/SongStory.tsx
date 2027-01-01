@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { airPodsMax } from './AirPodsMax'
-import { sizeCanvas, watchCanvas } from './canvas'
+import { density, sizeCanvas, watchCanvas } from './canvas'
 import { clock, drift, fluid, inView } from './motion'
 import { useStill } from './start/useSheet'
+import { colors, openLayer, type Layer, type Picture } from './graphics'
 import { dt770 } from './DT770'
 import { hd600 } from './HD600'
 import { hd800 } from './HD800'
 import { headphoneFamily } from './headphoneFamily'
 import { hifiMan } from './HiFiMan'
-import { ease, elsewhere, mix, moves, sharp, songs, songStoryTimes as T, steps, theirs, you, type Shape } from './songStoryShapes'
+import { awayAt, ease, elsewhere, mix, moves, sharp, sheetsAt, songs, songStoryTimes as T, steps, theirs, you, type Shape } from './songStoryShapes'
 import { wh1000xm } from './WH1000XM'
 import './song-story.css'
 
@@ -66,12 +67,6 @@ function Disc({ tone }: { tone: string }) {
     <path d="M0-17A17 17 0 0 1 17 0" stroke="#0b0d11" strokeOpacity=".45" strokeWidth="3" />
     <circle r="4.5" fill="#0b0d11" stroke="none" />
   </>
-}
-
-/** How much of the picture belongs to each of the two other headphones the harsh song is tried on. */
-function awayAt(t: number) {
-  const first = ease(t, T.any, T.any + 0.6), second = ease(t, T.any + 1.8, T.any + 2.4), home = ease(t, T.other - 0.9, T.other - 0.3)
-  return [first * (1 - second), second * (1 - home)]
 }
 
 /** Why one song isn't enough to judge your headphones, told by the page's headline. Plays once by itself.
@@ -171,13 +166,19 @@ export function SongStory({ headphones: name, paused, top, children }: { headpho
 
     const other: Shape = new Float32Array(steps + 1), swayed: Shape = new Float32Array(steps + 1)
     let dirty = 0 // where the sheets begin
+    let layer: Layer | null | undefined, movingSheets = false
+    function picture(): Picture {
+      return { kind: 'balance', width, height, left: from.headphones, scale: density(width, height), count: width > 450 ? 11 : 8,
+        colors: colors(lines2d!, [token('--balance-line'), token('--pink-line')]) }
+    }
     let settled = false // whether the lines are already drawn as they stay until the next scene
     function paint(t: number, [a, b]: number[], moving: boolean) {
       const wide = width > 450, x0 = from.headphones, base = 0.57 * height, bold = wide ? 3.6 : 3
       const fg = token('--fg'), mint = token('--mint-line'), sky = token('--balance-line'), pink = token('--pink-line')
 
       const grow = ease(t, T.headphones, T.headphones + 0.9)
-      const match = ease(t, T.move + 0.8, T.move + 2.3), left = mix(from.listener, x0, grow)
+      const left = mix(from.listener, x0, grow)
+      const { match, rise, all, dim, warm, harsh } = sheetsAt(t)
 
       // Other headphones have a line of their own. What the song adds stays.
       const elsewhereNow = a + b
@@ -212,16 +213,16 @@ export function SongStory({ headphones: name, paused, top, children }: { headpho
         }
         ctx.globalAlpha = 1
       }
-      ctx = sheets2d!
-      if (dirty < width) ctx.clearRect(dirty, 0, width - dirty, height)
-      dirty = width
       const drawn = ease(t, T.headphones + 0.4, T.headphones + 1.3)
-      if (match < 1) sheet(sharp, 1 - match, pink, ease(t, T.headphones + 1, T.headphones + 1.5), 0, 0)
-
-      const all = ease(t, T.choose, T.choose + 0.9), dim = 1 - 0.38 * all
-      sheet(songs.dull, all, sky, dim, 0)
-      sheet(songs.warm, ease(t, T.other + 0.5, T.other + 1.2), sky, dim, 2)
-      sheet(songs.harsh, ease(t, T.one + 0.4, T.one + 1.2) * (1 - ease(t, T.other, T.other + 0.6) * (1 - all)), pink, 1, 4)
+      if (!movingSheets) {
+        ctx = sheets2d!
+        if (dirty < width) ctx.clearRect(dirty, 0, width - dirty, height)
+        dirty = width
+        if (match < 1) sheet(sharp, 1 - match, pink, rise, 0, 0)
+        sheet(songs.dull, all, sky, dim, 0)
+        sheet(songs.warm, warm, sky, dim, 2)
+        sheet(songs.harsh, harsh, pink, 1, 4)
+      }
 
       if (settled && !moving) return
       settled = !moving
@@ -262,7 +263,9 @@ export function SongStory({ headphones: name, paused, top, children }: { headpho
     }
     function draw() {
       if (!width) return
-      const away = awayAt(time), moving = moves.some(([from, to]) => time >= from && time < to)
+      const moving = moves.some(([from, to]) => time >= from && time < to)
+      if (movingSheets && settled && !moving) return
+      const away = awayAt(time)
       if (moving || !settled) pose(time, away)
       paint(time, away, moving)
     }
@@ -273,7 +276,9 @@ export function SongStory({ headphones: name, paused, top, children }: { headpho
       unit = drawing / 400
       from = { listener: people.current[0]!.clientWidth + 6, headphones: drawing * 0.93 }
       if (!width || !height) return
+      layer?.fit(picture())
       for (const context of [lines2d!, sheets2d!]) {
+        if (context === sheets2d && movingSheets) continue
         const { canvas } = context
         sizeCanvas(canvas, width, height)
         context.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0)
@@ -284,7 +289,7 @@ export function SongStory({ headphones: name, paused, top, children }: { headpho
       draw()
     }
     const stop = watchCanvas(node, measure)
-    const theme = new MutationObserver(() => { tokens = {}; inks = {}; settled = false; draw() })
+    const theme = new MutationObserver(() => { tokens = {}; inks = {}; settled = false; layer?.fit(picture()); draw() })
     theme.observe(document.documentElement, { attributeFilter: ['data-theme'] })
 
     let told = lineAt(start)
@@ -292,7 +297,21 @@ export function SongStory({ headphones: name, paused, top, children }: { headpho
     if (start && run) setRun(0)
     const play = clock(seconds => {
       time = start + seconds
+      if (layer === undefined && time >= T.headphones && width) {
+        layer = openLayer(node, picture(), time, () => {
+          movingSheets = true
+          if (time >= T.rest) play(false)
+          sheets2d!.canvas.width = sheets2d!.canvas.height = 1
+        }, () => {
+          layer = null
+          movingSheets = false
+          measure()
+          play(visible)
+        })
+      }
+      layer?.seek(time)
       draw()
+      if (movingSheets && time >= T.rest) play(false)
       const line = lineAt(time)
       if (line !== told) setLine(told = line)
       // Between scenes only the sheets sway. Before the first record there's nothing to draw.
@@ -303,7 +322,8 @@ export function SongStory({ headphones: name, paused, top, children }: { headpho
     })
     const leave = inView(node, seen => {
       visible = seen && !calm && !paused
-      play(visible)
+      play(visible && !(movingSheets && time >= T.rest))
+      layer?.run(visible)
       spins.forEach(spin => visible ? spin.play() : spin.pause())
     })
     return () => {
@@ -311,6 +331,7 @@ export function SongStory({ headphones: name, paused, top, children }: { headpho
       stop()
       theme.disconnect()
       spins.forEach(spin => spin.cancel())
+      layer?.close()
     }
   }, [run, family, calm, paused])
 

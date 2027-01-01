@@ -122,6 +122,18 @@ export function anyEar(u: number, spread: number): Hearing {
 }
 export const splits = Math.floor(from)
 
+/** One texel per frequency bin. Keep the same curve extension and ear weights as the canvas pen. */
+export function earSamples({ line, trend }: Response) {
+  const values = new Float32Array(line.length * 4)
+  for (let i = 0; i < line.length; i++) {
+    values[i * 4] = line[i]
+    values[i * 4 + 1] = trend[i]
+    values[i * 4 + 2] = share[i] ?? 1
+    values[i * 4 + 3] = hump[i] ?? 0
+  }
+  return values
+}
+
 /** The sheet at rest never quite stops. Like an accordion it closes a little and opens again, and its folds follow
  * one after another. `rest` is in seconds and begins without a jump. */
 function folded(u: number, spread: number, rest: number) {
@@ -180,28 +192,42 @@ export function traceFrom(ctx: Pen, from: { x: number; y: number }, place: Place
   trace(ctx, place, data, hearing, first, 3, false)
 }
 
+// The tip advances every frame but the measurement underneath it hasn't moved.
+const strokes = new WeakMap<Place, { from: { x: number; y: number }; data: Response; hearing: Hearing; turn: boolean; length: number; path?: Path2D }>()
+function measuredStroke(place: Place, from: { x: number; y: number }, data: Response, hearing: Hearing, turn: boolean) {
+  const prior = strokes.get(place)
+  if (prior && prior.data === data && prior.hearing === hearing && prior.turn === turn && prior.from.x === from.x && prior.from.y === from.y) return prior
+  let length = 0, x = 0, y = 0
+  const lineTo = (a: number, b: number) => { length += Math.hypot(a - x, b - y); x = a; y = b }
+  traceFrom({
+    moveTo(a, b) { x = a; y = b },
+    lineTo,
+    arcTo(a, b, c, d, r) { // a right angle
+      lineTo(a - r * Math.sign(a - x), b - r * Math.sign(b - y))
+      length += r * Math.PI / 2
+      x = a + r * Math.sign(c - a)
+      y = b + r * Math.sign(d - b)
+    },
+  }, from, place, data, hearing, turn)
+  const path = typeof Path2D === 'undefined' ? undefined : new Path2D()
+  if (path) traceFrom(path, from, place, data, hearing, turn)
+  const stroke = { from, data, hearing, turn, length, path }
+  strokes.set(place, stroke)
+  return stroke
+}
+
 /** The same line drawn up to `part` of its real length, so that the pen never jumps. */
 export function strokeFrom(ctx: CanvasRenderingContext2D, from: { x: number; y: number }, place: Place, data: Response, hearing: Hearing, turn: boolean, part: number) {
   if (part <= 0) return
-  if (part < 1) {
-    let length = 0, x = 0, y = 0
-    const lineTo = (a: number, b: number) => { length += Math.hypot(a - x, b - y); x = a; y = b }
-    traceFrom({
-      moveTo(a, b) { x = a; y = b },
-      lineTo,
-      arcTo(a, b, c, d, r) { // a right angle
-        lineTo(a - r * Math.sign(a - x), b - r * Math.sign(b - y))
-        length += r * Math.PI / 2
-        x = a + r * Math.sign(c - a)
-        y = b + r * Math.sign(d - b)
-      },
-    }, from, place, data, hearing, turn)
-    ctx.setLineDash([length * part, 1e5])
+  const stroke = part < 1 ? measuredStroke(place, from, data, hearing, turn) : undefined
+  if (stroke) ctx.setLineDash([stroke.length * part, 1e5])
+  if (stroke?.path) ctx.stroke(stroke.path)
+  else {
+    ctx.beginPath()
+    traceFrom(ctx, from, place, data, hearing, turn)
+    ctx.stroke()
   }
-  ctx.beginPath()
-  traceFrom(ctx, from, place, data, hearing, turn)
-  ctx.stroke()
-  ctx.setLineDash([])
+  if (stroke) ctx.setLineDash([])
 }
 
 /** The line's ink. `open` dissolves its treble, where nobody has asked your ears yet. */

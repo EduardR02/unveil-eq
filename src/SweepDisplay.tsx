@@ -340,7 +340,7 @@ export function SweepDisplay({ settings, view, reverse, playing, disabled, curso
       onPointerMove={e => pointer(e, false)} onPointerUp={e => pointer(e, true)} onPointerCancel={cancel}
       onLostPointerCapture={e => { if (e.target === e.currentTarget) cancel(e) }}>
       <div className="sw-axis" aria-hidden>{axis}</div>
-      <Ribbon paused={playing || scrubbing || disabled} />
+      <Ribbon defer={playing || scrubbing || disabled} />
       {bands}
       <div className="sw-progress" ref={progress} style={{ transformOrigin: reverse ? 'right' : 'left' }} />
       <div className="sw-head" ref={head} {...selection && slider} />

@@ -1,55 +1,88 @@
-import { sizeCanvas } from './canvas'
+import { inView } from './motion'
 
-/** A transparent layer for instanced lines. Keep the 2D picture until the program is actually usable. */
-export function graphics(vertex: string, fragment: string, ready: () => void, lost: () => void) {
-  const canvas = document.createElement('canvas')
-  const gl = canvas.getContext('webgl2', { antialias: false, depth: false, powerPreference: 'low-power', failIfMajorPerformanceCaveat: true })
-  if (!gl) return null
-  const program = gl.createProgram()
-  for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
-    const shader = gl.createShader(type)!
-    gl.shaderSource(shader, source)
-    gl.compileShader(shader)
-    gl.attachShader(program, shader)
-    gl.deleteShader(shader)
-  }
-  gl.linkProgram(program)
-  const parallel = gl.getExtension('KHR_parallel_shader_compile')
-  const check = () => {
-    if (parallel && !gl.isContextLost() && !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) {
-      frame = requestAnimationFrame(check)
-      return
-    }
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return lost()
-    gl.useProgram(program)
-    gl.enable(gl.BLEND)
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
-    ready()
-  }
-  let frame = requestAnimationFrame(check)
-  canvas.addEventListener('webglcontextlost', lost)
-  return {
-    canvas, gl, at: (name: string) => gl.getUniformLocation(program, name),
-    fit(width: number, height: number, scale: number) {
-      sizeCanvas(canvas, width, height, scale)
-      gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight)
-    },
-    draw(points: number, count: number) {
-      gl.clear(gl.COLOR_BUFFER_BIT)
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 2 * points, count)
-    },
-    close() {
-      cancelAnimationFrame(frame)
-      canvas.removeEventListener('webglcontextlost', lost)
-      canvas.remove()
-      gl.getExtension('WEBGL_lose_context')?.loseContext()
-    },
-  }
+declare const MOTION_WORKER_URL: string | undefined
+const url = typeof MOTION_WORKER_URL !== 'undefined' ? MOTION_WORKER_URL : './motion.worker.js'
+
+export type Picture = { width: number; height: number; scale: number; left: number; colors: number[] } & (
+  | { kind: 'wave'; axis: number }
+  | { kind: 'fan'; count: number; y: number; perDb: number; samples: Float32Array; spread: number }
+  | { kind: 'balance'; count: number }
+)
+export type Message = { canvas: OffscreenCanvas; picture: Picture; time: number } | Picture | number | 'stop' | 'play' | 'close'
+export type Layer = { fit(picture: Picture): void; seek(value: number): void; run(on: boolean): void; close(): void }
+
+/** Resolve CSS colors the same way as the canvas pen. */
+export function colors(ctx: CanvasRenderingContext2D, tokens: string[]) {
+  return tokens.flatMap(color => {
+    ctx.fillStyle = color
+    const value = parseInt(ctx.fillStyle.slice(1), 16)
+    return [(value >> 16) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255]
+  })
 }
 
-/** Resolve a CSS color through the canvas so the shader sees the same sRGB values. */
-export function rgb(ctx: CanvasRenderingContext2D, color: string) {
-  ctx.fillStyle = color
-  const value = parseInt(ctx.fillStyle.slice(1), 16)
-  return [(value >> 16) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255]
+/** The moving layer starts only from a visible tick. Keep the 2D strokes until its first frame is ready. */
+export function openLayer(node: HTMLCanvasElement, picture: Picture, time: number, ready: () => void, lost: () => void, fade = 0): Layer | null {
+  if (!node.transferControlToOffscreen || typeof Worker === 'undefined') return null
+  const canvas = document.createElement('canvas')
+  let worker: Worker
+  try { worker = new Worker(url, { type: 'module' }) } catch { return null }
+  function place(p: Picture) {
+    if (p.kind === 'wave') return p
+    // Don't allocate a full page of pixels when the fan only occupies its last third.
+    const cut = Math.max(0, Math.floor(p.left) - 2), width = p.width - cut
+    Object.assign(canvas.style, { width: `${width}px`, left: `calc(50% + ${cut - p.width / 2}px)`, transform: 'none' })
+    if (fade) canvas.style.maskImage = `linear-gradient(to right, black calc(100% - ${fade}px), transparent)`
+    return { ...p, width, left: p.left - cut }
+  }
+  let loaded = false, started = false, active = picture.kind !== 'fan', dirty = false
+  const send = (message: Message) => worker.postMessage(message)
+  function run(on: boolean) {
+    active = on
+    if (!loaded) return
+    if (!started && on) {
+      started = true
+      const surface = canvas.transferControlToOffscreen()
+      worker.postMessage({ canvas: surface, picture: place(picture), time } satisfies Message, [surface])
+    }
+    if (on && dirty) {
+      send(place(picture))
+      dirty = false
+    }
+    if (started) send(on ? 'play' : 'stop')
+  }
+  const leave = picture.kind === 'fan' ? inView(node, run) : null
+  function close() {
+    leave?.()
+    worker.onmessage = worker.onerror = null
+    if (started) send('close')
+    else worker.terminate()
+    canvas.remove()
+  }
+  function fail() { close(); worker.terminate(); lost() }
+  worker.onerror = fail
+  worker.onmessage = ({ data }) => {
+    if (!data) return fail()
+    if (!loaded) {
+      loaded = true
+      return run(active)
+    }
+    node.before(canvas)
+    ready()
+  }
+  return {
+    fit(next) {
+      picture = next
+      if (!started) return
+      if (active) send(place(next))
+      else dirty = true
+    },
+    seek(value) {
+      if (picture.kind === 'fan') {
+        if (picture.spread === value) return
+        picture.spread = value
+      } else time = value
+      if (started) send(value)
+    },
+    run, close,
+  }
 }

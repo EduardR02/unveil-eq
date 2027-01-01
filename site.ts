@@ -96,13 +96,14 @@ async function bundle() {
     APP_BUILD: JSON.stringify(appBuild),
   }
   const workers = await Bun.build({
-    entrypoints: ['src/fit.worker.ts', 'src/track.worker.ts', 'src/eq.worker.ts', 'src/live-ring.worklet.ts', 'src/theme.boot.ts'],
+    entrypoints: ['src/fit.worker.ts', 'src/track.worker.ts', 'src/eq.worker.ts', 'src/motion.worker.ts', 'src/live-ring.worklet.ts', 'src/theme.boot.ts'],
     outdir, target: 'browser', naming, minify: production, define: baseDefine,
   })
   if (!workers.success) throw new AggregateError(workers.logs, 'Worker bundle failed')
   const fitWorker = outputName(workers, 'fit.worker', '.js')
   const trackWorker = outputName(workers, 'track.worker', '.js')
   const eqWorker = outputName(workers, 'eq.worker', '.js')
+  const motionWorker = outputName(workers, 'motion.worker', '.js')
   const liveRingWorklet = outputName(workers, 'live-ring.worklet', '.js')
   themeJs = outputName(workers, 'theme.boot', '.js')
 
@@ -115,6 +116,7 @@ async function bundle() {
       FIT_WORKER_URL: JSON.stringify(`${root}${fitWorker}`),
       TRACK_WORKER_URL: JSON.stringify(`${root}${trackWorker}`),
       EQ_WORKER_URL: JSON.stringify(`${root}${eqWorker}`),
+      MOTION_WORKER_URL: JSON.stringify(`${root}${motionWorker}`),
       LIVE_RING_WORKLET_URL: JSON.stringify(`${root}${liveRingWorklet}`),
       AUTOEQ_TXT_URL: JSON.stringify(`${root}${autoeqFiles['autoeq.txt']}`),
       AUTOEQ_BIN_URL: JSON.stringify(`${root}${autoeqFiles['autoeq.bin']}`),
@@ -126,7 +128,7 @@ async function bundle() {
   await writePage()
   if (cloud) {
     await publishCloud(outdir, local ? '.wrangler/dev-cloud' : '.cloud', `.wrangler/${local ? 'dev' : 'unveil'}-assets.json`, [
-      fitWorker, trackWorker, eqWorker, liveRingWorklet, ...Object.values(autoeqFiles),
+      fitWorker, trackWorker, eqWorker, motionWorker, liveRingWorklet, ...Object.values(autoeqFiles),
     ])
   }
 }

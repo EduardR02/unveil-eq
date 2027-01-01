@@ -32,7 +32,8 @@ let ready: ReturnType<typeof measured> | undefined // only once somebody sees it
 
 function momentAt(t: number) {
   let shape = ears[0].shape, hearing = ears[0].hearing
-  for (const ear of ears.slice(1)) {
+  for (let i = 1; i < ears.length; i++) {
+    const ear = ears[i]
     const p = between(t, ear.at, ear.at + change)
     if (!p) break
     if (p === 1) { ({ shape, hearing } = ear); continue } // the same object for as long as it doesn't change
@@ -81,7 +82,8 @@ export function EarStory({ play, over }: { play: boolean; over: () => void }) {
     Object.assign(rig.current!.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px`, transform: next.stacked ? '' : 'scaleX(-1)' })
     return laid.current = { ...next, page, stage, height }
   }
-  function paint({ ctx, width, stage, height, token }: Sheet) {
+  function paint(sheet: Sheet) {
+    const { ctx, width, stage, height, token, fan } = sheet
     const t = time.current, now = momentAt(t)
     pose(t, now)
     const { from, place, stacked, weight, lines } = lay(width, height, stage)
@@ -89,10 +91,13 @@ export function EarStory({ play, over }: { play: boolean; over: () => void }) {
     ctx.lineJoin = ctx.lineCap = 'round'
 
     // Many ears at the end.
-    paintEars(ctx, place, data, now.fan, now.fan, Math.max(0, t - T.end), earColors(ctx, place, token, width), lines)
+    const fade = Math.min(90, 0.14 * (place.x1 - place.x0)), rest = Math.max(0, t - T.end)
+    if (!fan.paint(sheet, place, data, lines, now.fan, fade)) {
+      paintEars(ctx, place, data, now.fan, now.fan, rest, earColors(ctx, place, token, width), lines)
+    }
 
     // What the artificial ear measured stays behind as a faint outline.
-    if (now.left) {
+    if (now.left && now.fan < 1) {
       ctx.globalAlpha = 0.34 * now.left * (1 - now.fan)
       ctx.strokeStyle = fg
       ctx.lineWidth = 1.5
@@ -130,12 +135,12 @@ export function EarStory({ play, over }: { play: boolean; over: () => void }) {
     }
     const size = 2 * weight
     ring(peak, artificialEar, 0.4 * now.left * (1 - now.fan), size * 0.8)
-    const i = movedTo(peak, now.hearing)
-    ring(i, now.hearing, now.peak * (1 - Math.min(1, 2 * now.fan)), size * (1.7 - 0.7 * now.peak))
+    if (now.peak && now.fan < .5) {
+      ring(movedTo(peak, now.hearing), now.hearing, now.peak * (1 - 2 * now.fan), size * (1.7 - 0.7 * now.peak))
+    }
     ctx.globalAlpha = 1
 
     // Everything runs out before the edge of the page.
-    const fade = Math.min(90, 0.14 * (place.x1 - place.x0))
     ctx.globalCompositeOperation = 'destination-out'
     ctx.fillStyle = kept(place, 'end', '', () => {
       const out = ctx.createLinearGradient(place.x1 - fade, 0, place.x1, 0)
@@ -146,17 +151,17 @@ export function EarStory({ play, over }: { play: boolean; over: () => void }) {
     ctx.fillRect(place.x1 - fade, 0, fade, height)
     ctx.globalCompositeOperation = 'source-over'
   }
-  const [canvas, draw] = useSheet(paint)
+  const [canvas, draw, moving] = useSheet(paint)
 
   useFrames(canvas, seconds => {
     const t = time.current = run.from + seconds, rest = t >= T.end
-    draw()
+    draw(t < T.fan ? null : t - T.end)
     if (rest && resting) return drift
     setLine(t < T.second ? 0 : t < T.fan ? 1 : 2)
     setResting(rest)
     const pause = pauses.find(([from, to]) => t >= from && t < to)
     return rest ? drift : pause ? (pause[1] - t) * 1000 : fluid
-  }, calm ? null : run)
+  }, calm ? null : run, moving && resting)
   // Someone who asks for less motion on the way gets the end.
   useLayoutEffect(() => {
     if (!calm) return
@@ -164,7 +169,7 @@ export function EarStory({ play, over }: { play: boolean; over: () => void }) {
     setRun({ from: T.end })
     setLine(2)
     setResting(true)
-    draw()
+    draw(null)
   }, [calm])
   useEffect(() => { if (resting) over() }, [resting])
 

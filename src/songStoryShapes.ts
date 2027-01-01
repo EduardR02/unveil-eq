@@ -11,6 +11,21 @@ export const moves = [[0, T.listener + 1.2], [T.headphones - 0.15, T.headphones 
 export const ease = (t: number, a: number, b: number) => { const x = Math.min(1, Math.max(0, (t - a) / (b - a))); return x * x * x * (x * (6 * x - 15) + 10) }
 export const mix = (a: number, b: number, p: number) => a + (b - a) * p
 
+/** How much of the picture belongs to each of the two other headphones the harsh song is tried on. */
+export function awayAt(t: number) {
+  const first = ease(t, T.any, T.any + 0.6), second = ease(t, T.any + 1.8, T.any + 2.4), home = ease(t, T.other - 0.9, T.other - 0.3)
+  return [first * (1 - second), second * (1 - home)]
+}
+
+export function sheetsAt(t: number) {
+  const all = ease(t, T.choose, T.choose + 0.9)
+  return {
+    match: ease(t, T.move + 0.8, T.move + 2.3), rise: ease(t, T.headphones + 1, T.headphones + 1.5),
+    all, dim: 1 - 0.38 * all, warm: ease(t, T.other + 0.5, T.other + 1.2),
+    harsh: ease(t, T.one + 0.4, T.one + 1.2) * (1 - ease(t, T.other, T.other + 0.6) * (1 - all)),
+  }
+}
+
 export const steps = 150
 export type Shape = Float32Array
 const bump = (x: number, middle: number, width: number) => Math.exp(-0.5 * ((x - middle) / width) ** 2)

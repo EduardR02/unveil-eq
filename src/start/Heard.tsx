@@ -88,9 +88,9 @@ export function Heard({ loaded: { name, state, curve, inEar }, eq, eqName, cover
     const g = kept ? now.geometry : arrange(width, stage, height)
     const alone = state === 'none' || state === 'failed', tall = alone ? Math.min(0.8 * height, 330) : g.tall, wide = tall * 400 / 352
     // Until the measurement is there, the headphones wait near the place they will get.
-    Object.assign(out.current!.style, alone ? { left: `${(stage - wide) / 2}px`, top: `${(height - tall) / 2}px`, width: `${wide}px`, height: `${tall}px` }
-      : { left: `${g.x}px`, top: `${mix(g.rest, g.art, settled)}px`, width: `${wide}px`, height: `${tall}px` })
+    out.current!.style.transform = alone || settled === 1 ? '' : `translateY(${(g.rest - g.art) * (1 - settled)}px)`
     if (!kept) {
+      Object.assign(out.current!.style, { left: `${alone ? (stage - wide) / 2 : g.x}px`, top: `${alone ? (height - tall) / 2 : g.art}px`, width: `${wide}px`, height: `${tall}px` })
       out.current!.parentElement!.toggleAttribute('data-narrow', g.narrow)
       // Where ears start to differ.
       const x0 = g.stacked ? 30 : g.from.x, x = xOf({ x0, x1: width, low: g.low, y: 0, perDb: 1 }, splits), left = g.stacked || g.narrow ? 12 : x0 + 28
@@ -113,9 +113,16 @@ export function Heard({ loaded: { name, state, curve, inEar }, eq, eqName, cover
     if (!target) return
     shapes.current ??= { from: target, to: target, at: 0 }
     const { ctx, width, token } = sheet, t = time.current, { data, place } = shapeNow(g, width)
+    if (t <= T.line) {
+      same.current!.style.opacity = yours.current!.style.opacity = '0'
+      return
+    }
     const fan = between(t, T.fan, T.end), { weight, lines } = pens(width)
     ctx.lineJoin = ctx.lineCap = 'round'
-    paintEars(ctx, place, data, fan, fan, Math.max(0, t - T.end), earColors(ctx, place, token, width), lines)
+    const rest = Math.max(0, t - T.end)
+    if (!sheet.fan.paint(sheet, place, data, lines, fan)) {
+      paintEars(ctx, place, data, fan, fan, rest, earColors(ctx, place, token, width), lines)
+    }
     // The measurement itself stays readable among them.
     ctx.strokeStyle = lineInk(ctx, place, token('--fg'), 0.62 * fan)
     ctx.lineWidth = weight
@@ -123,7 +130,7 @@ export function Heard({ loaded: { name, state, curve, inEar }, eq, eqName, cover
     same.current!.style.opacity = String(between(t, T.drawn - 0.5, T.drawn))
     yours.current!.style.opacity = String(between(t, T.fan + 0.2, T.fan + 0.9))
   }
-  const [canvas, draw] = useSheet(paint)
+  const [canvas, draw, moving] = useSheet(paint)
 
   useLayoutEffect(() => {
     if (!target) return
@@ -133,14 +140,15 @@ export function Heard({ loaded: { name, state, curve, inEar }, eq, eqName, cover
       // Nothing to change yet if the line isn't there. Otherwise let the eyes get back from the dialog first.
       shapes.current = calm || time.current < T.line ? { from: target, to: target, at: 0 } : { from: now, to: target, at: Math.max(time.current, T.drawn) + 0.3 }
     }
-    draw()
+    draw(calm || shapes.current?.from !== shapes.current?.to ? null : undefined)
   }, [target, covered, calm])
   useFrames(canvas, seconds => {
     const t = time.current += Math.max(0, seconds - last.current)
     last.current = seconds
-    draw()
-    return t >= T.end && t > (shapes.current?.at ?? 0) + slide ? drift : fluid
-  }, calm ? null : plain)
+    const fixed = t >= T.fan && t > (shapes.current?.at ?? 0) + slide
+    draw(fixed ? t - T.end : null)
+    return fixed && t >= T.end ? drift : fluid
+  }, calm ? null : plain, moving)
   const drawn = pictureOf(name) !== 'hifiMan' || inEar !== undefined || state !== 'loading' ? pictureOf(name, inEar) : null
   return <div className="st-stage sc-heard">
     <div className="sc-from" ref={out}>{drawn && <Picture of={drawn} />}</div>

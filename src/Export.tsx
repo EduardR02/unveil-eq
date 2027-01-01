@@ -1,9 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { hz, N, type Curve, type Filter } from './grid'
-import { ResponsePlot } from './EQPlot'
+import { SoundGraph, type SoundTrace } from './SoundGraph'
 import { combinedGain, combinedLabel, exportModes, filterLimit, maxCustomFilters, presetFor, scopes, validFilterLimit } from './peq'
 import type { Compiled, ExportFit, Layer, Scope } from './peq'
-import { db, exportRates, number, saveFile, type Session, type Stage } from './session'
+import { db, exportRates, idCurve, number, saveFile, type Session, type Stage } from './session'
 import { useResearch } from './Research'
 import { exportSummary } from './tuningResearch'
 import { countAction } from './traffic'
@@ -12,6 +12,10 @@ import { Icon, UpperLimit, validUpperLimit } from './ui'
 import { CompareEQ, type LoadEQ } from './CompareEQ'
 import { Publish } from './Publish'
 import { channels } from './musicProfile'
+import { alignedResponse } from './measurement'
+import { useModelName } from './ModelPicker'
+import { useMeasurement } from './useMeasurement'
+import { UseFile } from './UseFile'
 import './export.css'
 
 type Props = {
@@ -25,7 +29,6 @@ type Props = {
   openEQ?: (id: string) => void // Only where EQs can be published.
   setModel: (name: string) => void // Names the headphones without changing the tuning.
 }
-type Trace = { label: string; tone: 'fit' | 'target' | 'fit-right' | 'target-right' | 'correction' | 'preference' | 'manual' | 'error'; curve: Curve }
 
 const modes = Object.keys(exportModes) as (keyof typeof exportModes)[]
 const exportModeAction: Record<ExportFit['mode'], Action> = {
@@ -98,9 +101,11 @@ export function Export({ session, saved, title, correction, preference, manual, 
   const [publishing, setPublishing] = useState(false)
   const [showLayers, setShowLayers] = useState(false)
   const actions = useRef<HTMLDivElement>(null)
-  const guide = useRef<HTMLDetailsElement>(null)
+  const guide = useRef<HTMLElement>(null)
   const filters = useRef<HTMLDetailsElement>(null)
-  const [errorView, setErrorView] = useState(false)
+  const [difference, setDifference] = useState(false)
+  const { source, enabled, setEnabled, data, error } = useMeasurement(useModelName(session))
+  const measured = useMemo(() => data ? alignedResponse(data.curve) : undefined, [data])
   const [raw, setRaw] = useState(false)
   const [clipboard, setClipboard] = useState<{ text: string; copied: boolean } | null>(null)
   const output = useRef<HTMLTextAreaElement>(null)
@@ -134,7 +139,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
 
   const preset = useMemo(() => compiled && presetFor(compiled, scope), [compiled, scope])
   const errors = useMemo(() => {
-    if (!errorView || manualOnly || !preset || !target) return null
+    if (!difference || manualOnly || !preset || !target) return null
     let sum = 0, peak = 0, peakIndex = 0
     const curve = preset.gain.map((gain, i) => {
       const delta = gain - target[i]
@@ -148,28 +153,30 @@ export function Export({ session, saved, title, correction, preference, manual, 
     })
     const peakDb = peak.toFixed(2)
     return { curve, peakDb, peakHz: peakDb === '0.00' ? null : hz(peakIndex), rms: Math.sqrt(sum / N) }
-  }, [errorView, manualOnly, preset, target])
-  const traces = useMemo<Trace[]>(() => {
+  }, [difference, manualOnly, preset, target])
+  const traces = useMemo<SoundTrace[]>(() => {
     if (!target) return []
-    if (manualOnly) return [{ label: 'Manual', tone: 'manual', curve: target }]
+    if (manualOnly) return [{ label: 'Manual', tone: 'manual', curve: target, from: idCurve, lead: true }]
     const label = scope === 'both' ? 'Tuning' : scope === 'correction' ? 'Correction' : 'Preference'
     // The fixed L/R difference is identical in the target and file.
-    if (errors) return [{ label: `File − ${label.toLowerCase()}${stereo ? ' (both ears)' : ''}`, tone: 'error', curve: errors.curve }]
-    const lines: Trace[] = []
+    if (errors) return [{ label: `File − ${label.toLowerCase()}${stereo ? ' (both ears)' : ''}`, tone: 'error', curve: errors.curve, from: idCurve, lead: true }]
+    const lines: SoundTrace[] = [], layers = canShowLayers && showLayers
     function plot(curve: Curve, label: string, tone: 'fit' | 'target') {
+      // What the EQ changes is filled in. The tuning is there before the file, and looks the same.
+      const more = { lead: tone === 'fit' || !preset, from: tone === 'target' && !layers ? idCurve : undefined }
       if (!stereo) {
-        lines.push({ label, tone, curve })
+        lines.push({ label, tone, curve, ...more })
         return
       }
       const pair = channels(curve, stereo)
-      lines.push({ label: `${label} L`, tone, curve: pair.curve }, { label: `${label} R`, tone: `${tone}-right`, curve: pair.right! })
+      lines.push({ label: `${label} L`, tone, curve: pair.curve, ...more }, { label: `${label} R`, tone: `${tone}-right`, curve: pair.right!, ...more })
     }
     if (preset) plot(preset.gain, 'File', 'fit')
     plot(target, label, 'target')
-    if (canShowLayers && showLayers) {
-      if (hasCorrection) lines.push({ label: stereo ? 'Correction (avg.)' : 'Correction', tone: 'correction', curve: correction })
-      if (hasPreference) lines.push({ label: 'Preference', tone: 'preference', curve: preference })
-      if (manual.gain) lines.push({ label: 'Manual', tone: 'manual', curve: manual.gain })
+    if (layers) {
+      if (hasCorrection) lines.push({ label: stereo ? 'Correction (avg.)' : 'Correction', tone: 'correction', curve: correction, from: idCurve })
+      if (hasPreference) lines.push({ label: 'Preference', tone: 'preference', curve: preference, from: idCurve })
+      if (manual.gain) lines.push({ label: 'Manual', tone: 'manual', curve: manual.gain, from: idCurve })
     }
     return lines
   }, [errors, manualOnly, canShowLayers, showLayers, hasCorrection, hasPreference, correction, preference, manual.gain, preset, scope, target, stereo])
@@ -202,9 +209,13 @@ export function Export({ session, saved, title, correction, preference, manual, 
       output.current?.select()
     }
   }, [clipboard, text])
+  const comparable = !manualOnly && (!!preset || preparing)
+  function show(view: 'eq' | 'headphones' | 'difference') {
+    setDifference(view === 'difference')
+    setEnabled(view === 'headphones')
+  }
   function showGuide() {
     if (!guide.current || !actions.current) return
-    guide.current.open = true
     // Scroll toward the guide, but stop while Copied is still visible below the sticky header.
     const topBar = document.querySelector('.topBar')
     const header = topBar && getComputedStyle(topBar).position === 'sticky'
@@ -236,42 +247,20 @@ export function Export({ session, saved, title, correction, preference, manual, 
     exported('copy')
   }
 
-  const legend: Omit<Trace, 'curve'>[] = preparing && !manualOnly
-    ? [...stereo ? [{ label: 'File L', tone: 'fit' as const }, { label: 'File R', tone: 'fit-right' as const }] : [{ label: 'File', tone: 'fit' as const }], ...traces] : traces
+  const legend: Pick<SoundTrace, 'label' | 'tone'>[] = preparing && !manualOnly
+    ? [...stereo ? [{ label: 'File L', tone: 'fit' }, { label: 'File R', tone: 'fit-right' }] : [{ label: 'File', tone: 'fit' }], ...traces] : [...traces]
+  if (enabled) legend.push({ label: 'Without EQ', tone: 'plain' })
+  const heading = flat ? 'No changes to export' : /^Session \d+$/.test(title) ? 'Your headphone EQ' : title
   return <div className="ex" data-preparing={preparing || undefined}>
-    <div className="stage-head ex-head">
-      <div>
-        <h1>{flat ? 'No changes to export' : scope === 'both' ? 'Export EQ' : `Export ${scopes[scope].toLowerCase()}`}</h1>
-        {(!flat || upperHz !== undefined) && <p>{flat ? 'Try turning off the upper EQ limit or adjust your tuning.'
-          : stereo ? 'Equalizer APO · Your original left/right balance is preserved.'
-          : graphic ? 'Equalizer APO · Your starting EQ is included as GraphicEQ.'
-          : 'Equalizer APO format for Peace, EasyEffects, Poweramp EQ and more'}</p>}
-      </div>
-      <div className="ex-actions" ref={actions}>
-        {flat ? <>
-          <button className="primary" data-step="Sweep" onClick={() => go('Sweep')}><Icon name="wave" />Start Sweep</button>
-          <button data-step="Balance" onClick={() => go('Balance')}><Icon name="music" />Try Balance</button>
-        </> : <>
-          <button className="ghost" aria-label="Back to Compare" onClick={() => go('Compare')}><Icon name="back" /><span>Compare</span></button>
-          <button disabled={!text || pending} onClick={copy} aria-live="polite"><Icon name={copied ? 'check' : 'copy'} />{copied ? 'Copied' : 'Copy text'}</button>
-          {openEQ && <button className="ex-publish" aria-haspopup="dialog" onClick={() => setPublishing(true)}><Icon name="upload" />Publish</button>}
-          <button className="primary" disabled={!text || pending} onClick={download}><Icon name="download" />Download .txt</button>
-        </>}
-      </div>
-      {!flat && saved && <p className="ex-return">
-        <Icon name="check" size={16} />
-        <span><strong>Saved in this browser.</strong> New EQs take some getting used to, so come back if something still sounds off.</span>
-      </p>}
-      {!flat && <aside className="ex-support" aria-label={research?.feedback ? 'Support and feedback' : 'Support Unveil EQ'}>
-        <p><strong>If your headphones sound better now, I’d&nbsp;appreciate your support.</strong></p>
-        <div className="ex-support-actions">
-          {research?.feedback}
-          <a className="button" href="https://ko-fi.com/eduardsstudio" target="_blank" rel="noopener noreferrer">
-            Support on Ko-fi <Icon name="next" size={16} />
-          </a>
-        </div>
-      </aside>}
-    </div>
+    <header className="ex-head">
+      {!flat && <button className="ghost ex-back" aria-label="Back to Compare" onClick={() => go('Compare')}><Icon name="back" /><span>Compare</span></button>}
+      <h1>{scope === 'both' ? 'Export EQ' : `Export ${scopes[scope].toLowerCase()}`}</h1>
+      <p className="ex-name" title={heading}>{heading}</p>
+      {(!flat || upperHz !== undefined) && <p>{flat ? 'Try turning off the upper EQ limit or adjust your tuning.'
+        : stereo ? 'Equalizer APO · Your original left/right balance is preserved.'
+        : graphic ? 'Equalizer APO · Your starting EQ is included as GraphicEQ.'
+        : 'Equalizer APO format for Peace, EasyEffects, Poweramp EQ and more'}</p>}
+    </header>
     {preparing && <span className="sr-only" role="status">Preparing EQ…</span>}
     {!flat && !text && !failed && !preparing && <div className="ex-status row wrap" role="status">
       {blocked && limit !== undefined ? <>
@@ -298,18 +287,47 @@ export function Export({ session, saved, title, correction, preference, manual, 
             <div><dt>Peak</dt><dd>{errors.peakDb} dB{errors.peakHz !== null && ` at ${number(errors.peakHz)} Hz`}</dd></div>
           </dl>}
         </div>
-        {!manualOnly && (preset || preparing || canShowLayers) && <div className="ex-tools row wrap">
+        <div className="ex-tools row wrap">
           {!errors && canShowLayers && <label className="ex-layers">
             <input type="checkbox" checked={showLayers} onChange={e => setShowLayers(e.target.checked)} />Show layers
           </label>}
-          {(preset || preparing) && <div className="seg" role="group" aria-label="Response display">
-            <button aria-pressed={!errorView} onClick={() => setErrorView(false)}>Response</button>
-            <button aria-pressed={errorView} onClick={() => setErrorView(true)}>Difference</button>
+          {(source || comparable) && <div className="seg" role="group" aria-label="Graph view">
+            <button aria-pressed={!enabled && !difference} onClick={() => show('eq')}>EQ only</button>
+            {source && <button aria-pressed={enabled} onClick={() => show('headphones')}>With headphone response</button>}
+            {comparable && <button aria-pressed={difference} onClick={() => show('difference')}>Difference</button>}
           </div>}
-        </div>}
+        </div>
       </div>
-      <ResponsePlot traces={traces} precise={!!errors} className="ex-plot" />
+      <SoundGraph name={session.name} traces={traces} measured={measured} plain="Without EQ" precise={!!errors} />
+      {session.name && <p className="ex-source" role="status">{!enabled ? null : data
+        ? <>{session.name} · <a href={data.url} target="_blank" rel="noreferrer">{data.source}</a> measurement</>
+        : error ?? 'Loading headphone measurement…'}</p>}
     </section>}
+
+    <div className="ex-actions" ref={actions}>
+      {flat ? <>
+        <button className="primary" data-step="Sweep" onClick={() => go('Sweep')}><Icon name="wave" />Start Sweep</button>
+        <button data-step="Balance" onClick={() => go('Balance')}><Icon name="music" />Try Balance</button>
+      </> : <>
+        <button disabled={!text || pending} onClick={copy} aria-live="polite"><Icon name={copied ? 'check' : 'copy'} />{copied ? 'Copied' : 'Copy text'}</button>
+        <button className="primary" disabled={!text || pending} onClick={download}><Icon name="download" />Download .txt</button>
+        {openEQ && <button className="ex-publish" aria-haspopup="dialog" onClick={() => setPublishing(true)}><Icon name="upload" />Publish</button>}
+      </>}
+    </div>
+    {!flat && saved && <p className="ex-return">
+      <Icon name="check" size={16} />
+      <span><strong>Saved in this browser.</strong> New EQs take some getting used to, so come back if something still sounds off.</span>
+    </p>}
+    {!flat && <aside className="ex-support" aria-label={research?.feedback ? 'Support and feedback' : 'Support Unveil EQ'}>
+      <p><strong>If your headphones sound better now, I’d&nbsp;appreciate your support.</strong></p>
+      <div className="ex-support-actions">
+        {research?.feedback}
+        <a className="button" href="https://ko-fi.com/eduardsstudio" target="_blank" rel="noopener noreferrer">
+          Support on Ko-fi <Icon name="next" size={16} />
+        </a>
+      </div>
+    </aside>}
+    {!flat && <UseFile ref={guide} graphic={graphic} count={preset ? count : undefined} setMode={changeMode} />}
 
     {(!flat || upperHz !== undefined) && <details className="ex-options">
       <summary>
@@ -393,17 +411,6 @@ export function Export({ session, saved, title, correction, preference, manual, 
           </table>
         </div>}
       </div>}
-    </details>}
-    {!flat && <details ref={guide} className="ex-guide-steps">
-      <summary>Apply the EQ on Windows<Icon name="chevron" /></summary>
-      {graphic ? <p className="ex-peace">Use Equalizer APO directly. Other apps may skip the GraphicEQ {stereo ? 'or channel settings' : 'section'}.</p>
-        : <p className="ex-peace">Using Peace GUI? Click <strong>Import</strong> and open the downloaded <code>.txt</code> file.</p>}
-      <ol>
-        <li>Install <a href="https://sourceforge.net/projects/equalizerapo/" target="_blank" rel="noreferrer">Equalizer APO</a>. Select your headphones during setup and restart if prompted.</li>
-        <li>Use <strong>Copy text</strong> above or copy the contents of the downloaded file.</li>
-        <li>Back up <code>C:\Program Files\EqualizerAPO\config\config.txt</code>. Open the original in Notepad, replace its contents with the copied text and save.</li>
-      </ol>
-      <p>The file includes a preamp. Turn off other EQs and apply this file only once. Restore your backup to undo.</p>
     </details>}
     {!flat && onImport && <CompareFile onImport={onImport} />}
     {publishing && openEQ && <Publish session={session} setModel={setModel} close={() => setPublishing(false)} openEQ={openEQ} />}

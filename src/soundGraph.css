@@ -1,0 +1,45 @@
+/* The headphones beside a graph. The line comes out from behind them. Their cup is at the height where SoundGraph.tsx starts the line. */
+.sg { --phones: clamp(190px, 20vw, 320px); --gap: clamp(36px, 5.4vw, 90px); --line-width: 3px; position: relative; isolation: isolate }
+.sg-phones { position: absolute; z-index: 1; pointer-events: none; left: -14px; top: calc(14px + .58 * var(--eq-height) - .634 * var(--phones)); width: var(--phones); height: calc(.88 * var(--phones)) }
+.sg .eq-graph { margin-left: calc(var(--phones) + var(--gap) - 14px); padding-inline: 0 max(0px, 44px - var(--gutter)) }
+/* The line comes in from the left, so the numbers are on the right. */
+.sg .eq-gain::before { width: 100%; background: var(--rule) }
+.sg .eq-gain::after { display: none }
+.sg .eq-gain span { right: auto; left: calc(100% + 10px) }
+.sg .eq-grid svg { overflow: hidden }
+.sg .eq-grid svg.eq-areas { opacity: .2 }
+.sg .eq-file polyline { stroke-width: var(--line-width) }
+.sg .eq-plain { color: var(--muted) }
+.sg .eq-plain polyline, .sg-lead .eq-plain { stroke-width: 1.5px; stroke-dasharray: 5 5 }
+.sg-lead { position: absolute; inset-block: 0; right: 100%; width: calc(var(--gap) + .17 * var(--phones)); height: 100%; overflow: visible; pointer-events: none }
+.sg-lead path { fill: none; stroke: currentColor; stroke-width: var(--line-width); vector-effect: non-scaling-stroke }
+.sg-lead .sg-area { fill: color-mix(in srgb, var(--sg-start) 20%, var(--bg)); stroke: none }
+.sg-turn { display: none }
+
+/* Only the picture: no grid, and the line runs on to the edge of the page. */
+.sg[data-bare] .eq-graph { margin-right: calc((100% - 100vw) / 2); padding-block: 14px; padding-right: 0 }
+.sg[data-bare] :is(.eq-frequency, .eq-minor, .eq-gain) { display: none }
+/* The area begins at the headphones. Its two parts overlap a little, and being solid they show no seam. */
+.sg[data-bare] .eq-grid svg.eq-areas { opacity: 1 }
+
+/* The line is drawn once, from the headphones to the treble. A file that takes longer is drawn when it's there. */
+@media (prefers-reduced-motion: no-preference) {
+  .sg:not([data-drawn]) .sg-lead { animation: sg-draw .3s linear backwards }
+  .sg:not([data-drawn]) .eq-grid svg { animation: sg-draw .7s .26s cubic-bezier(.3, .2, .2, 1) backwards }
+}
+@keyframes sg-draw { from { clip-path: inset(-400px 100% -400px 0) } to { clip-path: inset(-400px 0 -400px 0) } }
+
+@media (max-width: 900px) {
+  .sg { --phones: min(46vw, 200px, 23svh); --line-width: 2.5px }
+  .sg-phones { position: relative; inset: 0; display: block; margin-inline: auto }
+  .sg .eq-graph, .sg[data-bare] .eq-graph { margin: 0; padding: 14px 36px 30px 12px }
+  .sg[data-bare] .eq-graph { margin-right: calc((100% - 100vw) / 2); padding-block: 14px 0; padding-right: 0; --aside: -2px }
+  .sg-lead { display: none }
+  .sg-turn {
+    --up: calc(14px + .246 * var(--phones)); --bend: 14px;
+    display: block; position: absolute; left: -12px; top: calc(-1 * var(--up)); width: 12px; height: calc(var(--up) + var(--y)); pointer-events: none;
+  }
+  .sg-turn::before, .sg-turn::after { content: ''; position: absolute; left: 0; border: 0 solid; border-left-width: var(--line-width) }
+  .sg-turn::before { top: 0; bottom: var(--bend); width: calc(50cqi + var(--aside, 24px) - .38 * var(--phones)); border-top-width: var(--line-width); border-top-left-radius: var(--bend) }
+  .sg-turn::after { bottom: calc(var(--line-width) / -2); width: 100%; height: calc(var(--bend) + var(--line-width) / 2 + .5px); border-bottom-width: var(--line-width); border-bottom-left-radius: var(--bend) }
+}

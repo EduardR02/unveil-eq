@@ -1,0 +1,65 @@
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import type { Curve } from './grid'
+import { rangeOf, ResponsePlot, type Range } from './EQPlot'
+import { Picture, pictureOf } from './start/pictures'
+import { glide, mix, useStill } from './start/useSheet'
+import './soundGraph.css'
+
+/** `lead` connects the line with the headphones. */
+export type SoundTrace = { label: string; tone: string; curve: Curve; from?: Curve; ink?: string; fill?: string; lead?: boolean }
+
+const cup = 58 // % of the plot's height where the line leaves the headphones. soundGraph.css places them by it.
+const deepest = -20 // dB. Some measurements drop off a cliff near 20 kHz.
+
+/** Moves to 0 or 1 within half a second, on every frame of the screen. */
+function useGlide(to: number) {
+  const still = useStill(), [at, setAt] = useState(to), now = useRef(to)
+  useLayoutEffect(() => {
+    const from = now.current
+    if (from === to) return
+    let frame = 0, start = 0
+    function step(time: number) {
+      start ||= time
+      const part = still ? 1 : glide(time - start, 0, 500)
+      setAt(now.current = mix(from, to, part))
+      if (part < 1) frame = requestAnimationFrame(step)
+    }
+    frame = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(frame)
+  }, [to, still])
+  return at
+}
+
+/** The EQ as a line that leaves the headphones. Without an EQ it would be flat, or the headphones' own response once
+ * `measured` is there. Everything bends from one to the other, so the distance between the two lines is always the EQ. */
+export function SoundGraph({ name, traces, measured, plain, precise, bare, label }: {
+  name: string; traces: readonly SoundTrace[]; measured?: Curve; plain: string // what the line without EQ is called
+  precise?: boolean; bare?: boolean; label?: string
+}) {
+  const last = useRef(measured), bend = useGlide(measured ? 1 : 0), [drawn, setDrawn] = useState(false)
+  if (measured) last.current = measured
+  const base = last.current
+  const flatRange = useMemo(() => precise ? undefined : rangeOf(traces.map(t => t.curve)), [traces, precise])
+  const bentRange = useMemo(() => base && !precise ? rangeOf([base, ...traces.map(t => t.curve.map((db, i) => db + base[i]))], deepest) : undefined, [traces, base, precise])
+  const range = useMemo<Range | undefined>(() => !bend || !flatRange || !bentRange ? flatRange
+    : { low: mix(flatRange.low, bentRange.low, bend), high: mix(flatRange.high, bentRange.high, bend), step: bentRange.step }, [bend, flatRange, bentRange])
+  const lines = useMemo(() => {
+    if (!bend || !base || precise) return traces
+    const own = base.map(db => db * bend), onTop = (curve: Curve) => curve.map((db, i) => db + own[i])
+    return [...traces.map(t => ({ ...t, curve: onTop(t.curve), from: t.from && onTop(t.from) })), { label: plain, tone: 'plain', curve: own, lead: true }]
+  }, [traces, base, bend, precise, plain])
+  const leads = lines.filter(t => t.lead)
+  const path = (end: number) => `M0 ${cup}C50 ${cup} 50 ${end} 100 ${end}`
+  return <div className="sg" data-bare={bare || undefined} data-drawn={drawn || undefined}
+    onAnimationEnd={event => { if ((event.target as Element).matches('.eq-file')) setDrawn(true) }}>
+    <Picture className="sg-phones" of={pictureOf(name)} />
+    <ResponsePlot traces={lines} precise={precise} range={range} label={label}>{y => <>
+      <svg className="sg-lead" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
+        {bare && leads[0].from && <path className="sg-area" d={`${path(y(leads[0].curve[0]))}H101V${y(leads[0].from[0])}H100C50 ${y(leads[0].from[0])} 50 ${cup} 0 ${cup}`} />}
+        {leads.map(({ tone, curve, ink }) => <path key={tone} className={`eq-${tone}`} style={ink ? { color: 'var(--sg-start)' } : undefined} d={path(y(curve[0]))} />)}
+      </svg>
+      {/* Where the headphones stand above the graph, the line turns down into it. */}
+      {leads[0] && <i className={`sg-turn eq-${leads[0].tone}`} style={{ '--y': `${y(leads[0].curve[0])}%`, ...leads[0].ink && { color: 'var(--sg-start)' } } as CSSProperties} aria-hidden />}
+    </>}</ResponsePlot>
+  </div>
+}

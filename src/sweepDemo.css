@@ -19,7 +19,7 @@
 .sd-side { stop-color: var(--side) }
 .sd-spot { stop-color: var(--spot); transition: stop-color .3s }
 .sd[data-even] { --spot: var(--mint-line) }
-.sd[data-looping] .sd-trace { mask-image: linear-gradient(90deg, #0006 calc(var(--lo) - 1.5%), #000 var(--lo), #000 var(--hi), #0006 calc(var(--hi) + 1.5%)) }
+.sd[data-looping]:not([data-even]) .sd-trace { mask-image: linear-gradient(90deg, #0006 calc(var(--lo) - 1.5%), #000 var(--lo), #000 var(--hi), #0006 calc(var(--hi) + 1.5%)) }
 .sd-volume { position: absolute; left: 0; top: 73%; font-size: 13px; font-weight: 600; line-height: 16px; color: var(--muted) }
 .sd-band { position: absolute; inset-block: 0; left: var(--lo); right: calc(100% - var(--hi)); color: var(--spot); transition: color .3s }
 .sd-band :is(i, div) { position: absolute; inset: 0 }
@@ -36,7 +36,7 @@
 /* The sentence and its buttons stand right beside the spot, always in the same place, above the line they explain. */
 .sd-say { position: absolute; bottom: 45%; left: 0; right: calc(100% - var(--lo) + 28px); --say: clamp(30px, 3.1vw, 46px); text-align: right }
 .sd-lines { display: grid; align-items: end; font-size: var(--say); font-weight: 680; line-height: 1.12; letter-spacing: -.035em; color: var(--fg); text-shadow: 0 0 18px var(--bg), 0 0 6px var(--bg) }
-.sd-lines p { grid-area: 1 / 1; color: inherit; font-size: inherit; line-height: inherit; text-wrap: balance; opacity: 0; transition: opacity .12s }
+.sd-lines p { grid-area: 1 / 1; color: inherit; font-size: inherit; line-height: inherit; white-space: pre-line; text-wrap: balance; opacity: 0; transition: opacity .12s }
 .sd-lines p[data-on] { opacity: 1; transition: none; animation: sd-line .45s .12s cubic-bezier(.2, .8, .3, 1) backwards }
 @keyframes sd-line { from { opacity: 0; transform: translateY(14px) } }
 .sd-buttons { position: relative; height: 74px; margin-top: 14px }

@@ -53,6 +53,11 @@ export function indexModels(list: readonly string[]): ModelEntry[] {
   })
 }
 
+// Sorting and indexing a few thousand names takes long enough to delay a sweep, so everyone shares one.
+// Call it only while something on the page still needs it.
+let catalog: ModelEntry[] | undefined
+export const indexedCatalog = (names: string[]) => catalog ??= indexModels(alphabetical(names))
+
 // 0 for whole words, 1 for the start of a word, 2 for a match inside one.
 function looseness({ text, edges }: ModelEntry, term: string) {
   let best = 2
@@ -83,11 +88,14 @@ export function ModelPicker({ selected, choose, imported, tuning = true, keeps =
   keeps?: boolean // whether another model leaves a tuning behind in Sessions
   load?: () => Promise<string[]>
 }) {
-  const [list, setList] = useState<string[]>([])
+  const [entries, setEntries] = useState<ModelEntry[]>([])
   const [query, setQuery] = useState('')
   const [failed, setFailed] = useState(false)
-  useEffect(() => { load().then(names => setList(alphabetical(names))).catch(() => setFailed(true)) }, [])
-  const entries = useMemo(() => indexModels(list), [list])
+  useEffect(() => {
+    let live = true
+    load().then(names => { if (live) setEntries(load === models ? indexedCatalog(names) : indexModels(alphabetical(names))) }).catch(() => { if (live) setFailed(true) })
+    return () => { live = false }
+  }, [])
   const hits = useMemo(() => matchModels(entries, query), [entries, query])
   const help = selected ? keeps : tuning
   return <div className="preset-search">
@@ -104,7 +112,7 @@ export function ModelPicker({ selected, choose, imported, tuning = true, keeps =
         placeholder="Search by brand or model" aria-label="Search headphones" aria-describedby={help ? 'preset-search-help' : undefined} />
     </>}
     {failed ? <small role="alert">Couldn’t load the headphone list.</small>
-      : !list.length ? <small role="status">Loading headphones…</small>
+      : !entries.length ? <small role="status">Loading headphones…</small>
       : hits.length ? <div className="preset-results scrolls" key={query} role="group" aria-label="Matching headphones">
         {hits.map(name => <button key={name} className="ghost" aria-current={name === selected} onClick={() => choose(name)}>
           <span>{name}</span>{name === selected && <small>Selected</small>}

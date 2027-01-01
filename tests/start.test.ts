@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { flat, index } from '../src/grid'
 import { artificialEar, heardAt, movedTo, response, strokeFrom, traceFrom, treblePeak, type Place } from '../src/start/hearing'
+import { layOut, reachOf } from '../src/start/layout'
 import { stealth } from '../src/start/stealth'
 import { fresh } from '../src/session'
 import { firstVisit } from '../src/start/firstVisit'
@@ -43,4 +44,21 @@ test('only someone without any saved work is on a first visit', () => {
   expect(firstVisit({ active, others: [active] })).toBe(false)
   expect(firstVisit({ active: { ...active, session: { ...fresh(), name: 'Sennheiser HD 600' } }, others: [] })).toBe(false)
   expect(firstVisit({ active: { ...active, session: { ...fresh(), resume: 'Sweep' } }, others: [] })).toBe(false)
+})
+
+test('the drawing and its line keep clear of each other on every size of the stage', () => {
+  const reach = reachOf(data)
+  for (let width = 288; width <= 1500; width += 6) for (let height = 120; height <= 800; height += 10) {
+    const page = width / 0.92, { stacked, art, from, place, reaches } = { ...layOut(page, width, height, data, reach), reaches: reach }
+    const top = place.y - place.perDb * reaches.high, bottom = place.y - place.perDb * reaches.low, say = `${width}x${height}`
+    expect(top, say).toBeGreaterThan(-1)
+    expect(bottom, say).toBeLessThan(height + 1)
+    expect(art.y, say).toBeGreaterThan(-1)
+    expect(art.y + art.height, say).toBeLessThan(height + 1)
+    if (stacked) expect(top, say).toBeGreaterThan(art.y + art.height)
+    else expect(place.x0, say).toBeCloseTo(from.x)
+    expect(place.x1).toBe(page)
+    // Never stretched: an octave is much wider than a dB is high.
+    expect((place.x1 - place.x0) / Math.log2(20000 / place.low) / place.perDb, say).toBeGreaterThan(8.4)
+  }
 })

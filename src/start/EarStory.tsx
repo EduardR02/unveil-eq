@@ -1,16 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { index } from '../grid'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../ui'
 import { blendEars, earPaths, type EarShape } from './ear'
-import { artificialEar, earColors, faded, heardAt, lineInk, movedTo, paintEars, response, splits, strokeFrom, trace, treblePeak, xOf, type Hearing, type Place } from './hearing'
+import { artificialEar, earColors, faded, heardAt, kept, lineInk, movedTo, paintEars, response, splits, strokeFrom, trace, treblePeak, xOf, type Hearing } from './hearing'
+import { art, layOut, reachOf } from './layout'
 import { stealth } from './stealth'
-import { between, glide, mix, stacked, still, useFrames, useSheet, type Sheet } from './useSheet'
+import { between, glide, mix, useFrames, useSheet, useStill, type Sheet } from './useSheet'
 
 const lines = ['Measured on an artificial ear.', 'Your ears change the sound.', 'What do your ears hear?']
 
 // ---- When things happen, in seconds ------------------------------------------------------------
 const T = { cup: 0.35, line: 0.7, drawn: 2.75, peak: 2.35, second: 3.7, third: 5.2, fan: 6.6, end: 8.4 }
 const change = 0.85 // how long an ear takes to become another
+// In between, everything stands still for a moment.
+const pauses = [[0, T.cup], [T.peak + 0.45, T.second - 0.25], [T.second + change, T.third], [T.third + change, T.fan]]
 
 const rubber: EarShape = { size: 0, wide: 0, lobe: 0, point: 0, tilt: 0, bowl: 0, skin: [65, 74, 76] }
 // Each ear with what it does to the treble. The larger one hears the peak lower.
@@ -21,14 +23,18 @@ const ears: { at: number; shape: EarShape; hearing: Hearing }[] = [
   { at: T.fan, shape: { size: 0.1, wide: 0.45, lobe: 0.35, point: -0.35, tilt: 0.25, bowl: 0.3, skin: [84, 60, 50] }, hearing: { size: -0.2, depth: 0.2, rise: 0.2 } },
 ]
 
-const data = response(stealth)
-const peak = treblePeak(data)
+function measured() {
+  const data = response(stealth)
+  return { data, peak: treblePeak(data), reach: reachOf(data) }
+}
+let ready: ReturnType<typeof measured> | undefined // only once somebody sees it
 
 function momentAt(t: number) {
   let shape = ears[0].shape, hearing = ears[0].hearing
   for (const ear of ears.slice(1)) {
     const p = between(t, ear.at, ear.at + change)
     if (!p) break
+    if (p === 1) { ({ shape, hearing } = ear); continue } // the same object for as long as it doesn't change
     shape = blendEars(shape, ear.shape, p)
     hearing = { size: mix(hearing.size, ear.hearing.size, p), depth: mix(hearing.depth, ear.hearing.depth, p), rise: mix(hearing.rise, ear.hearing.rise, p) }
   }
@@ -37,48 +43,52 @@ function momentAt(t: number) {
 
 /** What the page is about. `play` tells it from the beginning, otherwise it opens at rest. */
 export function EarStory({ play, over }: { play: boolean; over: () => void }) {
-  const [run, setRun] = useState({ from: play && !still() ? 0 : T.end })
+  const { data, peak, reach } = ready ??= measured(), calm = useStill()
+  const [run, setRun] = useState({ from: play && !calm ? 0 : T.end })
   const time = useRef(run.from), painted = useRef(0)
   const [line, setLine] = useState(run.from ? 2 : 0), [resting, setResting] = useState(!!run.from)
-  const rig = useRef<SVGSVGElement>(null), hole = useRef<SVGCircleElement>(null)
+  const rig = useRef<SVGSVGElement>(null)
   const outline = useRef<SVGPathElement>(null), folds = useRef<SVGPathElement>(null), plate = useRef<SVGGElement>(null), cup = useRef<SVGGElement>(null)
 
-  // The drawing follows the same clock as the canvas, without React.
-  const posed = useRef(-1)
-  function pose(t: number) {
-    t = Math.min(t, T.end)
-    if (t === posed.current) return
-    posed.current = t
-    const { shape } = momentAt(t), paths = earPaths(shape), yours = between(t, T.fan, T.fan + change), gone = between(t, T.second - 0.25, T.second + 0.4)
-    outline.current!.setAttribute('d', paths.outline)
-    outline.current!.style.fill = `color-mix(in srgb, color-mix(in srgb, var(--mint-fill) 24%, var(--bg)) ${100 * yours}%, color-mix(in srgb, color-mix(in srgb, #ffc9a0 ${100 * gone}%, #fff) var(--pale), rgb(${shape.skin.join(' ')})))`
-    folds.current!.setAttribute('d', paths.folds)
-    for (const node of [outline.current!, folds.current!]) node.style.stroke = yours ? `color-mix(in srgb, var(--mint-line) ${100 * yours}%, var(--ink))` : ''
-    plate.current!.style.opacity = String(1 - gone)
-    cup.current!.style.transform = `translateX(${-298 * (1 - between(t, T.cup, T.cup + 0.95))}px)`
+  // The drawing follows the same clock as the canvas, without React. Only what changed is written.
+  const posed = useRef<{ rest?: boolean; shape?: EarShape; fill?: string; stroke?: string; plate?: string; cup?: string }>({})
+  function pose(t: number, { shape }: ReturnType<typeof momentAt>) {
+    const last = posed.current
+    if (last.rest && t >= T.end) return
+    const yours = between(t, T.fan, T.fan + change), gone = between(t, T.second - 0.25, T.second + 0.4)
+    const fill = `color-mix(in srgb, color-mix(in srgb, var(--mint-fill) 24%, var(--bg)) ${100 * yours}%, color-mix(in srgb, color-mix(in srgb, #ffc9a0 ${100 * gone}%, #fff) var(--pale), rgb(${shape.skin.join(' ')})))`
+    const stroke = yours ? `color-mix(in srgb, var(--mint-line) ${100 * yours}%, var(--ink))` : ''
+    const opacity = String(1 - gone), slid = `translateX(${-298 * (1 - between(t, T.cup, T.cup + 0.95)) - 34 * gone}px)`
+    if (shape !== last.shape) {
+      const paths = earPaths(shape)
+      outline.current!.setAttribute('d', paths.outline)
+      folds.current!.setAttribute('d', paths.folds)
+    }
+    if (fill !== last.fill) outline.current!.style.fill = fill
+    if (stroke !== last.stroke) outline.current!.style.stroke = folds.current!.style.stroke = stroke
+    if (opacity !== last.plate) plate.current!.style.opacity = opacity
+    if (slid !== last.cup) cup.current!.style.transform = slid
+    posed.current = { rest: t >= T.end, shape, fill, stroke, plate: opacity, cup: slid }
   }
 
-  // Where the ear canal is. It stays there, so measure it once per size.
-  const spot = useRef({ width: 0, height: 0, x: 0, y: 0, below: 0 })
-  function paint({ ctx, width, height, token, node }: Sheet) {
+  // Moves the drawing with the line, in the same frame.
+  const laid = useRef<ReturnType<typeof layOut> & { page: number; stage: number; height: number }>(null)
+  function lay(page: number, height: number, stage: number) {
+    const last = laid.current
+    if (last?.page === page && last.stage === stage && last.height === height) return last
+    const next = layOut(page, stage, height, data, reach), { x, y, width: w, height: h } = next.art
+    Object.assign(rig.current!.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px`, transform: next.stacked ? '' : 'scaleX(-1)' })
+    return laid.current = { ...next, page, stage, height }
+  }
+  function paint({ ctx, width, stage, height, token }: Sheet) {
     const t = time.current, now = momentAt(t)
-    if (spot.current.width !== width || spot.current.height !== height) {
-      const box = node.getBoundingClientRect(), at = hole.current!.getBoundingClientRect(), art = rig.current!.getBoundingClientRect()
-      spot.current = { width, height, x: at.x + at.width / 2 - box.x, y: at.y + at.height / 2 - box.y, below: art.bottom - box.y }
-    }
-    const from = spot.current
-    // The line runs straight out of the ear. Where the page is narrow and high enough, it turns down into its own row.
-    const beside = !stacked(width, height), wide = width > 700, { below } = from
-    const place: Place = beside
-      ? { x0: from.x, x1: wide ? (width + node.parentElement!.clientWidth) / 2 : width + 8, low: wide ? 300 : 700, y: from.y, perDb: Math.min(from.y / 14, (height - from.y) / 10) }
-      : { x0: 30, x1: width + 8, low: 420, y: below + (height - below) * 0.55, perDb: (height - below) / 22 }
-    // The line leaves the ear at the height it starts with.
-    if (beside) place.y += place.perDb * heardAt(data, index(place.low), artificialEar)
+    pose(t, now)
+    const { from, place, stacked, weight, lines } = lay(width, height, stage)
     const fg = token('--fg'), pink = token('--pink-line')
     ctx.lineJoin = ctx.lineCap = 'round'
 
     // Many ears at the end.
-    paintEars(ctx, place, data, 0.85 * now.fan, now.fan * (wide ? 0.9 : 0.85), Math.max(0, t - T.end), earColors(ctx, place, token, width), wide ? 30 : 18)
+    paintEars(ctx, place, data, now.fan, now.fan, Math.max(0, t - T.end), earColors(ctx, place, token, width), lines)
 
     // What the artificial ear measured stays behind as a faint outline.
     if (now.left) {
@@ -87,7 +97,7 @@ export function EarStory({ play, over }: { play: boolean; over: () => void }) {
       ctx.lineWidth = 1.5
       ctx.setLineDash([2, 6])
       ctx.beginPath()
-      trace(ctx, place, i => heardAt(data, i, artificialEar), splits)
+      trace(ctx, place, data, artificialEar, splits)
       ctx.stroke()
       ctx.setLineDash([])
     }
@@ -95,8 +105,8 @@ export function EarStory({ play, over }: { play: boolean; over: () => void }) {
     // What this ear hears. At the end nobody knows yet, so it dissolves into the others.
     ctx.globalAlpha = 1
     ctx.strokeStyle = lineInk(ctx, place, fg, now.fan)
-    ctx.lineWidth = wide ? 4 : 3.2
-    strokeFrom(ctx, from, place, data, now.hearing, !beside, now.line)
+    ctx.lineWidth = weight
+    strokeFrom(ctx, from, place, data, now.hearing, stacked, now.line)
 
     // The peak, and where it was.
     function ring(i: number, hearing: Hearing, alpha: number, radius: number) {
@@ -114,28 +124,49 @@ export function EarStory({ play, over }: { play: boolean; over: () => void }) {
       ctx.fillStyle = token('--bg')
       ctx.fill()
       ctx.strokeStyle = pink
-      ctx.lineWidth = wide ? 3 : 2.5
+      ctx.lineWidth = 0.75 * weight
       ctx.stroke()
     }
-    const size = wide ? 8 : 6
+    const size = 2 * weight
     ring(peak, artificialEar, 0.4 * now.left * (1 - now.fan), size * 0.8)
     const i = movedTo(peak, now.hearing)
     ring(i, now.hearing, now.peak * (1 - Math.min(1, 2 * now.fan)), size * (1.7 - 0.7 * now.peak))
     ctx.globalAlpha = 1
+
+    // Everything runs out before the edge of the page.
+    const fade = Math.min(90, 0.14 * (place.x1 - place.x0))
+    ctx.globalCompositeOperation = 'destination-out'
+    ctx.fillStyle = kept(place, 'end', '', () => {
+      const out = ctx.createLinearGradient(place.x1 - fade, 0, place.x1, 0)
+      out.addColorStop(0, '#0000')
+      out.addColorStop(1, '#000')
+      return out
+    })
+    ctx.fillRect(place.x1 - fade, 0, fade, height)
+    ctx.globalCompositeOperation = 'source-over'
   }
-  const [canvas, draw] = useSheet(sheet => { pose(time.current); paint(sheet) })
+  const [canvas, draw] = useSheet(paint)
 
   useFrames(rig, seconds => {
-    if (still()) return false
+    if (calm) return false
     const t = time.current = run.from + seconds, rest = t >= T.end
     // At rest it moves slowly enough for half the frames.
-    if (rest && t >= painted.current && t - painted.current < 0.024) return true
+    if (rest ? t >= painted.current && t - painted.current < 0.024 : pauses.some(([from, to]) => painted.current >= from && painted.current <= t && t < to)) return true
     painted.current = t
     draw()
     setLine(t < T.second ? 0 : t < T.fan ? 1 : 2)
     setResting(rest)
     return true
-  }, run)
+  }, calm ? null : run)
+  // Someone who asks for less motion on the way gets the end.
+  useLayoutEffect(() => {
+    if (!calm) return
+    time.current = T.end
+    setRun({ from: T.end })
+    setLine(2)
+    setResting(true)
+    draw()
+  }, [calm])
   useEffect(() => { if (resting) over() }, [resting])
 
   const paths = useMemo(() => earPaths(rubber), [])
@@ -144,7 +175,7 @@ export function EarStory({ play, over }: { play: boolean; over: () => void }) {
     <p className="sr-only">Headphones are measured on an artificial ear. Your own ears move the peaks and dips in the treble, so you hear them in other places.</p>
     <div className="st-lead" aria-hidden>{lines.map((text, i) => <p key={text} data-on={i === line || undefined}>{text}</p>)}</div>
     <div className="st-stage">
-      <svg ref={rig} className="sa-rig" viewBox="0 -72 520 400" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <svg ref={rig} className="sa-rig" viewBox={`${art.left} ${art.top} ${art.width} ${art.height}`} fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <g transform="translate(22 40.7) scale(.78)">
           <g ref={plate}>
             <rect x="-14" y="-10" width="282" height="324" rx="24" fill="var(--plate)" stroke="#66727a" strokeWidth="3.6" />
@@ -154,7 +185,6 @@ export function EarStory({ play, over }: { play: boolean; over: () => void }) {
             <path ref={outline} d={paths.outline} />
             <path ref={folds} d={paths.folds} />
             <ellipse cx="100" cy="185" rx="8.5" ry="12.5" fill="#0b0d11" stroke="none" />
-            <circle ref={hole} cx="100" cy="185" r="1" stroke="none" />
           </g>
         </g>
         {/* The HIFIMAN HE1000 Stealth. Its cup goes around the whole ear. */}
@@ -173,7 +203,7 @@ export function EarStory({ play, over }: { play: boolean; over: () => void }) {
         </g></g></g>
       </svg>
       <canvas ref={canvas} aria-hidden />
-      {resting && !still() && <button type="button" className="st-replay" onClick={() => { setLine(0); setResting(false); setRun({ from: 0 }) }}><Icon name="rewind" size={16} />Replay</button>}
+      {resting && !calm && <button type="button" className="st-replay" onClick={() => { setLine(0); setResting(false); setRun({ from: 0 }) }}><Icon name="rewind" size={16} />Replay</button>}
     </div>
   </>
 }

@@ -20,10 +20,9 @@ test('ResearchSetting starts collapsed by default and opens its explanation when
   expect(expanded).toContain('group later edits of the same preset')
 })
 
-test('Welcome shows ~15 min on fresh start and omits the cloud-only Privacy link in non-cloud builds', () => {
+test('Welcome shows all four steps on a fresh start and omits the cloud-only Privacy link in non-cloud builds', () => {
   const start = renderToStaticMarkup(<Welcome session={fresh()} title="Session 1" go={noop} choose={noop} startOver={noop} privacy={noop} />)
-  expect(start).toContain('~15 min')
-  expect(start).not.toContain('About 15 minutes')
+  for (const step of ['Sweep', 'Balance', 'Fine tune', 'Compare']) expect(start).toContain(`<li data-step="${step}">`)
   expect(start).not.toContain('start-privacy')
 
   const marks = [{ lo: 3000, hi: 3200, db: -2, excluded: false, pass: 1 }]
@@ -31,7 +30,6 @@ test('Welcome shows ~15 min on fresh start and omits the cloud-only Privacy link
   expect(resuming).toContain('Resume Sweep')
   expect(resuming).toContain('Start a new session')
   expect(resuming).toContain('start-secondary')
-  expect(resuming).not.toContain('~15 min')
   expect(resuming).not.toContain('start-privacy')
 })
 

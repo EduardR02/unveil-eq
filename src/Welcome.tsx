@@ -31,14 +31,14 @@ const artwork = {
   wh1000xm: illustration(wh1000xm),
 }
 
-export function Welcome({ session, title, go, choose, pick, startOver, privacy, openEQs, intro, introOver }: {
+export function Welcome({ session, title, go, choose, pick, startOver, privacy, openEQs, intro, introOver, covered }: {
   session: Session; title: string; go: (stage: Stage) => void; choose: () => void; pick: (name: string) => void; startOver: () => void; privacy?: () => void; openEQs?: () => void
-  intro: boolean; introOver: () => void
+  intro: boolean; introOver: () => void; covered: boolean
 }) {
   const { name, base, resume } = session
   const selected = !!name || !!base.length
   const imported = session.startingTarget === 'Imported'
-  if (!resume || !progressOf(session).length) return <Start {...{ session, choose, pick, privacy, openEQs, intro, introOver }} begin={() => go('Sweep')} />
+  if (!resume || !progressOf(session).length) return <Start {...{ session, choose, pick, privacy, openEQs, intro, introOver, covered }} begin={() => go('Sweep')} />
   const heading = /^Session \d+$/.test(title) ? 'Your headphone EQ' : title
   return <section className="start">
     <div className="start-setup">

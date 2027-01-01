@@ -11,12 +11,14 @@ import './start.css'
 export type StartProps = {
   session: Session; begin: () => void; choose: () => void; pick: (name: string) => void; privacy?: () => void; openEQs?: () => void
   intro: boolean; introOver: () => void // the first visit, until its animation has ended
+  covered: boolean // a dialog is open on top
 }
 
 const steps = [
   ['Sweep', 'Mark sudden jumps or dips in volume.'],
   ['Balance', 'Move the slider until the music sounds right.'],
   ['Fine tune', 'Adjust one range of notes at a time.'],
+  ['Compare', 'Listen to the result before you export it.'],
 ]
 
 /** The start page, and the choice of headphones that opens in its place. */
@@ -46,7 +48,6 @@ export function Start(props: StartProps) {
     </div>
     <div className="st-more">
       {openEQs && <button type="button" className="st-try" data-step={tryEQs} onClick={openEQs}><Icon name="people" size={18} />{tryEQs}</button>}
-      <small>~15 min</small>
       {cloud && privacy && <button type="button" aria-haspopup="dialog" onClick={privacy}>Privacy</button>}
     </div>
   </section>

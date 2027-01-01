@@ -449,7 +449,7 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
     </header>
     <main ref={main} tabIndex={-1} aria-label={view} data-step={view}>
       {warning && <p className="notice" role="alert">{warning} {warning !== stale && 'Download your work in Sessions before leaving.'}</p>}
-      {view === 'Start' && <Welcome {...{ session, go, title, startOver, intro, introOver }} pick={chooseModel} choose={() => openDialog('headphones')} privacy={openPrivacy} openEQs={cloud ? () => openEQs() : undefined} />}
+      {view === 'Start' && <Welcome {...{ session, go, title, startOver, intro, introOver }} covered={!!dialog} pick={chooseModel} choose={() => openDialog('headphones')} privacy={openPrivacy} openEQs={cloud ? () => openEQs() : undefined} />}
       {studio !== 'closed' && <div hidden={studio === 'hidden' && !trying}>
         <Studio key={device} {...{ session, title, update, go }} shown={studio === 'open' || trying} open={openDialog} muted={level === 0}
           {...{ trying, sweep, setSweep, onHeard }} tried={trying && tried?.model === model ? tried : null} openEQ={cloud ? openEQs : undefined}

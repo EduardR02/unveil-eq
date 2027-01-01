@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from 'react'
 
-export type Sheet = { ctx: CanvasRenderingContext2D; width: number; height: number; token: (name: string) => string; node: HTMLCanvasElement }
+export type Sheet = { ctx: CanvasRenderingContext2D; width: number; stage: number; height: number; token: (name: string) => string }
 
-/** A canvas in CSS pixels. Repaints on a new size or theme, and whenever you call the function it returns. */
+/** A canvas in CSS pixels, as wide as the page, on a stage in its middle. Repaints on a new size or theme, and whenever you call the function it returns. */
 export function useSheet(paint: (sheet: Sheet) => void) {
   const canvas = useRef<HTMLCanvasElement>(null), sheet = useRef<Sheet | null>(null), painter = useRef(paint)
   const draw = useCallback(() => {
@@ -24,11 +24,12 @@ export function useSheet(paint: (sheet: Sheet) => void) {
       if (node.width !== w) node.width = w
       if (node.height !== h) node.height = h
       ctx!.setTransform(w / width, 0, 0, h / height, 0, 0)
-      sheet.current = { ctx: ctx!, width, height, token, node }
+      sheet.current = { ctx: ctx!, width, stage: node.closest<HTMLElement>('.st-stage')!.clientWidth, height, token }
       draw()
     }
     const size = new ResizeObserver(measure)
     size.observe(node)
+    size.observe(node.closest('.st-stage')!)
     const theme = new MutationObserver(() => { tokens = {}; draw() })
     theme.observe(document.documentElement, { attributeFilter: ['data-theme'] })
     measure()
@@ -37,10 +38,10 @@ export function useSheet(paint: (sheet: Sheet) => void) {
   return [canvas, draw] as const
 }
 
-/** Whether a stage has its drawing above the line. start.css has the same numbers. */
-export const stacked = (width: number, height: number) => width <= 700 && height >= 240
-
-export const still = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
+const calm = typeof matchMedia === 'undefined' ? null : matchMedia('(prefers-reduced-motion: reduce)')
+const watch = (change: () => void) => { calm?.addEventListener('change', change); return () => calm?.removeEventListener('change', change) }
+/** Whether someone asked for less motion, which can change at any time. */
+export const useStill = () => useSyncExternalStore(watch, () => !!calm?.matches, () => false)
 
 /** Calls `frame` with seconds since the start until it returns false. Waits while the tab is hidden or `node` is off
  * the screen. `run` changes to start again. */

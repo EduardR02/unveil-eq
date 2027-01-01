@@ -14,12 +14,12 @@ const hump = Float64Array.from({ length: N }, (_, i) => Math.exp(-0.5 * ((i - in
 
 function blurred(curve: ArrayLike<number>, width: number) {
   const reach = Math.ceil(3 * width), out = new Float64Array(N)
+  const kernel = Float64Array.from({ length: 2 * reach + 1 }, (_, k) => Math.exp(-0.5 * ((k - reach) / width) ** 2)), weight = kernel.reduce((a, b) => a + b)
   for (let i = 0; i < N; i++) {
-    let sum = 0, weight = 0
+    let sum = 0
     for (let k = -reach; k <= reach; k++) {
-      const w = Math.exp(-0.5 * (k / width) ** 2), j = clamp(i + k, 0, N - 1)
-      sum += w * curve[j]
-      weight += w
+      const j = i + k
+      sum += kernel[k + reach] * curve[j < 0 ? 0 : j >= N ? N - 1 : j]
     }
     out[i] = sum / weight
   }
@@ -81,13 +81,38 @@ const lastBin = index(20000)
 
 type Pen = Pick<CanvasRenderingContext2D, 'moveTo' | 'lineTo' | 'arcTo'>
 
-/** One line across the plot. Wide steps where it is nearly flat, fine ones in the treble. */
-export function trace(path: Pen, place: Place, heard: (i: number) => number, first = index(place.low), last = lastBin, step = 3, fresh = true) {
-  for (let i = first, start = fresh; ; i = Math.min(last, i + step), start = false) {
-    const x = xOf(place, i), y = place.y - place.perDb * heard(i)
-    if (start) path.moveTo(x, y)
-    else path.lineTo(x, y)
-    if (i >= last) break
+type Points = { count: number; x: Float64Array; at: Float64Array; near: Int32Array }
+const places = new WeakMap<Place, Map<number, Points>>()
+/** Where a line's points are. They stay the same for as long as the plot does, so work them out once. */
+function pointsOf(place: Place, first: number, step: number) {
+  let known = places.get(place)
+  if (!known) places.set(place, known = new Map())
+  const key = first * 16 + step
+  let points = known.get(key)
+  if (!points) {
+    const at = [first]
+    while (at[at.length - 1] < lastBin) at.push(Math.min(lastBin, at[at.length - 1] + step))
+    known.set(key, points = { count: at.length, x: Float64Array.from(at, i => xOf(place, i)), at: Float64Array.from(at), near: Int32Array.from(at, i => clamp(Math.round(i), 0, N - 1)) })
+  }
+  return points
+}
+
+/** One line across the plot, through what this ear hears. Wide steps where it is nearly flat, fine ones in the treble.
+ * The same as heardAt for every point, without a call for each: this runs a few thousand times a frame. */
+export function trace(path: Pen, place: Place, { line, trend }: Response, { size, depth, rise }: Hearing, first = index(place.low), step = 3, fresh = true) {
+  const { count, x, at, near } = pointsOf(place, first, step), { y, perDb } = place, moved = 96 * octaves * size, end = line.length - 1.001
+  for (let n = 0; n < count; n++) {
+    const i = at[n], w = share[near[n]]
+    let db: number
+    if (w) {
+      const p = i + moved * w, q = p < 0 ? 0 : p > end ? end : p, j = q | 0, middle = trend[j]
+      db = middle + (line[j] + (q - j) * (line[j + 1] - line[j]) - middle) * (1 + 0.42 * depth * w) + rise * hump[near[n]]
+    } else {
+      const j = i | 0
+      db = line[j] + (i - j) * (line[j + 1] - line[j])
+    }
+    if (n || !fresh) path.lineTo(x[n], y - perDb * db)
+    else path.moveTo(x[n], y - perDb * db)
   }
 }
 
@@ -113,7 +138,7 @@ export function paintEars(ctx: CanvasRenderingContext2D, place: Place, data: Res
     const u = i < 0 ? outer[-1 - i] : i / count
     const ear = folded(u, spread, rest)
     ctx.beginPath()
-    trace(ctx, place, bin => heardAt(data, bin, ear), splits, lastBin, 3.5)
+    trace(ctx, place, data, ear, splits, 3.5)
     ctx.lineWidth = i < 0 ? 1.5 : 1.05
     ctx.globalAlpha = alpha * (i < 0 ? 0.85 : 0.44 + 0.38 * Math.abs(2 * u - 1))
     ctx.stroke()
@@ -121,16 +146,27 @@ export function paintEars(ctx: CanvasRenderingContext2D, place: Place, data: Res
   ctx.globalAlpha = 1
 }
 
+const gradients = new WeakMap<Place, Record<string, { key: string; gradient: CanvasGradient }>>()
+/** A gradient belongs to its plot. Make it again only when its colors change. */
+export function kept(place: Place, name: string, key: string, make: () => CanvasGradient) {
+  let all = gradients.get(place)
+  if (!all) gradients.set(place, all = {})
+  if (all[name]?.key !== key) all[name] = { key, gradient: make() }
+  return all[name].gradient
+}
+
 /** The ribbon's own colors along the treble, running out at the end of the line. */
 export function earColors(ctx: CanvasRenderingContext2D, place: Place, token: (name: string) => string, width: number) {
-  const a = xOf(place, splits), end = Math.min(width, place.x1), color = ctx.createLinearGradient(a, 0, end, 0)
-  color.addColorStop(0, token('--r2'))
-  color.addColorStop(0.3, token('--r4'))
-  color.addColorStop(0.5, token('--r5'))
-  color.addColorStop(0.68, token('--r6'))
-  color.addColorStop(0.84, token('--r7'))
-  color.addColorStop(1, faded(token('--r7'), 0))
-  return color
+  return kept(place, 'ears', token('--r2') + token('--r7') + width, () => {
+    const a = xOf(place, splits), end = Math.min(width, place.x1), color = ctx.createLinearGradient(a, 0, end, 0)
+    color.addColorStop(0, token('--r2'))
+    color.addColorStop(0.3, token('--r4'))
+    color.addColorStop(0.5, token('--r5'))
+    color.addColorStop(0.68, token('--r6'))
+    color.addColorStop(0.84, token('--r7'))
+    color.addColorStop(1, faded(token('--r7'), 0))
+    return color
+  })
 }
 
 /** The line from where the sound leaves, through everything this ear hears. On narrow pages it first runs back and down to its own row. */
@@ -141,7 +177,7 @@ export function traceFrom(ctx: Pen, from: { x: number; y: number }, place: Place
     ctx.arcTo(12, from.y, 12, y, 15)
     ctx.arcTo(12, y, place.x0, y, 15)
   }
-  trace(ctx, place, i => heardAt(data, i, hearing), first, lastBin, 3, false)
+  trace(ctx, place, data, hearing, first, 3, false)
 }
 
 /** The same line drawn up to `part` of its real length, so that the pen never jumps. */
@@ -171,12 +207,14 @@ export function strokeFrom(ctx: CanvasRenderingContext2D, from: { x: number; y: 
 /** The line's ink. `open` dissolves its treble, where nobody has asked your ears yet. */
 export function lineInk(ctx: CanvasRenderingContext2D, place: Place, color: string, open: number) {
   if (!open) return color
-  const split = xOf(place, splits), ink = ctx.createLinearGradient(split, 0, place.x1, 0)
-  ink.addColorStop(0, color)
-  ink.addColorStop(0.24, faded(color, 1 - open))
-  ink.addColorStop(0.8, faded(color, 1 - open))
-  ink.addColorStop(1, faded(color, 1 - Math.min(1, 2 * open)))
-  return ink
+  return kept(place, 'ink', color + open, () => {
+    const split = xOf(place, splits), ink = ctx.createLinearGradient(split, 0, place.x1, 0)
+    ink.addColorStop(0, color)
+    ink.addColorStop(0.24, faded(color, 1 - open))
+    ink.addColorStop(0.8, faded(color, 1 - open))
+    ink.addColorStop(1, faded(color, 1 - Math.min(1, 2 * open)))
+    return ink
+  })
 }
 
 export type { Curve }

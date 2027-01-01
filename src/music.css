@@ -397,16 +397,22 @@
 .mu-sound .sg .eq-graph { padding-bottom: 6px }
 .mu-sound > svg { position: absolute }
 .mu-sound-key { position: absolute; top: 20px; right: 0; display: flex; gap: 22px; font-size: 14px; font-weight: 600; color: var(--muted) }
-.mu-sound-key span { display: flex; align-items: center; gap: 7px }
+.mu-sound-key span { display: flex; align-items: center; gap: 7px; white-space: nowrap }
 .mu-sound-key span::before { content: ''; width: 18px; border-top: 1.5px dashed }
-.mu-sound-key span + span { color: var(--fg) }
-.mu-sound-key span + span::before { width: 26px; height: 3px; border: 0; border-radius: 2px; background: linear-gradient(90deg, var(--balance-line), var(--mint-line)) }
+.mu-sound-key [class] { -webkit-text-fill-color: var(--fg) }
+.mu-sound-key [class]::before { width: 26px; height: 3px; border: 0; border-radius: 2px; background: linear-gradient(90deg, var(--balance-line), var(--mint-line)) }
+.mu-sound[data-stereo] .eq-fit { color: var(--pink-line) }
+.mu-sound[data-stereo] .eq-fit-right { color: var(--balance-line) }
+.mu-sound[data-stereo] .mu-sound-key [class]::before { background: currentColor }
 /* Beside the heading it would touch it. */
 @media (max-width: 1060px) {
   .mu-sound-key { position: static; justify-content: flex-end }
 }
+@media (min-width: 901px) and (max-width: 1300px) {
+  .mu-sound[data-stereo] .mu-sound-key { position: static; justify-content: flex-end }
+}
 @media (max-width: 900px) {
   .mu-sound, .mu[data-short] .mu-sound { --eq-height: clamp(130px, 20svh, 220px) }
   .mu-sound .sg { --phones: min(40vw, 20svh) }
-  .mu-sound-key { justify-content: center; margin-block: 6px 10px; font-size: 13px }
+  .mu-sound .mu-sound-key { flex-wrap: wrap; justify-content: center; gap: 4px 16px; margin-block: 6px 10px; font-size: 13px }
 }

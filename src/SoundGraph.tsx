@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { index, type Curve } from './grid'
-import { position, rangeOf, ResponsePlot, type Range } from './EQPlot'
+import { inside, position, rangeOf, ResponsePlot, type Range } from './EQPlot'
 import { Picture, pictureOf } from './start/pictures'
 import { glide, mix, useStill } from './start/useSheet'
 import './soundGraph.css'
@@ -54,7 +54,7 @@ export function SoundGraph({ name, traces, measured, plain, precise, reach, labe
   }, [traces, base, bend, precise, plain])
   const leads = lines.filter(t => t.lead)
   const path = (end: number) => `M0 ${cup}C50 ${cup} 50 ${end} 100 ${end}`
-  return <div className="sg" data-bare={!!reach || undefined} data-drawn={drawn || undefined}
+  return <div className="sg" data-bare={!reach ? undefined : measured ? 'played' : 'eq'} data-drawn={drawn || undefined}
     onAnimationEnd={event => { if ((event.target as Element).matches('.eq-file')) setDrawn(true) }}>
     <Picture className="sg-phones" of={pictureOf(name)} />
     <ResponsePlot traces={lines} precise={precise} range={range} label={label}>{y => <>
@@ -62,7 +62,10 @@ export function SoundGraph({ name, traces, measured, plain, precise, reach, labe
         {reach && leads[0].from && <path className="sg-area" d={`${path(y(leads[0].curve[0]))}H101V${y(leads[0].from[0])}H100C50 ${y(leads[0].from[0])} 50 ${cup} 0 ${cup}`} />}
         {leads.map(({ tone, curve, ink }) => <path key={tone} className={`eq-${tone}`} style={ink ? { color: 'var(--sg-start)' } : undefined} d={path(y(curve[0]))} />)}
       </svg>
-      {lines.map(t => t.gems && gems.map(i => <i key={i} className={`sg-gem eq-${t.tone}`} style={{ left: position(i), top: `${y(t.curve[Math.round(i)])}%` }} aria-hidden />))}
+      {lines.map(t => t.gems && gems.map(i => {
+        const top = y(t.curve[Math.round(i)])
+        return inside(top) && <i key={i} className={`sg-gem eq-${t.tone}`} style={{ left: position(i), top: `${top}%` }} aria-hidden />
+      }))}
       {/* Where the headphones stand above the graph, the line turns down into it. */}
       {leads[0] && <i className={`sg-turn eq-${leads[0].tone}`} style={{ '--y': `${y(leads[0].curve[0])}%`, ...leads[0].ink && { color: 'var(--sg-start)' } } as CSSProperties} aria-hidden />}
     </>}</ResponsePlot>

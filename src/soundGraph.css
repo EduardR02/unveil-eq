@@ -19,7 +19,10 @@
 
 /* Only the picture: no grid, and the line runs on to the edge of the page. */
 .sg[data-bare] .eq-graph { margin-right: calc((100% - 100vw) / 2); padding-block: 14px; padding-right: 0 }
-.sg[data-bare] :is(.eq-frequency, .eq-minor, .eq-gain) { display: none }
+.sg[data-bare] :is(.eq-frequency, .eq-minor, .eq-gain:not(.eq-zero)), .sg[data-bare='played'] .eq-zero { display: none }
+/* Without a measurement the line is the EQ itself, above and below this one. */
+.sg[data-bare] .eq-zero::before { background: none; border-top: 1.5px dashed var(--muted) }
+.sg[data-bare] .eq-zero span { left: auto; right: 24px; top: -14px }
 /* The area begins at the headphones. Its two parts overlap a little, and being solid they show no seam. */
 .sg[data-bare] .eq-grid svg.eq-areas { opacity: 1 }
 

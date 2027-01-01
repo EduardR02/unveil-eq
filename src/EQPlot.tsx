@@ -18,6 +18,8 @@ type Props = Omit<ComponentPropsWithRef<'div'>, 'children'> & {
 }
 
 const last = N - 1
+/** Whether something at this percentage of the height is still in the plot. A line can leave it. */
+export const inside = (y: number) => y >= 0 && y <= 100
 export const position = (i: number) => `${100 * i / last}%`
 const middle = Math.round(index(1000))
 const ticks = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].map(f =>
@@ -134,7 +136,7 @@ export function ResponsePlot({ traces, precise, range, className = '', label = '
     onPointerDown={inspect} onPointerMove={inspect} onPointerCancel={() => setCursor(null)}
     onPointerLeave={e => { if (e.pointerType !== 'touch') setCursor(null) }}>
     {(_, y) => <>{children?.(y)}{cursor !== null && <div className="eq-guide" style={{ left: position(i) }} aria-hidden>
-      {traces.map(t => <i key={t.tone} className={`eq-${t.tone}`} style={{ top: `${y(t.curve[i])}%` }} />)}
+      {traces.map(t => inside(y(t.curve[i])) && <i key={t.tone} className={`eq-${t.tone}`} style={{ top: `${y(t.curve[i])}%` }} />)}
       <div className="eq-readout" style={i > last / 2 ? { right: 8 } : { left: 8 }}>
         <strong>{frequency}</strong>
         {traces.map(t => <div key={t.tone} className={`eq-${t.tone}`}><span>{t.label}</span>{db(t.curve[i])}</div>)}

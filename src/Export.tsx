@@ -44,7 +44,7 @@ const exportModeAction: Record<ExportFit['mode'], Action> = {
 }
 
 /** How to apply the file. Only Equalizer APO itself reads a GraphicEQ section together with the filters. */
-function ApplyOnWindows({ graphic, stereo }: { graphic: boolean; stereo: boolean }) {
+function ApplyOnWindows({ graphic, stereo, copied }: { graphic: boolean; stereo: boolean; copied: boolean }) {
   const apo = <li>Install <a href="https://sourceforge.net/projects/equalizerapo/" target="_blank" rel="noreferrer">Equalizer APO</a>. Select your headphones during setup and restart if prompted.</li>
   const byHand = <>
     <li>Use <strong>Copy text</strong> above or copy the contents of the downloaded file.</li>
@@ -60,7 +60,7 @@ function ApplyOnWindows({ graphic, stereo }: { graphic: boolean; stereo: boolean
         <li>Install <a href="https://sourceforge.net/projects/peace-equalizer-apo-extension/" target="_blank" rel="noreferrer">Peace</a>.</li>
         <li>Click <strong>Import</strong> in Peace and open the downloaded <code>.txt</code> file.</li>
       </ol>
-      <details><summary>Without Peace<Icon name="chevron" size={16} /></summary><ol start={2}>{byHand}</ol></details>
+      <details open={copied}><summary>Without Peace<Icon name="chevron" size={16} /></summary><ol start={2}>{byHand}</ol></details>
     </>}
     <p>The file includes a preamp. Turn off other EQs and apply this file only once.</p>
   </div>
@@ -119,11 +119,11 @@ export function Export({ session, saved, title, correction, preference, manual, 
   const [showLayers, setShowLayers] = useState(false)
   const actions = useRef<HTMLDivElement>(null)
   const more = useRef<HTMLDivElement>(null), gradient = useId()
-  const [open, setOpen] = useState<'filters' | 'compare' | 'apply' | null>(null)
+  const [open, setOpen] = useState<'filters' | 'compare' | 'apply' | null>(null), [pasting, setPasting] = useState(false) // the copied text goes in by hand, and a file through Peace
   const [view, setView] = useState<'eq' | 'headphones' | 'difference'>('eq'), [diamondOn, setDiamondOn] = useState(false), [diamondFailed, setDiamondFailed] = useState(false)
   const { source, enabled, setEnabled, data, error } = useMeasurement(useModelName(session))
   // A different model starts without its measurement.
-  const headphones = view === 'headphones' && enabled, difference = view === 'difference', showDiamond = diamondOn && enabled
+  const headphones = view === 'headphones' && enabled, showDiamond = diamondOn && enabled
   const response = useMemo(() => data ? alignedResponse(data.curve) : undefined, [data])
   const diamond = useMemo(() => diamondTarget(source), [source])
   useEffect(() => {
@@ -163,6 +163,11 @@ export function Export({ session, saved, title, correction, preference, manual, 
   }, [scope, correction, preference, manual.gain, hasCorrection, hasPreference])
 
   const preset = useMemo(() => compiled && presetFor(compiled, scope), [compiled, scope])
+  const text = preset?.text ?? ''
+  // The file takes a moment. Everything that comes with it has its place from the first frame.
+  const preparing = !flat && !text && !failed && !blocked && !compiled
+  // Without a file to compare, the graph shows the EQ until there is one again.
+  const comparable = !manualOnly && (!!preset || preparing), difference = comparable && view === 'difference'
   const errors = useMemo(() => {
     if (!difference || manualOnly || !preset || !target) return null
     let sum = 0, peak = 0, peakIndex = 0
@@ -216,9 +221,6 @@ export function Export({ session, saved, title, correction, preference, manual, 
 
   const fitted = preset ? preset.combined.length + preset.correction.length + preset.preference.length : 0
   const count = fitted + (preset?.manual.length ?? 0)
-  const text = preset?.text ?? ''
-  // The file takes a moment. Everything that comes with it has its place from the first frame.
-  const preparing = !flat && !text && !failed && !blocked && !compiled
   const blockedActive = !flat && !text && !failed && blocked && limit !== undefined
   const reportedBlocked = useRef(false)
   useEffect(() => {
@@ -241,7 +243,6 @@ export function Export({ session, saved, title, correction, preference, manual, 
       output.current?.select()
     }
   }, [clipboard, text])
-  const comparable = !manualOnly && (!!preset || preparing)
   function show(next: typeof view) {
     setView(next)
     setEnabled(next === 'headphones' || diamondOn)
@@ -252,9 +253,12 @@ export function Export({ session, saved, title, correction, preference, manual, 
     setEnabled(view === 'headphones' || !showDiamond)
   }
   // What to do with the file, where it can be done. Copied stays visible below the sticky header.
-  function showSteps() {
+  function showSteps(method: 'copy' | 'download') {
     if (!/Windows/.test(navigator.userAgent)) return
-    flushSync(() => setOpen('apply'))
+    flushSync(() => {
+      setOpen('apply')
+      setPasting(method === 'copy')
+    })
     if (!more.current || !actions.current) return
     const topBar = document.querySelector('.topBar')
     const header = topBar && getComputedStyle(topBar).position === 'sticky'
@@ -264,7 +268,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
     if (top > 0) scrollBy({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
   }
   function exported(method: 'copy' | 'download') {
-    showSteps()
+    showSteps(method)
     countAction(`${scope === 'both' ? 'full' : 'layer'}_${method}`)
     if (!manualOnly) countAction(exportModeAction[mode])
     research?.onExport(exportSummary(session, scope))
@@ -290,7 +294,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
   const key = traces.filter(t => t.tone !== 'diamond') // its button is its key
   const legend: Pick<SoundTrace, 'label' | 'tone'>[] = preparing && !manualOnly
     ? [...stereo ? [{ label: 'File L', tone: 'fit' }, { label: 'File R', tone: 'fit-right' }] : [{ label: 'File', tone: 'fit' }], ...key] : key
-  if (headphones) legend.push({ label: 'Without EQ', tone: 'plain' })
+  if (headphones && response) legend.push({ label: 'Without EQ', tone: 'plain' })
   const filtersOpen = open === 'filters' && !!preset && !pending
   const toggle = (which: typeof open) => setOpen(open === which ? null : which)
   const heading = flat ? 'No changes to export' : /^Session \d+$/.test(title) ? 'Your headphone EQ' : title
@@ -346,7 +350,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
         <stop stopColor="var(--ice)" /><stop offset=".55" stopColor="var(--ice)" /><stop offset="1" stopColor="var(--ice-deep)" />
       </linearGradient></svg>
       <SoundGraph name={session.name} traces={traces} measured={headphones ? response : undefined} plain="Without EQ" precise={!!errors} />
-      {session.name && <p className="ex-source" role="status">{!enabled || difference ? diamondFailed && view === 'eq' && 'Couldn’t load the measurement. Select PEQdB Diamond to try again.' : data
+      {session.name && <p className="ex-source" role="status">{!enabled || difference ? diamondFailed && !difference && !headphones && 'Couldn’t load the measurement. Select PEQdB Diamond to try again.' : data
         ? <>{session.name} · <a href={data.url} target="_blank" rel="noreferrer">{data.source}</a> measurement</>
         : error ?? 'Loading headphone measurement…'}</p>}
     </section>}
@@ -454,7 +458,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
           </div>}
         </div>}
         {open === 'compare' && onImport && <div className="ex-open"><CompareEQ onImport={onImport} /></div>}
-        {open === 'apply' && <div className="ex-open"><ApplyOnWindows graphic={graphic} stereo={!!stereo} /></div>}
+        {open === 'apply' && <div className="ex-open"><ApplyOnWindows copied={pasting} graphic={graphic} stereo={!!stereo} /></div>}
       </div>}
     </section>}
     {publishing && openEQ && <Publish session={session} setModel={setModel} close={() => setPublishing(false)} openEQ={openEQ} />}

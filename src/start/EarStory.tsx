@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Icon } from '../ui'
 import { drift } from '../motion'
 import { blendEars, earPaths, type EarShape } from './ear'
-import { artificialEar, earColors, faded, heardAt, kept, lineInk, movedTo, paintEars, response, splits, strokeFrom, trace, treblePeak, xOf, type Hearing } from './hearing'
+import { artificialEar, earColors, heardAt, kept, lineInk, movedTo, paintEars, response, splits, strokeFrom, trace, treblePeak, xOf, type Hearing } from './hearing'
 import { storySeen } from './firstVisit'
 import { art, layOut, reachOf } from './layout'
 import { stealth } from './stealth'
@@ -16,6 +16,7 @@ const T = { cup: 0.35, line: 0.7, drawn: 2.75, peak: 2.35, second: 3.7, third: 5
 const change = 0.85 // how long an ear takes to become another
 // In between, everything stands still for a moment.
 const pauses = [[0, T.cup], [T.peak + 0.45, T.second - 0.25], [T.second + change, T.third], [T.third + change, T.fan]]
+const pauseAt = (t: number) => pauses.find(([from, to]) => t >= from && t < to)
 
 const rubber: EarShape = { size: 0, wide: 0, lobe: 0, point: 0, tilt: 0, bowl: 0, skin: [65, 74, 76] }
 // Each ear with what it does to the treble. The larger one hears the peak lower.
@@ -88,16 +89,28 @@ export function EarStory({ play, over, title, row }: { play: boolean; over: () =
     return laid.current = { ...next, page, stage, height }
   }
   function paint(sheet: Sheet) {
+    const t = time.current, { ctx, width, height } = sheet
+    // The first time, a browser can take a tenth of a second to get ready for a new way of drawing. So each pause after
+    // the line draws what comes next and wipes it off again, in halves because what a full clear covers isn't even drawn.
+    const pause = pauseAt(t)
+    if (pause && t > T.peak) {
+      plot(sheet, pause[1] + 2.2)
+      ctx.clearRect(0, 0, width / 2, height)
+      ctx.clearRect(width / 2 - 1, 0, width, height)
+    }
+    pose(t, momentAt(t))
+    plot(sheet, t)
+  }
+  function plot(sheet: Sheet, t: number) {
     const { ctx, width, stage, height, token, fan } = sheet
-    const t = time.current, now = momentAt(t)
-    pose(t, now)
+    const now = momentAt(t)
     const { from, place, stacked, weight, lines } = lay(width, height, stage)
     const fg = token('--fg'), pink = token('--pink-line')
     ctx.lineJoin = ctx.lineCap = 'round'
 
     // Many ears at the end.
     const fade = Math.min(90, 0.14 * (place.x1 - place.x0)), rest = Math.max(0, t - T.end)
-    if (!fan.paint(sheet, place, data, lines, now.fan, fade)) {
+    if (t !== time.current || !fan.paint(sheet, place, data, lines, now.fan, fade)) {
       paintEars(ctx, place, data, now.fan, now.fan, rest, earColors(ctx, place, token, width), lines)
     }
 
@@ -123,12 +136,12 @@ export function EarStory({ play, over, title, row }: { play: boolean; over: () =
     function ring(i: number, hearing: Hearing, alpha: number, radius: number) {
       if (alpha <= 0) return
       const x = xOf(place, i), y = place.y - place.perDb * heardAt(data, i, hearing)
-      const down = ctx.createLinearGradient(0, y, 0, height)
-      down.addColorStop(0, pink)
-      down.addColorStop(1, faded(pink, 0))
-      ctx.globalAlpha = 0.7 * alpha
-      ctx.fillStyle = down
-      ctx.fillRect(x - 0.75, y, 1.5, height - y)
+      // Fades out in small steps. There is no pause in which the browser could get ready for a gradient here.
+      ctx.fillStyle = pink
+      for (let top = Math.round(y); top < height; top += 2) {
+        ctx.globalAlpha = 0.7 * alpha * (1 - (top - y) / (height - y))
+        ctx.fillRect(x - 0.75, top, 1.5, 2)
+      }
       ctx.globalAlpha = alpha
       ctx.beginPath()
       ctx.arc(x, y, radius, 0, 7)
@@ -161,11 +174,12 @@ export function EarStory({ play, over, title, row }: { play: boolean; over: () =
   useFrames(canvas, seconds => {
     const t = time.current = run.from + seconds, rest = t >= T.end
     if (!resting) storySeen() // it runs only in view
-    draw(t < T.fan ? null : t - T.end)
+    // The fan's own layer also takes a moment to get ready. It opens in the pause after the line, still empty.
+    draw(t < T.peak + 0.45 ? null : t - T.end)
     if (rest && resting) return drift
     setLine(t < T.second ? 0 : t < T.fan ? 1 : 2)
     setResting(rest)
-    const pause = pauses.find(([from, to]) => t >= from && t < to)
+    const pause = pauseAt(t)
     return rest ? drift : pause ? (pause[1] - t) * 1000 : 0
   }, calm ? null : run, moving && resting)
   // Someone who asks for less motion on the way gets the end.

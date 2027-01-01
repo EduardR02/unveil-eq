@@ -119,7 +119,9 @@ export function SongStory({ headphones: name, paused, top, children }: { headpho
         put(el!, 'transform', `translateY(${(8 * (1 - p)).toFixed(2)}px)`)
       })
       const mine = 1 - a - b
-      ;[on * mine, a, b].forEach((opacity, i) => show(headphones.current[i]!, opacity))
+      // Drawing the other two for the first time takes a moment. So they are there, too faint to see, before anything depends on it.
+      const early = t >= T.headphones + 1.5 && t < T.any ? 0.004 : 0
+      ;[on * mine, a || early, b || early].forEach((opacity, i) => show(headphones.current[i]!, opacity))
       put(headphones.current[0]!, 'transform', on < 1 ? `translateY(${(-46 * unit * (1 - on)).toFixed(2)}px)` : 'none')
       // They turn mint once they sound the way you like.
       put(headphones.current[0]!, '--pads', `${Math.round(100 * ease(t, T.move + 1.5, T.move + 2.4))}%`)

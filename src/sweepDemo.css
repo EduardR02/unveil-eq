@@ -5,6 +5,13 @@
 .sw-display:has(.sd) .ribbon { opacity: .2 }
 .sw-display .ribbon { transition: opacity .35s }
 
+/* The first time, a browser takes a tenth of a second for a new kind of gradient, mask or button. Here they are from the
+   start, too faint to see, so that they don't hold up the picture once it moves. */
+.sd::before {
+  content: ''; position: absolute; width: 2px; height: 2px; opacity: .01; color: var(--spot);
+  background: linear-gradient(color-mix(in srgb, currentColor 26%, transparent), color-mix(in srgb, currentColor 8%, transparent));
+  mask-image: linear-gradient(90deg, #0006 10%, #000 20%, #000 80%, #0006 90%);
+}
 .sd-frame { position: absolute; inset: calc(-1 * var(--top)) -20px -38px; border: 1.5px dashed color-mix(in srgb, var(--edge) 60%, transparent); border-radius: 28px }
 .sd-label {
   position: absolute; top: calc(-1 * var(--top)); left: 50%; transform: translate(-50%, -50%); overflow: hidden; padding: 6px 16px; border-radius: 99px;
@@ -40,7 +47,7 @@
 .sd-lines p[data-on] { opacity: 1; transition: none; animation: sd-line .45s .12s cubic-bezier(.2, .8, .3, 1) backwards }
 @keyframes sd-line { from { opacity: 0; transform: translateY(14px) } }
 .sd-buttons { position: relative; height: 74px; margin-top: 14px }
-.sd-buttons > div { position: absolute; inset: 0; display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: flex-end; gap: 6px; opacity: 0; transition: opacity .25s }
+.sd-buttons > div { position: absolute; inset: 0; display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: flex-end; gap: 6px; opacity: .004; transition: opacity .25s }
 .sd-buttons > [data-for=answer] { display: grid; grid-template-columns: auto auto; justify-content: end; align-content: start }
 .sd-buttons h3 { grid-column: 1 / -1; padding-left: 4px; text-align: left; font-size: 16px; line-height: 20px; font-weight: 650; color: var(--soft) }
 .sd[data-controls=mark] [data-for=mark], .sd[data-controls=answer] [data-for=answer], .sd[data-controls=strength] [data-for=strength] { opacity: 1 }

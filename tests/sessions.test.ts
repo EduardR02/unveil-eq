@@ -155,7 +155,7 @@ test('a v1 untagged starting curve and manual finish migrate once and downloads 
 
 test('session files and independent duplicates keep manual filters, but Retry Balance keeps only the Sweep', () => {
   const source: Session = { ...tuned(), upperHz: 12000, manual: [
-    { type: 'HSC', freq: 15400.125, gain: 2.375, q: 0.7071, enabled: true },
+    { type: 'HSC', freq: 15400.12, gain: 2.375, q: 0.7071, enabled: true },
     { type: 'PK', freq: 3800, gain: -1.5, q: 2, enabled: false },
   ] }
   const library = initialLibrary(source)

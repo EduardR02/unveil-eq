@@ -59,8 +59,7 @@ export function decodeManual(filters: ManualFilter[]): ManualFilter[] {
       || !inRange(filter.gain, manualLimits.gain) || !inRange(filter.q, manualLimits.q)) {
       throw new Error('Invalid manual filter')
     }
-    const { type, freq, gain, q, enabled } = filter
-    clean.push({ type, freq: +freq.toFixed(3), gain: +gain.toFixed(3), q: +q.toFixed(4), enabled })
+    clean.push({ ...quantize(filter), enabled: filter.enabled })
   }
   return clean
 }

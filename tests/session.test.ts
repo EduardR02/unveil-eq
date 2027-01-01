@@ -114,7 +114,7 @@ test('manual filters resume Fine tune in order, at export precision, without lim
   const saved = { ...fresh(), upperHz: 8000, manual }
   const restored = load({ getItem: () => JSON.stringify(saved) })
   expect(restored.manual).toStrictEqual([
-    manual[0], { type: 'PK', freq: 9234.568, gain: -3.123, q: 2.7183, enabled: false }, manual[2],
+    manual[0], { type: 'PK', freq: 9234.57, gain: -3.123, q: 2.7183, enabled: false }, manual[2],
   ])
   expect(restored.resume).toBe('Fine tune')
   expect(restored.choices).toEqual([])

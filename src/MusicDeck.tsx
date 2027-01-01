@@ -183,23 +183,33 @@ const Waveform = memo(function Waveform({ track, loop, playhead, select, seek }:
 
   useLayoutEffect(() => {
     const marker = head.current!, label = elapsed.current!
-    let pixelsPerSecond = 0, second = -1, visible = false
+    let pixelsPerSecond = 0, second = -1, visible = false, last = -1, settled = 0
     let pausedAt: number | null = null, travel: Animation | undefined
     const period = loop.end - loop.start
     const transform = (at: number) => `translateX(${pixelsPerSecond * at}px)`
-    // The marker moves linearly, including across a loop. Check it against the audio clock when
-    // the counter changes, not on every refresh. A seek or loop edit re-anchors it immediately.
+    // Follow the audio clock on every frame until the sound has run for a second. From then on the
+    // marker moves linearly, including across a loop, so only check it when the counter changes.
     function paint() {
-      const at = pausedAt ?? player.position, whole = Math.floor(at)
+      const at = pausedAt ?? player.position, whole = Math.floor(at), offset = at - loop.start, now = performance.now()
       if (second !== whole) {
         second = whole
         label.textContent = clock(at)
       }
       if (travel) {
-        const offset = at - loop.start, here = Number(travel.currentTime) / 1000 % period
-        if (Math.abs(offset - here) * pixelsPerSecond > .5) travel.currentTime = offset * 1000
-      } else marker.style.transform = transform(at)
-      return Math.max(fluid, (Math.min(whole + 1, loop.end) - at) * 1000)
+        const gap = Math.abs(offset - Number(travel.currentTime) / 1000 % period)
+        if (Math.min(gap, period - gap) * pixelsPerSecond <= .5) return Math.max(fluid, (Math.min(whole + 1, loop.end) - at) * 1000)
+        travel.cancel()
+        travel = undefined
+        settled = now + 1000
+      }
+      marker.style.transform = transform(at)
+      if (at === last) settled = now + 1000 // not audible yet
+      last = at
+      if (pausedAt === null && now > settled) {
+        travel = marker.animate([{ transform: transform(loop.start) }, { transform: transform(loop.end) }], { duration: period * 1000, iterations: Infinity })
+        travel.startTime = Number(document.timeline.currentTime) - offset * 1000
+      }
+      return 0
     }
     const run = animate(paint)
     function sync() {
@@ -208,11 +218,8 @@ const Waveform = memo(function Waveform({ track, loop, playhead, select, seek }:
       travel?.cancel()
       travel = undefined
       if (!pixelsPerSecond) return
-      if (pausedAt === null) {
-        travel = marker.animate([{ transform: transform(loop.start) }, { transform: transform(loop.end) }], { duration: period * 1000, iterations: Infinity })
-        travel.currentTime = (player.position - loop.start) * 1000
-        run(true)
-      }
+      settled = performance.now() + 1000
+      if (pausedAt === null) run(true)
       paint()
     }
     playhead.current = at => { pausedAt = at; sync() }

@@ -6,7 +6,7 @@ import { clock, number, player, short, type Settings } from './session'
 import { capture, move, type Grip } from './sweep-model'
 import { duration, fraction } from './sweep-time'
 import { Ribbon } from './Ribbon'
-import { clock as animate, fluid } from './motion'
+import { clock as animate } from './motion'
 import { Icon } from './ui'
 
 const grips = ['lo', 'center', 'hi'] as const
@@ -225,7 +225,7 @@ export function SweepDisplay({ settings, view, reverse, playing, disabled, curso
   // stopped player can be mistaken for natural completion.
   useLayoutEffect(() => {
     if (!playing || scrubbing) return
-    const run = animate(() => sample() ? fluid : Infinity)
+    const run = animate(() => sample() ? 0 : Infinity)
     run(true)
     return () => run(false)
   }, [playing, scrubbing])

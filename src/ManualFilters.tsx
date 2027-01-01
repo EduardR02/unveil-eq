@@ -21,7 +21,7 @@ const kinds = [
   { type: 'HSC', name: 'High shelf', freq: 6000, q: .7071, shape: 'M1 14H7C14 14 10 4 17 4H23' },
 ] as const
 const fields = [
-  { key: 'freq', label: 'Frequency · Hz', digits: 3 },
+  { key: 'freq', label: 'Frequency · Hz', digits: 2 },
   { key: 'gain', label: 'Gain · dB', digits: 3 },
   { key: 'q', label: 'Q', digits: 4 },
 ] as const
@@ -125,7 +125,7 @@ export function ManualPoints({ enabled, curve, top, filters, onFilters, selected
     e.preventDefault(); e.stopPropagation()
     const f = filters[i]
     onFilters(replace(filters, i, dx
-      ? { freq: clamp(+(f.freq * 2 ** (dx / (e.shiftKey ? 3 : 12))).toFixed(3), freq.min, freq.max) }
+      ? { freq: clamp(+(f.freq * 2 ** (dx / (e.shiftKey ? 3 : 12))).toFixed(2), freq.min, freq.max) }
       : { gain: clamp(+(f.gain + dy * (e.shiftKey ? 1 : .1)).toFixed(3), gain.min, gain.max) }))
   }
   function lost(e: PointerEvent) {
@@ -164,7 +164,7 @@ const FilterRow = memo(function FilterRow({ filter, i, selected, select, edit }:
         const editing = draft?.key === key, invalid = editing && !draft.valid
         return <label key={key}><span>{label}</span>
           <input type="number" required inputMode={key === 'gain' ? 'text' : 'decimal'} {...manualLimits[key]}
-            step={digits === 3 ? .001 : .0001} value={editing ? draft.text : filter[key]}
+            step={`1e-${digits}`} value={editing ? draft.text : filter[key]}
             aria-label={`${name} ${label}`} aria-invalid={invalid} aria-describedby={invalid ? hint : undefined}
             onFocus={e => e.currentTarget.select()} onChange={e => {
               const { value, validity } = e.currentTarget
@@ -183,7 +183,7 @@ const FilterRow = memo(function FilterRow({ filter, i, selected, select, edit }:
       <Icon name="trash" size={17} />
     </button>
     {draft && !draft.valid && <small id={hint} role="alert">Enter {manualLimits[draft.key].min} to {manualLimits[draft.key].max},
-      up to {draft.key === 'q' ? 4 : 3} decimal places.</small>}
+      up to {fields.find(f => f.key === draft.key)!.digits} decimal places.</small>}
   </div>
 })
 

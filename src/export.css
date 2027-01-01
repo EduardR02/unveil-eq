@@ -12,7 +12,7 @@
 .ex-return { display: flex; justify-content: center; gap: 8px; margin-top: 18px; font-size: 14px }
 .ex-return svg { color: var(--mint); margin-top: 3px }
 .ex-return strong, .ex-support > p strong { color: var(--fg); font-weight: 650 }
-.ex-support, .ex-status, .ex > details { width: min(100%, 900px); margin-inline: auto }
+.ex-support, .ex-status { width: min(100%, 900px); margin-inline: auto }
 .ex-support {
   display: flex; align-items: center; justify-content: space-between; margin-top: 18px;
   gap: 12px 24px; padding: 12px 12px 12px 26px; border-radius: 34px; background: var(--panel);
@@ -48,62 +48,40 @@
 @keyframes ex-late { from { opacity: 0 } }
 @keyframes ex-wait { from { opacity: 1 } }
 @keyframes ex-wait-primary { from { background: var(--step-fill); color: var(--on) } }
-.ex > details[open] { padding-bottom: 20px }
-.ex > details { border-radius: 28px; padding: 0 24px; margin-top: 8px; background: var(--panel) }
-.ex > .ex-options { margin-top: 36px }
-.ex > details > summary {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  align-items: center;
-  gap: 2px 16px;
-  min-height: 56px;
-  padding: 12px 0;
-  font-size: 15px;
-  font-weight: 640;
-  cursor: pointer;
-  list-style: none;
-}
-.ex > details > summary::-webkit-details-marker { display: none }
-.ex > details > summary small { font-weight: 500 }
-.ex > details > summary > svg { color: var(--muted); grid-area: 1 / 3 }
-.ex > details[open] > summary > svg { transform: rotate(180deg); color: var(--pink) }
-@media (hover: hover) {
-  .ex > details > summary:hover { color: var(--pink) }
-}
-.ex > .ex-options > summary { gap: 6px 18px; padding-block: 14px }
-.ex-options-title { display: inline-flex; align-items: center; gap: 9px; color: var(--pink) }
-.ex > .ex-options > summary > svg { color: var(--pink) }
-.ex-settings-summary { display: flex; gap: 18px }
-.ex-settings-summary span + span { padding-left: 18px; border-left: 1px solid var(--lift) }
-.ex-options[open] .ex-settings-summary { display: none }
-.ex-settings { margin: 0 0 16px; padding: 2px 0 16px; border-bottom: 1px solid var(--line) }
-.ex-fields, .ex-mode { display: flex; gap: 12px 18px; align-items: end }
-.ex-fields { flex-wrap: wrap }
-.ex-fields label { display: grid; gap: 6px; min-width: 0; font-size: 14px; font-weight: 660 }
-.ex-fields > label { flex: 1 1 136px }
-.ex-fields .ex-scope { flex-basis: 178px }
-.ex-mode { flex: 1.5 1 270px; min-width: 0; gap: 10px }
-.ex-mode label { flex: auto }
-.ex-mode .ex-count { flex: 0 0 92px }
-.ex-options select, .ex-options input[type='number'] {
-  width: 100%; height: 44px; background-color: var(--raise); font-weight: 550;
-}
-.ex-options input[type='number'] { font-size: 16px; font-variant-numeric: tabular-nums }
-.ex-settings > small:not(:empty) { display: block; margin-top: 10px }
-.ex-options .upperLimit { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 20px }
-.ex-options .upperLimit > .row { display: contents }
-.ex-options .upperLimit label.upperToggle { min-height: 24px; width: fit-content }
-.ex-options .upperLimit small { padding-left: 28px }
-.ex-options .upperLimit .row > .row { grid-area: 1 / 2 / 3; align-self: center }
-.ex-options .upperLimit .row > .row:not(:has(button, input:enabled)), .ex-options .upperFrequency:has(input:disabled) { display: none }
-.ex-options .upperFrequency input[type='number'] { width: 106px }
-.ex-options .upperLimit button { min-height: 44px }
 
-.ex-response { --eq-height: clamp(280px, 40svh, 520px); margin-top: 18px }
+/* Everything about the file in one place. It starts on the first screen and runs on below it. */
+.ex-panel { margin-top: 18px; border-radius: 28px; background: var(--panel) }
+.ex-options { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 22px; padding: 12px 26px 14px }
+.ex-options h2 { display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 640; letter-spacing: -.01em; color: var(--pink) }
+.ex-options :is(form, .upperLimit, .upperLimit .row) { display: contents }
+.ex-options label { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 14px; font-weight: 620; white-space: nowrap }
+.ex-options :is(select, input[type='number']) { width: auto; min-height: 40px; height: 40px; background-color: var(--raise); font-weight: 550 }
+/* An image in these rounded boxes would hold up the first frames of the page. */
+.ex-options select { background-image: none }
+.ex-options label:has(select)::after { content: ''; width: 7px; height: 7px; margin: -4px 17px 0 -34px; border: solid var(--muted); border-width: 0 1.6px 1.6px 0; rotate: 45deg; pointer-events: none }
+.ex-options input[type='number'] { width: 76px; padding-inline: 12px; font-size: 15px; font-variant-numeric: tabular-nums }
+.ex-options .upperFrequency input[type='number'] { width: 94px }
+.ex-options .upperFrequency { margin-left: -12px }
+.ex-options .upperFrequency:has(input:disabled) { display: none }
+.ex-options button { min-height: 40px }
+/* What they do, on a line of its own. */
+.ex-options::before { content: ''; order: 1; flex-basis: 100% }
+.ex-options small { order: 1; flex: 0 1 auto }
+.ex-options small:empty { display: none }
+.ex-options small + form small { margin-left: auto }
+.ex-tabs { display: flex; gap: 8px; padding: 0 12px 12px }
+.ex-tabs button { flex: 1 1 auto; justify-content: space-between; min-height: 48px; padding-inline: 20px 16px; background: color-mix(in srgb, var(--raise) 50%, var(--panel)); font-size: 14.5px; text-align: left }
+.ex-tabs small { margin-left: 6px; font-weight: 500 }
+.ex-tabs svg { color: var(--muted); transition: rotate .2s }
+.ex-tabs [aria-expanded=true] { background: var(--raise); color: var(--pink) }
+.ex-tabs [aria-expanded=true] svg { rotate: 180deg; color: var(--pink) }
+.ex-open { padding: 14px 26px 26px }
+.ex-response { --eq-height: clamp(230px, 100svh - var(--around), 560px); --around: 542px; margin-top: 14px }
 .ex-toolbar { margin-bottom: 4px }
 .ex-response { position: relative }
+.ex-response > svg { position: absolute }
 /* Below the headphones, where nothing has to make room for it. */
-.ex-source { position: absolute; left: 0; bottom: 6px; width: calc(20vw - 20px); max-width: 300px; font-size: 13px }
+.ex-source { position: absolute; left: 0; bottom: 6px; width: min(20vw - 20px, .96 * var(--eq-height) + 24px, 300px); font-size: 13px }
 .ex-key { justify-content: flex-start; gap: 8px 24px; font-size: 13px }
 .ex-legend, .ex-metrics { display: flex; flex-wrap: wrap; gap: 8px 18px }
 .ex-legend span { -webkit-text-fill-color: var(--soft) }
@@ -130,24 +108,33 @@
 .ex .eq-areas .eq-target { color: var(--pink-line) }
 .ex .eq-areas .eq-target-right { color: var(--balance-line) }
 
-/* One way to use the file at a time, in numbered steps beside each other. */
-.ex-use { margin-top: 40px; text-align: center; font-size: 15px }
-.ex-use > .seg button { padding-inline: 20px }
-.ex-use ol { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 44px; margin: 22px auto 0; padding: 0; max-width: 1060px; list-style: none; counter-reset: step; text-align: left; color: var(--soft); line-height: 1.6 }
-.ex-use ol[start] { counter-reset: step 1 }
-.ex-use li { position: relative; flex: 0 1 auto; max-width: 320px; padding-left: 24px; counter-increment: step }
-.ex-use li::before { content: counter(step); position: absolute; left: 0; color: var(--pink); font-weight: 720; font-variant-numeric: tabular-nums }
-.ex-use li button { min-height: 32px; margin-block: -4px; padding: 4px 14px; font-size: 14px; color: var(--pink) }
-.ex-use strong { color: var(--fg) }
-.ex-use code { font-size: 13px; overflow-wrap: anywhere }
-.ex-use > p { margin-top: 18px; font-size: 14px }
-.ex-use > .ex-use-only { font-size: 15px; color: var(--soft) }
-.ex-use details { margin-top: 12px }
-.ex-use summary { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; cursor: pointer; list-style: none; font-size: 14px; font-weight: 620; color: var(--muted) }
-.ex-use summary::-webkit-details-marker { display: none }
-.ex-use summary:hover { color: var(--fg) }
-.ex-use details[open] summary svg { transform: rotate(180deg) }
-.ex-use details ol { margin-top: 8px }
+.ex .eq-diamond { --glow: 4px; color: var(--ice); filter: drop-shadow(0 0 var(--glow) color-mix(in srgb, var(--ice) 55%, transparent)) }
+.ex-response .eq-diamond polyline { stroke-width: 2 }
+.ex { --ice: #e6f7ff; --ice-deep: #8fbfd6 }
+[data-theme='light'] .ex { --ice: #2c6378; --ice-deep: #6fa9bf }
+.ex-diamond { gap: 9px; min-height: 42px; padding: 6px 14px; background: transparent; color: var(--soft); font-size: 14px }
+.ex-diamond::before { content: ''; width: 9px; height: 9px; border: 1.5px solid; border-radius: 1.5px; rotate: 45deg }
+.ex-diamond[aria-pressed=true] { background: color-mix(in srgb, var(--ice) 13%, var(--bg)); color: var(--ice) }
+.ex-diamond[aria-pressed=true]::before { background: linear-gradient(135deg, var(--ice), var(--ice-deep)); box-shadow: 0 0 8px color-mix(in srgb, var(--ice) 60%, transparent) }
+@media (prefers-reduced-motion: no-preference) {
+  .ex .eq-grid .eq-diamond { animation: ex-diamond .7s cubic-bezier(.3, .2, .2, 1) backwards }
+  .ex .sg-gem { animation: ex-gem .3s .45s backwards }
+}
+@keyframes ex-diamond { from { clip-path: inset(-40px 100% -40px -10px) } to { clip-path: inset(-40px -10px -40px -10px) } }
+@keyframes ex-gem { from { opacity: 0; scale: .2 } }
+
+.ex-apply { display: grid; justify-items: start; gap: 12px; font-size: 14.5px }
+.ex-apply ol { display: flex; flex-wrap: wrap; gap: 12px 44px; margin: 0; padding: 0; list-style: none; counter-reset: step; color: var(--soft); line-height: 1.6 }
+.ex-apply ol[start] { counter-reset: step 1; margin-top: 8px }
+.ex-apply li { position: relative; max-width: 330px; padding-left: 22px; counter-increment: step }
+.ex-apply li::before { content: counter(step); position: absolute; left: 0; color: var(--pink); font-weight: 720 }
+.ex-apply strong { color: var(--fg) }
+.ex-apply code { font-size: 13px; overflow-wrap: anywhere }
+.ex-apply > p { font-size: 14px }
+.ex-apply summary { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; cursor: pointer; list-style: none; font-size: 14px; font-weight: 620; color: var(--muted) }
+.ex-apply summary::-webkit-details-marker { display: none }
+.ex-apply summary:hover { color: var(--fg) }
+.ex-apply details[open] summary svg { transform: rotate(180deg) }
 .ex-output { font-size: 14px }
 .ex-output textarea { width: 100%; min-height: 230px; resize: vertical; font: 13px/1.7 var(--mono) }
 .ex-table { overflow-x: auto }
@@ -161,6 +148,30 @@
 .ex-table abbr { display: none; text-decoration: none }
 .ex-table tbody tr:hover { background: var(--raise) }
 
+/* The first screen ends below the settings, so what surrounds the graph moves together before the graph gets small. */
+@media (min-width: 901px) {
+  main[data-step='Export'] { --page-top: 12px }
+  .ex-head > .ex-name { font-size: clamp(34px, 5.4svh, 56px); margin-block: 0 3px }
+  .ex-toolbar { margin-bottom: 0 }
+  .ex-actions { margin-top: 10px }
+  .ex-actions button { min-height: 52px }
+  .ex-return { margin-top: 12px }
+  .ex-support { margin-top: 12px; padding-block: 7px; padding-right: 7px }
+  .ex-panel { margin-top: 12px }
+}
+@media (min-width: 901px) and (max-height: 730px) {
+  main[data-step='Export'] { --page-top: 6px }
+  .ex-head { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 14px }
+  .ex-head > .ex-name { margin: 0; font-size: 30px }
+  .ex-head > p:last-child { flex-basis: 100% }
+  .ex-response { --eq-height: clamp(160px, 100svh - var(--around), 560px); --around: 444px; margin-top: 4px }
+  .ex-response .eq-graph { padding-block: 10px 28px }
+  .ex-source { left: auto; right: 0; bottom: -48px; width: 250px; text-align: right }
+  .ex-actions button { min-height: 44px; font-size: 15.5px }
+  .ex-actions { margin-top: 6px }
+  .ex-return, .ex-support, .ex-panel { margin-top: 8px }
+  .ex-support { padding-block: 4px; padding-right: 4px }
+}
 @media (max-width: 900px) {
   .ex-response { --eq-height: clamp(232px, 34svh, 340px); margin-top: 10px }
   /* The views take a row of their own, above the key and the layers. */
@@ -168,10 +179,12 @@
   .ex-tools { display: contents }
   .ex-tools .seg { order: -1; flex: 1 0 100% }
   .ex-tools .seg button { padding-inline: 8px; font-size: clamp(12px, 3.3vw, 14px) }
-  /* In the free corner beside the headphones, so more lines in the key don't move it. */
-  .ex-layers { order: 1; z-index: 2; width: fit-content; margin: 0 0 -42px auto; font-size: 13px }
+  /* In the free corners beside the headphones, so more lines in the key don't move them. */
+  .ex-tools > :is(.ex-diamond, .ex-layers) { order: 1; z-index: 2; margin-bottom: -28px; font-size: 13px }
+  .ex-tools > .ex-diamond { margin-left: -6px; padding-inline: 8px 10px; min-height: 36px }
+  .ex-tools > .ex-layers { margin-left: auto }
   .ex-key { flex: 1 0 100%; min-height: 22px }
-  .ex-source { position: static; width: auto; max-width: none; min-height: 21px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center }
+  .ex-source { position: static; width: auto; min-height: 21px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center }
   .ex-support { align-items: start; flex-direction: column }
   .ex-support-actions { width: 100%; justify-content: flex-start }
 }
@@ -180,10 +193,17 @@
   .ex-return strong { display: block }
 }
 @media (max-width: 780px) {
-  .ex-settings-summary { grid-column: 1 / -1 }
-  .ex-fields:has(.ex-scope) .ex-mode { flex-basis: 100% }
-  .ex-options .upperLimit { grid-template-columns: minmax(0, 1fr) }
-  .ex-options .upperLimit .row > .row { grid-area: 3 / 1; justify-self: start; margin: 8px 0 0 25px }
+  /* One setting per row, with its name on the left. */
+  .ex-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 18px 20px 14px }
+  .ex-options label:not(.upperFrequency) > :is(select, input[type='number']) { margin-left: auto }
+  .ex-options .upperFrequency { margin-left: 28px }
+  .ex-options::before { display: none }
+  .ex-options small { order: 0 }
+  .ex-options small + form small { margin: 0 }
+  .ex-tabs { flex-direction: column }
+  .ex-open { padding: 8px 20px 22px }
+  .ex-apply ol { display: grid }
+  .ex-apply li { max-width: none }
 }
 @media (max-width: 520px) {
   .ex-feedback .seg { grid-template-columns: 1fr 1fr 1.2fr 1fr 1.1fr }
@@ -194,23 +214,9 @@
   .ex-actions .primary:not([data-step]) { order: -1; flex: 1 0 100% }
   .ex-actions button { flex: 1 1 auto; min-height: 52px; padding-inline: 16px; font-size: 16px }
   .ex-back span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
-  .ex-use > .seg { display: flex }
-  .ex-use > .seg button { padding-inline: 4px; font-size: clamp(12px, 3.5vw, 14px) }
-  .ex-use ol { display: grid; justify-content: stretch; gap: 12px }
-  .ex-use li { max-width: none }
-  .ex > details { padding: 0 16px; border-radius: 22px }
   .ex-support { padding: 18px; border-radius: 24px }
-  .ex-settings-summary { flex-direction: column; gap: 2px }
-  .ex-settings-summary span + span { border: 0; padding: 0 }
-  .ex > details > summary small { grid-column: 1 / -1 }
   .ex-table :is(td, th) { padding: 12px 4px }
   .ex-table :is(td, thead th) { font-size: clamp(11px, 3.2vw, 14px) }
   .ex-table abbr { display: inline }
   .ex-table td span { display: none }
-}
-@media (max-width: 420px) {
-  .ex-fields > label { flex-basis: 100% }
-  .ex-settings select { padding-inline: 8px }
-  .ex-mode .ex-count { flex-basis: 82px }
-  .ex-options .upperLimit .row > .row { gap: 8px; margin-left: 0; flex-wrap: wrap }
 }

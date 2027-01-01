@@ -2,21 +2,23 @@ import { useEffect, useState } from 'react'
 import { loadMeasurement, measurementSource, type Measurement } from './measurement'
 import { countAction } from './traffic'
 
+type Model = { name: string; source: string }
+let latest: Model | null = null // so that the next page knows it from its first frame
 type Selection = { data: Measurement | null; error: string | null }
 
 export function useMeasurement(name: string | null | undefined) {
-  const [model, setModel] = useState<{ name: string; source: string } | null>(null)
+  const [model, setModel] = useState<Model | null>(latest)
   const [selection, setSelection] = useState<Selection | null>(null)
   const source = model && model.name === name ? model.source : null
   const enabled = !!source && selection !== null
 
   useEffect(() => {
-    setModel(null)
     setSelection(null)
-    if (!name) return
+    if (!name || latest?.name === name) return setModel(name ? latest : null)
+    setModel(null)
     let live = true
     measurementSource(name).then(source => {
-      if (live && source) setModel({ name, source })
+      if (live && source) setModel(latest = { name, source })
     }, () => { /* An offline or mismatched local catalog cannot identify a model. */ })
     return () => { live = false }
   }, [name])

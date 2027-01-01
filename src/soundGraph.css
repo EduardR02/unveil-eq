@@ -1,5 +1,5 @@
 /* The headphones beside a graph. The line comes out from behind them. Their cup is at the height where SoundGraph.tsx starts the line. */
-.sg { --phones: clamp(190px, 20vw, 320px); --gap: clamp(36px, 5.4vw, 90px); --line-width: 3px; position: relative; isolation: isolate }
+.sg { --phones: min(clamp(190px, 20vw, 320px), .96 * var(--eq-height)); --gap: clamp(36px, 5.4vw, 90px); --line-width: 3px; position: relative; isolation: isolate }
 .sg-phones { position: absolute; z-index: 1; pointer-events: none; left: -14px; top: calc(14px + .58 * var(--eq-height) - .634 * var(--phones)); width: var(--phones); height: calc(.88 * var(--phones)) }
 .sg .eq-graph { margin-left: calc(var(--phones) + var(--gap) - 14px); padding-inline: 0 max(0px, 44px - var(--gutter)) }
 /* The line comes in from the left, so the numbers are on the right. */
@@ -14,6 +14,7 @@
 .sg-lead { position: absolute; inset-block: 0; right: 100%; width: calc(var(--gap) + .17 * var(--phones)); height: 100%; overflow: visible; pointer-events: none }
 .sg-lead path { fill: none; stroke: currentColor; stroke-width: var(--line-width); vector-effect: non-scaling-stroke }
 .sg-lead .sg-area { fill: color-mix(in srgb, var(--sg-start) 20%, var(--bg)); stroke: none }
+.sg-gem { position: absolute; width: 7px; height: 7px; margin: -3.5px; rotate: 45deg; border: 1.5px solid; background: var(--bg); pointer-events: none }
 .sg-turn { display: none }
 
 /* Only the picture: no grid, and the line runs on to the edge of the page. */

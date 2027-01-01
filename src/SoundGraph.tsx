@@ -1,32 +1,33 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import type { Curve } from './grid'
-import { rangeOf, ResponsePlot, type Range } from './EQPlot'
+import { index, type Curve } from './grid'
+import { position, rangeOf, ResponsePlot, type Range } from './EQPlot'
 import { Picture, pictureOf } from './start/pictures'
 import { glide, mix, useStill } from './start/useSheet'
 import './soundGraph.css'
 
-/** `lead` connects the line with the headphones. */
-export type SoundTrace = { label: string; tone: string; curve: Curve; from?: Curve; ink?: string; fill?: string; lead?: boolean }
+/** `lead` connects the line with the headphones. `played` is a line of its own once `measured` is there, instead of an EQ on top of it. */
+export type SoundTrace = { label: string; tone: string; curve: Curve; from?: Curve; ink?: string; fill?: string; lead?: boolean; played?: Curve; gems?: boolean }
 
 const cup = 58 // % of the plot's height where the line leaves the headphones. soundGraph.css places them by it.
+const gems = [31.5, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000].map(index)
 const deepest = -20 // dB. Some measurements drop off a cliff near 20 kHz.
 
-/** Moves to 0 or 1 within half a second, on every frame of the screen. */
-function useGlide(to: number) {
+/** Moves every number to its new value within half a second, on every frame of the screen. */
+function useGlide(to: readonly number[]) {
   const still = useStill(), [at, setAt] = useState(to), now = useRef(to)
   useLayoutEffect(() => {
     const from = now.current
-    if (from === to) return
+    if (from.every((value, i) => value === to[i])) return
     let frame = 0, start = 0
     function step(time: number) {
       start ||= time
       const part = still ? 1 : glide(time - start, 0, 500)
-      setAt(now.current = mix(from, to, part))
+      setAt(now.current = to.map((value, i) => mix(from[i], value, part)))
       if (part < 1) frame = requestAnimationFrame(step)
     }
     frame = requestAnimationFrame(step)
     return () => cancelAnimationFrame(frame)
-  }, [to, still])
+  }, [...to, still])
   return at
 }
 
@@ -36,17 +37,17 @@ export function SoundGraph({ name, traces, measured, plain, precise, bare, label
   name: string; traces: readonly SoundTrace[]; measured?: Curve; plain: string // what the line without EQ is called
   precise?: boolean; bare?: boolean; label?: string
 }) {
-  const last = useRef(measured), bend = useGlide(measured ? 1 : 0), [drawn, setDrawn] = useState(false)
+  const last = useRef(measured), [drawn, setDrawn] = useState(false)
   if (measured) last.current = measured
   const base = last.current
-  const flatRange = useMemo(() => precise ? undefined : rangeOf(traces.map(t => t.curve)), [traces, precise])
-  const bentRange = useMemo(() => base && !precise ? rangeOf([base, ...traces.map(t => t.curve.map((db, i) => db + base[i]))], deepest) : undefined, [traces, base, precise])
-  const range = useMemo<Range | undefined>(() => !bend || !flatRange || !bentRange ? flatRange
-    : { low: mix(flatRange.low, bentRange.low, bend), high: mix(flatRange.high, bentRange.high, bend), step: bentRange.step }, [bend, flatRange, bentRange])
+  const goal = useMemo(() => measured ? rangeOf([measured, ...traces.map(t => t.played ?? t.curve.map((db, i) => db + measured[i]))], deepest)
+    : rangeOf(traces.map(t => t.curve)), [traces, measured])
+  const [bend, low, high] = useGlide([measured ? 1 : 0, goal.low, goal.high])
+  const range = useMemo<Range | undefined>(() => precise ? undefined : { low, high, step: goal.step }, [precise, low, high, goal.step])
   const lines = useMemo(() => {
     if (!bend || !base || precise) return traces
     const own = base.map(db => db * bend), onTop = (curve: Curve) => curve.map((db, i) => db + own[i])
-    return [...traces.map(t => ({ ...t, curve: onTop(t.curve), from: t.from && onTop(t.from) })), { label: plain, tone: 'plain', curve: own, lead: true }]
+    return [...traces.map(t => ({ ...t, curve: t.played ? t.curve.map((db, i) => mix(db, t.played![i], bend)) : onTop(t.curve), from: t.from && onTop(t.from) })), { label: plain, tone: 'plain', curve: own, lead: true }]
   }, [traces, base, bend, precise, plain])
   const leads = lines.filter(t => t.lead)
   const path = (end: number) => `M0 ${cup}C50 ${cup} 50 ${end} 100 ${end}`
@@ -58,6 +59,7 @@ export function SoundGraph({ name, traces, measured, plain, precise, bare, label
         {bare && leads[0].from && <path className="sg-area" d={`${path(y(leads[0].curve[0]))}H101V${y(leads[0].from[0])}H100C50 ${y(leads[0].from[0])} 50 ${cup} 0 ${cup}`} />}
         {leads.map(({ tone, curve, ink }) => <path key={tone} className={`eq-${tone}`} style={ink ? { color: 'var(--sg-start)' } : undefined} d={path(y(curve[0]))} />)}
       </svg>
+      {lines.map(t => t.gems && gems.map(i => <i key={i} className={`sg-gem eq-${t.tone}`} style={{ left: position(i), top: `${y(t.curve[Math.round(i)])}%` }} aria-hidden />))}
       {/* Where the headphones stand above the graph, the line turns down into it. */}
       {leads[0] && <i className={`sg-turn eq-${leads[0].tone}`} style={{ '--y': `${y(leads[0].curve[0])}%`, ...leads[0].ink && { color: 'var(--sg-start)' } } as CSSProperties} aria-hidden />}
     </>}</ResponsePlot>

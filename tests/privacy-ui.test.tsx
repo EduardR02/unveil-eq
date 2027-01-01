@@ -5,7 +5,7 @@ import { Start } from '../src/start/Start'
 import { fresh } from '../src/session'
 
 function noop() {}
-const rest = { pick: noop, introOver: noop, intro: false, covered: false }
+const rest = { pick: noop, introOver: noop, covered: false }
 
 test('ResearchSetting starts collapsed by default and opens its explanation when defaultOpen is set', () => {
   const collapsed = renderToStaticMarkup(<ResearchSetting checked />)

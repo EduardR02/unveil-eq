@@ -4,7 +4,7 @@ import { artificialEar, heardAt, movedTo, response, strokeFrom, traceFrom, trebl
 import { layOut, reachOf } from '../src/start/layout'
 import { stealth } from '../src/start/stealth'
 import { fresh } from '../src/session'
-import { firstVisit } from '../src/start/firstVisit'
+import { firstVisit, storyDue, storySeen } from '../src/start/firstVisit'
 
 const data = response(stealth)
 
@@ -44,6 +44,11 @@ test('only someone without any saved work is on a first visit', () => {
   expect(firstVisit({ active, others: [active] })).toBe(false)
   expect(firstVisit({ active: { ...active, session: { ...fresh(), name: 'Sennheiser HD 600' } }, others: [] })).toBe(false)
   expect(firstVisit({ active: { ...active, session: { ...fresh(), resume: 'Sweep' } }, others: [] })).toBe(false)
+  // The story is for everyone, once it has really started.
+  expect(storyDue()).toBe(true)
+  storySeen()
+  expect(storyDue()).toBe(false)
+  expect(firstVisit({ active, others: [] })).toBe(false)
 })
 
 test('the drawing and its line keep clear of each other on every size of the stage', () => {

@@ -6,6 +6,7 @@ import { startingLabel } from '../startingEQ'
 import { cloud } from '../traffic'
 import { Icon } from '../ui'
 import { EarStory } from './EarStory'
+import { storyDue } from './firstVisit'
 import { YourHeadphones } from './YourHeadphones'
 import './start.css'
 
@@ -29,9 +30,9 @@ function Steps({ done }: { done: ReturnType<typeof progressOf> }) {
 }
 
 /** The start page, and the choice of headphones that opens in its place. With work in progress it is where you go on. */
-export function Start({ session, title, go, choose, pick, startOver, privacy, openEQs, intro, introOver, covered }: {
+export function Start({ session, title, go, choose, pick, startOver, privacy, openEQs, introOver, covered }: {
   session: Session; title: string; go: (stage: Stage) => void; choose: () => void; pick: (name: string) => void; startOver: () => void; privacy?: () => void; openEQs?: () => void
-  intro: boolean; introOver: () => void // the first visit, until its animation has ended
+  introOver: () => void // the story has ended, or someone went on
   covered: boolean // a dialog is open on top
 }) {
   const [choosing, setChoosing] = useState(false), [row, setRow] = useState<HTMLElement | null>(null)
@@ -50,7 +51,7 @@ export function Start({ session, title, go, choose, pick, startOver, privacy, op
   const imported = startingTarget === 'Imported', label = base.length ? startingLabel(session) : ''
   const details = [label && (name ? `Starting EQ: ${label}` : imported && 'No model selected'), imported && stereo && 'L/R locked'].filter(Boolean).join(' · ')
   return <section className="st st-a">
-    <EarStory key={resume && 'resume'} play={intro && !resume} over={introOver} row={row} title={resume && (/^Session \d+$/.test(title) ? 'Your headphone EQ' : title)} />
+    <EarStory key={resume && 'resume'} play={storyDue()} over={introOver} row={row} title={resume && (/^Session \d+$/.test(title) ? 'Your headphone EQ' : title)} />
     <p className="st-how">Unveil EQ evens out the loud and quiet spots you mark. Then tune with your own music.</p>
     <Steps done={resume ? done : []} />
     <p className="st-off">Turn off any other equalizer (EQ) first.</p>

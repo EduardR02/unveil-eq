@@ -208,7 +208,7 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
   const view = trying ? tryEQs : stage
   const stats = useTraffic(trying ? 'Start' : stage, session)
   const researchEnabled = useResearchEnabled()
-  const [intro, setIntro] = useState(() => firstVisit(library)) // the start page tells its story once, before anything else asks for attention
+  const [intro, setIntro] = useState(() => !opening && firstVisit(library)) // a newcomer sees the start page's story before anything else asks for attention
   const introOver = useCallback(() => setIntro(false), [])
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [privacyOpen, setPrivacyOpen] = useState(false)
@@ -449,7 +449,7 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
     </header>
     <main ref={main} tabIndex={-1} aria-label={view} data-step={view}>
       {warning && <p className="notice" role="alert">{warning} {warning !== stale && 'Download your work in Sessions before leaving.'}</p>}
-      {view === 'Start' && <Start {...{ session, go, title, startOver, intro, introOver }} covered={!!dialog} pick={chooseModel} choose={() => openDialog('headphones')} privacy={openPrivacy} openEQs={cloud ? () => openEQs() : undefined} />}
+      {view === 'Start' && <Start {...{ session, go, title, startOver, introOver }} covered={!!dialog} pick={chooseModel} choose={() => openDialog('headphones')} privacy={openPrivacy} openEQs={cloud ? () => openEQs() : undefined} />}
       {studio !== 'closed' && <div hidden={studio === 'hidden' && !trying}>
         <Studio key={device} {...{ session, title, update, go }} shown={studio === 'open' || trying} open={openDialog} muted={level === 0}
           {...{ trying, sweep, setSweep, onHeard }} tried={trying && tried?.model === model ? tried : null} openEQ={cloud ? openEQs : undefined}

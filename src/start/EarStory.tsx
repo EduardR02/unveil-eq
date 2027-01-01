@@ -4,6 +4,7 @@ import { Icon } from '../ui'
 import { drift, fluid } from '../motion'
 import { blendEars, earPaths, type EarShape } from './ear'
 import { artificialEar, earColors, faded, heardAt, kept, lineInk, movedTo, paintEars, response, splits, strokeFrom, trace, treblePeak, xOf, type Hearing } from './hearing'
+import { storySeen } from './firstVisit'
 import { art, layOut, reachOf } from './layout'
 import { stealth } from './stealth'
 import { between, glide, mix, useFrames, useSheet, useStill, type Sheet } from './useSheet'
@@ -159,6 +160,7 @@ export function EarStory({ play, over, title, row }: { play: boolean; over: () =
 
   useFrames(canvas, seconds => {
     const t = time.current = run.from + seconds, rest = t >= T.end
+    if (!resting) storySeen() // it runs only in view
     draw(t < T.fan ? null : t - T.end)
     if (rest && resting) return drift
     setLine(t < T.second ? 0 : t < T.fan ? 1 : 2)
@@ -169,6 +171,7 @@ export function EarStory({ play, over, title, row }: { play: boolean; over: () =
   // Someone who asks for less motion on the way gets the end.
   useLayoutEffect(() => {
     if (!calm) return
+    storySeen()
     time.current = T.end
     setRun({ from: T.end })
     setLine(2)

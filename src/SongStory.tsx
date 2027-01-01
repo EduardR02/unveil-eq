@@ -15,10 +15,15 @@ import './song-story.css'
 
 const seenKey = 'overtone.songStory'
 let seenHere = false // where nothing can be saved
-/** True once. From then on the picture opens as it ends. */
+/** True until it has played. From then on the picture opens as it ends. */
 function firstTime() {
   if (seenHere || typeof window === 'undefined') return false
   try { return !localStorage.getItem(seenKey) } catch { return true }
+}
+
+function markSeen() {
+  seenHere = true
+  try { localStorage.setItem(seenKey, 'seen') } catch { /* It stays seen until the page closes. */ }
 }
 
 // The headline tells the story, always in two rows. Each line comes once the picture has begun to change, and stays while it holds.
@@ -78,11 +83,6 @@ export function SongStory({ headphones: name, paused, top, children }: { headpho
   const [line, setLine] = useState(first ? -1 : lines.length)
   const behind = useRef<HTMLCanvasElement>(null), front = useRef<HTMLCanvasElement>(null), art = useRef<HTMLDivElement>(null)
   const people = useRef<(HTMLDivElement | null)[]>([]), records = useRef<(HTMLDivElement | null)[]>([]), headphones = useRef<(SVGSVGElement | null)[]>([])
-
-  useEffect(() => {
-    seenHere = true
-    try { localStorage.setItem(seenKey, 'seen') } catch { /* It stays seen until the page closes. */ }
-  }, [])
 
   useEffect(() => {
     // The songs' sheets sway all the time, the lines in front of them only move between scenes. So each has a canvas.
@@ -320,6 +320,7 @@ export function SongStory({ headphones: name, paused, top, children }: { headpho
     })
     const leave = inView(node, seen => {
       visible = seen && !calm && !paused
+      if (seen && (calm || run && !paused)) markSeen() // not while music plays, when it only rests
       play(visible && !(movingSheets && time >= T.rest))
       layer?.run(visible)
       spins.forEach(spin => visible ? spin.play() : spin.pause())

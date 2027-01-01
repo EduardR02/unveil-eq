@@ -57,7 +57,7 @@ export function layOut(page: number, width: number, height: number, data: Respon
   tall *= fit; perDb *= fit; above *= fit; below *= fit
   const wide = tall * ratio, y = (height - above - below) / 2 + above, from = { x: left + (1 - canal.x) * wide, y }
   const place: Place = { x0: from.x, x1: page, low, y: y + perDb * start, perDb }
-  // The corner is free on wide pages. On others there is room under the line, before the treble falls.
-  const replay = width >= 900 ? { x: width - button.width, y: 0 } : { x: from.x - left + 0.12 * wide, y: Math.min(y + 12, height - button.height) }
+  // The corner is free on wide pages. On others Replay goes to the row at the bottom.
+  const replay = width >= 900 ? { x: width - button.width, y: 0 } : null
   return { ...look, replay, art: { x: 0, y: y - canal.y * tall, width: wide, height: tall }, from, place }
 }

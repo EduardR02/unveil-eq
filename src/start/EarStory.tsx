@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
 import { Icon } from '../ui'
 import { drift, fluid } from '../motion'
 import { blendEars, earPaths, type EarShape } from './ear'
@@ -44,8 +45,8 @@ function momentAt(t: number) {
 }
 
 /** What the page is about. `play` tells it from the beginning, otherwise it opens at rest. Someone's own `title` takes the
- * headline's place whenever it rests. */
-export function EarStory({ play, over, title }: { play: boolean; over: () => void; title?: string }) {
+ * headline's place whenever it rests. Without room in the drawing, Replay stands in `row`. */
+export function EarStory({ play, over, title, row }: { play: boolean; over: () => void; title?: string; row: HTMLElement | null }) {
   const { data, peak, reach } = ready ??= measured(), calm = useStill()
   const [run, setRun] = useState({ from: play && !calm ? 0 : T.end })
   const time = useRef(run.from)
@@ -81,7 +82,8 @@ export function EarStory({ play, over, title }: { play: boolean; over: () => voi
     if (last?.page === page && last.stage === stage && last.height === height) return last
     const next = layOut(page, stage, height, data, reach), { x, y, width: w, height: h } = next.art
     Object.assign(rig.current!.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px`, transform: next.stacked ? '' : 'scaleX(-1)' })
-    Object.assign(corner.current!.style, { left: `${next.replay.x}px`, top: `${next.replay.y}px` })
+    corner.current!.closest('.st')!.toggleAttribute('data-below', !next.replay)
+    if (next.replay) Object.assign(corner.current!.style, { left: `${next.replay.x}px`, top: `${next.replay.y}px` })
     return laid.current = { ...next, page, stage, height }
   }
   function paint(sheet: Sheet) {
@@ -176,6 +178,7 @@ export function EarStory({ play, over, title }: { play: boolean; over: () => voi
   useEffect(() => { if (resting) over() }, [resting])
 
   const paths = useMemo(() => earPaths(rubber), [])
+  const replay = () => { setLine(0); setResting(false); setRun({ from: 0 }) }
   return <>
     <h1>Tune your headphones by ear</h1>
     <p className="sr-only">Headphones are measured on an artificial ear. Your own ears move the peaks and dips in the treble, so you hear them in other places.</p>
@@ -213,7 +216,8 @@ export function EarStory({ play, over, title }: { play: boolean; over: () => voi
         </g></g></g>
       </svg>
       <canvas ref={canvas} aria-hidden />
-      <div ref={corner} className="st-corner">{resting && !calm && <button type="button" className="st-replay" onClick={() => { setLine(0); setResting(false); setRun({ from: 0 }) }}><Icon name="rewind" size={16} />Replay</button>}</div>
+      <div ref={corner} className="st-corner">{resting && !calm && <button type="button" className="st-replay" onClick={replay}><Icon name="rewind" size={16} />Replay</button>}</div>
+      {row && !calm && createPortal(<button type="button" title="Replay" style={{ visibility: resting ? undefined : 'hidden' }} onClick={replay}><Icon name="rewind" size={16} /><span>Replay</span></button>, row)}
     </div>
   </>
 }

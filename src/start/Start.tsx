@@ -34,7 +34,7 @@ export function Start({ session, title, go, choose, pick, startOver, privacy, op
   intro: boolean; introOver: () => void // the first visit, until its animation has ended
   covered: boolean // a dialog is open on top
 }) {
-  const [choosing, setChoosing] = useState(false)
+  const [choosing, setChoosing] = useState(false), [row, setRow] = useState<HTMLElement | null>(null)
   const model = useRef<HTMLButtonElement>(null), returning = useRef(false)
   useLayoutEffect(() => {
     if (!choosing && returning.current) model.current?.focus({ preventScroll: true })
@@ -50,7 +50,7 @@ export function Start({ session, title, go, choose, pick, startOver, privacy, op
   const imported = startingTarget === 'Imported', label = base.length ? startingLabel(session) : ''
   const details = [label && (name ? `Starting EQ: ${label}` : imported && 'No model selected'), imported && stereo && 'L/R locked'].filter(Boolean).join(' · ')
   return <section className="st st-a">
-    <EarStory key={resume && 'resume'} play={intro && !resume} over={introOver} title={resume && (/^Session \d+$/.test(title) ? 'Your headphone EQ' : title)} />
+    <EarStory key={resume && 'resume'} play={intro && !resume} over={introOver} row={row} title={resume && (/^Session \d+$/.test(title) ? 'Your headphone EQ' : title)} />
     <p className="st-how">Unveil EQ evens out the loud and quiet spots you mark. Then tune with your own music.</p>
     <Steps done={resume ? done : []} />
     <p className="st-off">Turn off any other equalizer (EQ) first.</p>
@@ -61,9 +61,10 @@ export function Start({ session, title, go, choose, pick, startOver, privacy, op
       </button>
       {next}
     </div>
-    <div className="st-more">
+    <div className="st-more" data-full={!!resume || undefined}>
       {openEQs && <button type="button" className="st-try" data-step={tryEQs} onClick={openEQs}><Icon name="people" size={18} />{tryEQs}</button>}
       {resume && <button type="button" onClick={startOver} title="Open an empty session. Your current tuning stays in Sessions."><Icon name="plus" size={16} />Start a new session</button>}
+      <span className="st-again" ref={setRow} />
       {cloud && privacy && <button type="button" aria-haspopup="dialog" onClick={privacy}>Privacy</button>}
     </div>
   </section>

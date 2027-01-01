@@ -58,6 +58,15 @@ main[data-step='Start'] { position: relative; isolation: isolate; padding-block:
 .st-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 26px; margin-top: clamp(4px, 1.2svh, 12px) }
 .st-more button { min-height: 40px; padding: 0; border-radius: 4px; background: transparent; color: var(--muted); font-size: 14px; font-weight: 560 }
 .st-more .st-try { color: var(--step); font-size: 15px; font-weight: 680 }
+.st:not([data-below]) .st-again, .st[data-below] .st-corner { display: none }
+@media (max-width: 480px) {
+  /* All four on one line, from 360 px. */
+  .st-more[data-full] { gap: 0 clamp(10px, 4.4vw, 20px) }
+  .st-more[data-full] button { gap: 6px; font-size: 13.5px }
+  [data-below] .st-more[data-full] > button:not(.st-try) svg { display: none }
+  [data-below] .st-more[data-full] .st-again button { min-width: 24px }
+  [data-below] .st-more[data-full] .st-again span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+}
 @keyframes st-in { from { opacity: 0; transform: translateY(6px) } }
 @media (hover: hover) {
   .st .st-next:hover { background: color-mix(in srgb, var(--step-fill) 82%, var(--fg)) }

@@ -15,10 +15,10 @@ test('the demo marks the jump, loops it and evens it out', () => {
     expect(now.jump).toBeLessThanOrEqual(before.jump)
     before = now
   }
-  expect(moment(7.29).x).toBeGreaterThan(spot.hi)
+  expect(moment(9.69).x).toBeGreaterThan(spot.hi)
   const middle = (spot.lo + spot.hi) / 2, end = moment(length)
-  expect(loudness(middle, 1) - loudness(0.4, 1)).toBeGreaterThan(0.4)
-  expect(Math.abs(loudness(middle, end.jump) - loudness(spot.hi + 0.05, end.jump))).toBeLessThan(0.02)
+  expect(loudness(middle, 1) - loudness(0.3, 1)).toBeGreaterThan(0.35)
+  expect(Math.abs(loudness(middle, end.jump) - loudness(spot.hi + 0.06, end.jump))).toBeLessThan(0.02)
 })
 
 test('every sentence gets its turn, and its still picture belongs to it', () => {

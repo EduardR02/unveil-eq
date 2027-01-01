@@ -488,9 +488,9 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
     }
     if (event.code !== 'Space' || review || pending) return
     // Space takes over from the demo. On a button it presses that button, as everywhere.
-    if ((demo || teaching) && cursor === start && !(event.target instanceof Element && event.target.closest('button, a, summary'))) {
+    if ((demo || teaching && cursor === start) && !(event.target instanceof Element && event.target.closest('button, a, summary'))) {
       event.preventDefault()
-      if (!event.repeat) void play()
+      if (!event.repeat) void (complete ? verify() : play())
       return
     }
     if (!playing) {

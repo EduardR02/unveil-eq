@@ -15,8 +15,8 @@ const start = points.slice(0, first).map(x => point(x, 0)).join(' ')
 const end = points.slice(last + 1).map(x => point(x, 0)).join(' ')
 const jump = points.slice(first, last + 1)
 const percent = (x: number) => `${100 * x}%`
-/** Each sentence stays this long when nothing moves. */
-const still = 2.6
+/** Each sentence stays this long when nothing moves, and the last one a little longer. */
+const still = 2.6, linger = 1
 
 // The browser moves everything by itself, off the main thread: each part gets its whole path at once, as transforms
 // and opacity. JavaScript only runs when something is said or pressed, and while the jump shrinks.
@@ -188,7 +188,7 @@ export function SweepDemo({ done }: { done: () => void }) {
       set(now)
       rest(now)
       bar.current!.style.transform = `scaleX(${line / lines.length})`
-      timer = window.setTimeout(show, still * 1000, line + 1)
+      timer = window.setTimeout(show, (still + (line === lines.length - 1 ? linger : 0)) * 1000, line + 1)
     }
     // It waits while it can't be seen, and goes on from the same sentence if the setting changes.
     function go() {

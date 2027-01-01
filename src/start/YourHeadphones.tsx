@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { models } from '../baseline'
 import { indexedCatalog, matchModels, type ModelEntry } from '../ModelPicker'
 import { Ribbon } from '../Ribbon'
@@ -53,11 +53,12 @@ function Search({ choose }: { choose: (name: string) => void }) {
 }
 
 /** The choice of headphones, in place of the start page. */
-export function YourHeadphones({ session, pick, startingEQ, next, back, covered }: {
-  session: Session; pick: (name: string) => void; startingEQ: () => void; next: ReactNode; back: () => void; covered: boolean
+export function YourHeadphones({ id, session, pick, startingEQ, next, back, covered }: {
+  id: number; session: Session; pick: (name: string) => void; startingEQ: () => void; next: ReactNode; back: () => void; covered: boolean
 }) {
   const { name, base, startingTarget, upperHz } = session
   const [changing, setChanging] = useState(false)
+  useLayoutEffect(() => setChanging(false), [id, name]) // a dialog can change both
   const heading = useRef<HTMLParagraphElement>(null)
   const asking = !name || changing
   const [heard, again] = useHeard(asking ? '' : name)
@@ -73,7 +74,7 @@ export function YourHeadphones({ session, pick, startingEQ, next, back, covered 
     <button type="button" className="ghost sc-back" onClick={changing ? () => setChanging(false) : back}><Icon name="back" size={19} />Back</button>
     <h1>Your headphones</h1>
     <div className="st-lead"><p data-on key={String(asking)} ref={heading} tabIndex={-1}>{asking ? 'Which headphones do you use?' : 'Your ears change the sound.'}</p></div>
-    {asking ? <Search choose={choose} />
+    {asking ? <Search key={id} choose={choose} />
       : <div className="sc-chosen"><strong>{name}</strong><button type="button" onClick={() => setChanging(true)}>Change</button></div>}
     {asking ? <div className="st-stage sc-known" role="group" aria-label="Common headphones">
       <Ribbon />

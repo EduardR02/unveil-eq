@@ -50,33 +50,81 @@
 @keyframes ex-wait-primary { from { background: var(--step-fill); color: var(--on) } }
 
 /* Everything about the file in one place. It starts on the first screen and runs on below it. */
-.ex-panel { margin-top: 18px; border-radius: 28px; background: var(--panel) }
-.ex-options { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 22px; padding: 12px 26px 14px }
-.ex-options h2 { display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 640; letter-spacing: -.01em; color: var(--pink) }
-.ex-options :is(form, .upperLimit, .upperLimit .row) { display: contents }
-.ex-options label { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 14px; font-weight: 620; white-space: nowrap }
-.ex-options :is(select, input[type='number']) { width: auto; min-height: 40px; height: 40px; background-color: var(--raise); font-weight: 550 }
+.ex-panel { container: panel / inline-size; margin-top: 18px; border-radius: 28px; background: var(--panel) }
+/* What a setting does stands beside it. The limit is beside the title and the file's settings are below, or
+   everything is in one row where there is room for it. */
+.ex-options { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 14px 20px 14px 24px }
+.ex-options::before { content: ''; order: 1; flex-basis: 100%; margin-bottom: -12px }
+.ex-set { order: 1 }
+.ex-options h2 { flex: none; margin-right: auto; display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 640; line-height: 1.25; letter-spacing: -.01em; color: var(--pink) }
+.ex-set { display: flex; align-items: center; gap: 10px; flex: none }
+.ex-options label { font-size: 14px; font-weight: 620; white-space: nowrap }
+.ex-set > label { position: relative; flex: none; display: grid }
+.ex-set > label > span { position: absolute; top: 7px; left: 17px; font-size: 11.5px; line-height: 15px; color: var(--muted); pointer-events: none }
+.ex-options :is(select, input[type='number']) { width: auto; height: 48px; padding: 20px 36px 4px 16px; background-color: var(--raise); font-size: 14px; font-weight: 600; line-height: 1.4 }
 /* An image in these rounded boxes would hold up the first frames of the page. */
-.ex-options select { background-image: none }
-.ex-options label:has(select)::after { content: ''; width: 7px; height: 7px; margin: -4px 17px 0 -34px; border: solid var(--muted); border-width: 0 1.6px 1.6px 0; rotate: 45deg; pointer-events: none }
-.ex-options input[type='number'] { width: 76px; padding-inline: 12px; font-size: 15px; font-variant-numeric: tabular-nums }
-.ex-options .upperFrequency input[type='number'] { width: 94px }
-.ex-options .upperFrequency { margin-left: -12px }
-.ex-options .upperFrequency:has(input:disabled) { display: none }
-.ex-options button { min-height: 40px }
-/* What they do, on a line of its own. */
-.ex-options::before { content: ''; order: 1; flex-basis: 100% }
-.ex-options small { order: 1; flex: 0 1 auto }
+.ex-options select { min-width: 116px; background-image: none }
+.ex-set > label:has(select)::after { content: ''; position: absolute; right: 17px; top: 18px; width: 7px; height: 7px; border: solid var(--muted); border-width: 0 1.6px 1.6px 0; rotate: 45deg; pointer-events: none }
+.ex-options input[type='number'] { width: 96px; padding-right: 10px; font-variant-numeric: tabular-nums }
+.ex-options small { min-width: 126px; font-size: 12.5px; line-height: 1.3 }
 .ex-options small:empty { display: none }
-.ex-options small + form small { margin-left: auto }
+.ex-set:has(small) { flex: 1 1 0 }
+.ex-options form { flex: 0 1 auto }
+.ex-set:not(:has(label, small:not(:empty))) { display: none }
+.ex-options .upperLimit { grid-template-columns: auto 1fr; align-items: center; gap: 0 12px }
+.ex-options .upperLimit .row { display: contents }
+.ex-options label.upperToggle { min-height: 22px; font-weight: 620 }
+.ex-options .upperLimit small { grid-area: 2 / 1 / auto / -1; padding-left: 28px }
+.ex-options .upperLimit .row > .row { grid-area: 1 / 2; display: flex; justify-content: flex-start; gap: 8px; min-width: max-content }
+.ex-options .upperLimit .row > .row:not(:has(button, input:enabled)), .ex-options .upperFrequency:has(input:disabled) { display: none }
+.ex-options .upperFrequency { min-height: 0 }
+.ex-options .upperFrequency input[type='number'] { width: 78px; height: 30px; min-height: 30px; padding: 2px 4px 2px 12px; border-radius: 10px; font-size: 14px }
+.ex-options button { min-height: 30px; padding: 4px 12px; font-size: 13.5px }
+.ex-open { padding: 14px 26px 26px }
 .ex-tabs { display: flex; gap: 8px; padding: 0 12px 12px }
 .ex-tabs button { flex: 1 1 auto; justify-content: space-between; min-height: 48px; padding-inline: 20px 16px; background: color-mix(in srgb, var(--raise) 50%, var(--panel)); font-size: 14.5px; text-align: left }
 .ex-tabs small { margin-left: 6px; font-weight: 500 }
 .ex-tabs svg { color: var(--muted); transition: rotate .2s }
 .ex-tabs [aria-expanded=true] { background: var(--raise); color: var(--pink) }
 .ex-tabs [aria-expanded=true] svg { rotate: 180deg; color: var(--pink) }
-.ex-open { padding: 14px 26px 26px }
-.ex-response { --eq-height: clamp(230px, 100svh - var(--around), 560px); --around: 542px; margin-top: 14px }
+@container panel (width >= 1130px) {
+  /* Max filters and the limit's own field together would be too much for it. */
+  .ex-options:not(:has(.ex-count):has(.upperFrequency input:enabled)) {
+    flex-wrap: nowrap; padding-block: 12px;
+    &::before { display: none }
+    h2 { margin: 0 }
+    form { order: 1; margin-left: auto }
+    .ex-set:has(small) { flex: 0 1 auto }
+  }
+}
+@container panel (1130px <= width < 1196px) {
+  .ex-options:not(:has(.ex-count):has(.upperFrequency input:enabled)) h2 { width: 86px }
+}
+@container panel (width < 940px) {
+  .ex-tabs button { padding-inline: 16px 12px; font-size: 13.5px; line-height: 1.25 }
+  .ex-tabs small { display: block; margin: 1px 0 0; font-size: 12px; line-height: 1.25 }
+}
+@container panel (width < 740px) {
+  /* One setting per row, with its name on the left. */
+  .ex-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 18px 20px 14px }
+  .ex-options::before { display: none }
+  .ex-options form { order: 2 }
+  .ex-set { flex-wrap: wrap; gap: 8px }
+  .ex-set > label { flex: 1 0 100%; display: flex; align-items: center; justify-content: space-between }
+  .ex-set > label > span { position: static; font-size: 14px; color: inherit }
+  .ex-options :is(select, input[type='number']) { height: 40px; min-height: 40px; min-width: 0; padding-block: 4px; font-weight: 550 }
+  .ex-set > label:has(select)::after { top: 14px }
+  .ex-options small { min-width: 0; font-size: 13px; line-height: 1.5; text-wrap: pretty }
+  .ex-options .upperLimit { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px }
+  .ex-options label.upperToggle { min-height: 40px }
+  .ex-options .upperFrequency input[type='number'] { width: 84px; height: 40px; border-radius: 14px; font-size: 16px }
+  .ex-options button { min-height: 40px }
+  .ex-tabs { flex-direction: column }
+  .ex-tabs button { padding-inline: 20px 16px; font-size: 14.5px }
+  .ex-tabs small { display: inline; margin: 0 0 0 6px; font-size: 13px }
+  .ex-open { padding: 8px 20px 22px }
+}
+.ex-response { --eq-height: clamp(230px, 100svh - var(--around), 560px); --around: 560px; margin-top: 14px }
 .ex-toolbar { margin-bottom: 4px }
 .ex-response { position: relative }
 .ex-response > svg { position: absolute }
@@ -164,7 +212,7 @@
   .ex-head { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 14px }
   .ex-head > .ex-name { margin: 0; font-size: 30px }
   .ex-head > p:last-child { flex-basis: 100% }
-  .ex-response { --eq-height: clamp(160px, 100svh - var(--around), 560px); --around: 444px; margin-top: 4px }
+  .ex-response { --eq-height: clamp(146px, 100svh - var(--around), 560px); --around: 458px; margin-top: 4px }
   .ex-response .eq-graph { padding-block: 10px 28px }
   .ex-source { left: auto; right: 0; bottom: -48px; width: 250px; text-align: right }
   .ex-actions button { min-height: 44px; font-size: 15.5px }
@@ -193,26 +241,20 @@
   .ex-return strong { display: block }
 }
 @media (max-width: 780px) {
-  /* One setting per row, with its name on the left. */
-  .ex-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 18px 20px 14px }
-  .ex-options label:not(.upperFrequency) > :is(select, input[type='number']) { margin-left: auto }
-  .ex-options .upperFrequency { margin-left: 28px }
-  .ex-options::before { display: none }
-  .ex-options small { order: 0 }
-  .ex-options small + form small { margin: 0 }
-  .ex-tabs { flex-direction: column }
-  .ex-open { padding: 8px 20px 22px }
   .ex-apply ol { display: grid }
   .ex-apply li { max-width: none }
+}
+/* Until the three buttons fit beside each other. */
+@media (max-width: 620px) {
+  .ex-actions { gap: 8px }
+  .ex-actions .primary:not([data-step]) { order: -1; flex: 1 0 100% }
+  .ex-actions button { flex: 1 1 auto; min-height: 52px; padding-inline: 16px; font-size: 16px }
 }
 @media (max-width: 520px) {
   .ex-feedback .seg { grid-template-columns: 1fr 1fr 1.2fr 1fr 1.1fr }
   .ex-feedback .seg button { min-height: 46px; font-size: clamp(12px, 3.4vw, 13px) }
   .ex-feedback textarea { font-size: 16px }
   .ex-feedback .primary { justify-self: stretch }
-  .ex-actions { gap: 8px }
-  .ex-actions .primary:not([data-step]) { order: -1; flex: 1 0 100% }
-  .ex-actions button { flex: 1 1 auto; min-height: 52px; padding-inline: 16px; font-size: 16px }
   .ex-back span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
   .ex-support { padding: 18px; border-radius: 24px }
   .ex-table :is(td, th) { padding: 12px 4px }

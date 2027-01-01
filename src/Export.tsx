@@ -379,8 +379,8 @@ export function Export({ session, saved, title, correction, preference, manual, 
       <div className="ex-options">
         <h2><Icon name="settings" size={17} />{flat ? 'EQ settings' : 'EQ & file settings'}</h2>
         {!flat && <>
-          {showMode && <>
-            <label>Export mode<select value={mode} onChange={e => changeMode(e.target.value as ExportFit['mode'])}>
+          {showMode && <div className="ex-set">
+            <label><span>Export mode</span><select value={mode} onChange={e => changeMode(e.target.value as ExportFit['mode'])}>
               {modes.map(key => {
                 if (key === 'editable' && !canSeparate && mode !== key) return null
                 if (key === 'split' && !canSplit) return null
@@ -389,7 +389,7 @@ export function Export({ session, saved, title, correction, preference, manual, 
                   : key === 'precision' ? ' · automatic' : ` · up to ${limit}`}</option>
               })}
             </select></label>
-            {mode === 'custom' && <label className="ex-count">Max filters
+            {mode === 'custom' && <label className="ex-count"><span>Max filters</span>
               <input type="number" inputMode="numeric" min={1} max={maxCustomFilters} step={1} required
                 aria-invalid={invalid} aria-describedby={hint} value={Number.isNaN(draft) ? '' : draft ?? limit}
                 onFocus={e => e.currentTarget.select()} onChange={e => setDraft(e.currentTarget.valueAsNumber)}
@@ -398,24 +398,26 @@ export function Export({ session, saved, title, correction, preference, manual, 
                   if (e.key === 'Escape') setDraft(undefined)
                 }} />
             </label>}
-          </>}
-          {(multipleLayers || scope !== 'both') && <label>Layers
-            <select value={scope} onChange={e => setScope(e.target.value as Scope)}>
-              <option value="both">{scopes.both}</option>
-              {(hasCorrection || scope === 'correction') && <option value="correction">{scopes.correction}</option>}
-              {(hasPreference || scope === 'preference') && <option value="preference">{scopes.preference}</option>}
-              {hasManual && <option value="manual">{scopes.manual}</option>}
-            </select>
-          </label>}
-          <label>Sample rate<select value={rate} title="Match the sample rate of your playback device."
+          </div>}
+          <div className="ex-set">
+            {(multipleLayers || scope !== 'both') && <label><span>Layers</span>
+              <select value={scope} onChange={e => setScope(e.target.value as Scope)}>
+                <option value="both">{scopes.both}</option>
+                {(hasCorrection || scope === 'correction') && <option value="correction">{scopes.correction}</option>}
+                {(hasPreference || scope === 'preference') && <option value="preference">{scopes.preference}</option>}
+                {hasManual && <option value="manual">{scopes.manual}</option>}
+              </select>
+            </label>}
+            <small id={hint}>{invalid ? <span role="alert">Enter a whole number from 1 to {maxCustomFilters}.</span> : <>
+              {layerHint}
+              {hasManual && !manualOnly && scope === 'both' && (Number.isFinite(limit)
+                ? ' Manual filters count toward the limit.' : ' Manual filters stay separate.')}
+            </>}</small>
+          </div>
+          <div className="ex-set"><label><span>Sample rate</span><select value={rate} title="Match the sample rate of your playback device."
             onChange={e => configure({ ...session.fit, rate: +e.target.value })}>
             {exportRates.map(r => <option value={r} key={r}>{r / 1000} kHz</option>)}
-          </select></label>
-          <small id={hint}>{invalid ? <span role="alert">Enter a whole number from 1 to {maxCustomFilters}.</span> : <>
-            {layerHint}
-            {hasManual && !manualOnly && scope === 'both' && (Number.isFinite(limit)
-              ? ' Manual filters count toward the limit.' : ' Manual filters stay separate.')}
-          </>}</small>
+          </select></label></div>
         </>}
         <LimitForm key={upperHz} upperHz={upperHz} setUpperHz={setUpperHz} hasManual={hasManual} imported={imported} />
       </div>

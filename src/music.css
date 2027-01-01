@@ -49,6 +49,10 @@
   .mu-strength > .ghost { min-height: 28px }
   .mu-strength > .seg { grid-column: 2; grid-row: 1 / 3 }
 }
+/* One of its sentences takes two lines here. Switching must not move what is below. */
+@media (max-width: 840px) {
+  .mu-screen > .mu-strength > p { min-height: 3.2em }
+}
 @media (max-width: 600px) {
   .mu-screen > .mu-strength { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between }
   .mu-strength > p { order: 1 }
@@ -387,8 +391,8 @@
 }
 
 /* The result and where to go from it fit below the player. */
-.mu-sound { --eq-height: clamp(150px, 100svh - 610px, 380px); --sg-start: var(--balance-line) }
-.mu[data-short] .mu-sound { --eq-height: clamp(130px, 100svh - 470px, 380px) }
+.mu-sound { --eq-height: clamp(180px, 100svh - 560px, min(460px, 34vw)); --sg-start: var(--balance-line) }
+.mu[data-short] .mu-sound { --eq-height: clamp(150px, 100svh - 456px, 460px) }
 .mu-sound .sg { --phones: min(clamp(190px, 20vw, 320px), 1.12 * var(--eq-height)) }
 .mu-sound .sg .eq-graph { padding-bottom: 6px }
 .mu-sound > svg { position: absolute }
@@ -397,8 +401,12 @@
 .mu-sound-key span::before { content: ''; width: 18px; border-top: 1.5px dashed }
 .mu-sound-key span + span { color: var(--fg) }
 .mu-sound-key span + span::before { width: 26px; height: 3px; border: 0; border-radius: 2px; background: linear-gradient(90deg, var(--balance-line), var(--mint-line)) }
+/* Beside the heading it would touch it. */
+@media (max-width: 1060px) {
+  .mu-sound-key { position: static; justify-content: flex-end }
+}
 @media (max-width: 900px) {
   .mu-sound, .mu[data-short] .mu-sound { --eq-height: clamp(130px, 20svh, 220px) }
   .mu-sound .sg { --phones: min(40vw, 20svh) }
-  .mu-sound-key { position: static; justify-content: center; margin-block: 6px 10px; font-size: 13px }
+  .mu-sound-key { justify-content: center; margin-block: 6px 10px; font-size: 13px }
 }

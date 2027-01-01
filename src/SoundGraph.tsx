@@ -33,15 +33,18 @@ function useGlide(to: readonly number[]) {
 
 /** The EQ as a line that leaves the headphones. Without an EQ it would be flat, or the headphones' own response once
  * `measured` is there. Everything bends from one to the other, so the distance between the two lines is always the EQ. */
-export function SoundGraph({ name, traces, measured, plain, precise, bare, label }: {
+export function SoundGraph({ name, traces, measured, plain, precise, reach, label }: {
   name: string; traces: readonly SoundTrace[]; measured?: Curve; plain: string // what the line without EQ is called
-  precise?: boolean; bare?: boolean; label?: string
+  precise?: boolean; label?: string
+  reach?: readonly Curve[] // only a picture, without a grid. Its scale has room for all of these curves, whichever is shown.
 }) {
   const last = useRef(measured), [drawn, setDrawn] = useState(false)
   if (measured) last.current = measured
   const base = last.current
-  const goal = useMemo(() => measured ? rangeOf([measured, ...traces.map(t => t.played ?? t.curve.map((db, i) => db + measured[i]))], deepest)
-    : rangeOf(traces.map(t => t.curve)), [traces, measured])
+  const goal = useMemo(() => {
+    const curves = reach ?? traces.map(t => t.curve)
+    return rangeOf(measured ? [measured, ...curves.map((curve, n) => !reach && traces[n].played || curve.map((db, i) => db + measured[i]))] : curves, measured && deepest, !!reach)
+  }, [traces, measured, reach])
   const [bend, low, high] = useGlide([measured ? 1 : 0, goal.low, goal.high])
   const range = useMemo<Range | undefined>(() => precise ? undefined : { low, high, step: goal.step }, [precise, low, high, goal.step])
   const lines = useMemo(() => {
@@ -51,12 +54,12 @@ export function SoundGraph({ name, traces, measured, plain, precise, bare, label
   }, [traces, base, bend, precise, plain])
   const leads = lines.filter(t => t.lead)
   const path = (end: number) => `M0 ${cup}C50 ${cup} 50 ${end} 100 ${end}`
-  return <div className="sg" data-bare={bare || undefined} data-drawn={drawn || undefined}
+  return <div className="sg" data-bare={!!reach || undefined} data-drawn={drawn || undefined}
     onAnimationEnd={event => { if ((event.target as Element).matches('.eq-file')) setDrawn(true) }}>
     <Picture className="sg-phones" of={pictureOf(name)} />
     <ResponsePlot traces={lines} precise={precise} range={range} label={label}>{y => <>
       <svg className="sg-lead" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
-        {bare && leads[0].from && <path className="sg-area" d={`${path(y(leads[0].curve[0]))}H101V${y(leads[0].from[0])}H100C50 ${y(leads[0].from[0])} 50 ${cup} 0 ${cup}`} />}
+        {reach && leads[0].from && <path className="sg-area" d={`${path(y(leads[0].curve[0]))}H101V${y(leads[0].from[0])}H100C50 ${y(leads[0].from[0])} 50 ${cup} 0 ${cup}`} />}
         {leads.map(({ tone, curve, ink }) => <path key={tone} className={`eq-${tone}`} style={ink ? { color: 'var(--sg-start)' } : undefined} d={path(y(curve[0]))} />)}
       </svg>
       {lines.map(t => t.gems && gems.map(i => <i key={i} className={`sg-gem eq-${t.tone}`} style={{ left: position(i), top: `${y(t.curve[Math.round(i)])}%` }} aria-hidden />))}

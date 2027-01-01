@@ -43,13 +43,13 @@ function traceGeometry(curve: Curve) {
   return result
 }
 
-/** Room for all of these curves and for a little on both sides of 0 dB, in steps that are easy to read. */
-export function rangeOf(curves: readonly Curve[], floor = -Infinity): Range {
+/** Room for all of these curves and for a little on both sides of 0 dB, in steps that are easy to read. `tight` leaves out the room up to the next step. */
+export function rangeOf(curves: readonly Curve[], floor = -Infinity, tight = false): Range {
   let low = -2, high = 2
   for (const curve of curves) for (const db of curve) { low = Math.min(low, db); high = Math.max(high, db) }
   low = Math.max(low, floor)
   const step = [1, 2, 3, 5].find(step => high - low <= 5 * step) ?? 10
-  return { low: Math.floor(low / step) * step, high: Math.ceil(high / step) * step, step }
+  return tight ? { low: low - .5, high: high + .5, step } : { low: Math.floor(low / step) * step, high: Math.ceil(high / step) * step, step }
 }
 
 function area(curve: Curve, from: Curve) {

@@ -321,8 +321,10 @@ export function Music({ session, update, correction, rawPreference, compensation
   const wider = useMemo(() => initial && !refining ? widen(initial) : initial, [initial, refining])
   const direction = stronger ? wider : initial
   const complete = onBalance && !direction
+  const unrefinedChoices = complete ? flow?.before : undefined
   const { pair: refinedPair, preview: beforeRefinement, select: selectRefinement } = useRefinementPreview(
-    complete ? flow?.before : undefined, total, correction, compensation, manual, upperHz)
+    unrefinedChoices, total, correction, compensation, manual, upperHz)
+  const preferences = useMemo(() => unrefinedChoices ? [rawPreference, preference(unrefinedChoices)] : [rawPreference], [rawPreference, unrefinedChoices])
   const firstRound = onBalance && rounds === 0
   const exploring = fine && !probe && !review && !pad
   // A dialog or hidden tab pauses the editor but keeps it in place. Leaving Fine tune resets it.
@@ -1030,7 +1032,7 @@ export function Music({ session, update, correction, rawPreference, compensation
         panels={panels} presets={<BroadPresets panels={panels} onChoose={tryPair} />} />
     </> : complete ? <section className="mu-complete">
       <h2 ref={question} tabIndex={-1}>{unchanged ? 'Your tuning matches the original' : !rounds ? 'Your current tuning' : canResume ? 'Balance paused' : 'Balance complete'}</h2>
-      {!unchanged && shown && <BalanceSound session={session} correction={correction} total={beforeRefinement ?? total} />}
+      {!unchanged && shown && <BalanceSound session={session} correction={correction} total={beforeRefinement ?? total} preferences={preferences} manual={manual} />}
       <div className="row mu-decide">
         <div>
           {!unchanged && <p>If something still sounds off{audibleMarks.some(Boolean) && ', or a sweep correction sounds unnatural'}, you can fix it in Fine tune.</p>}

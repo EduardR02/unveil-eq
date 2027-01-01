@@ -9,7 +9,7 @@ import { reviewableMarks, reviewedLayers, reviewStrengths } from './sweepReview'
 import { restoreMarks, reviewCurve, reviewPair, strengthAt, turnOffMarks, withReview } from './reviewRound'
 import { limitEQ, previewEQ } from './upperEQ'
 import { FineTune } from './FineTune'
-import { SweepStrength } from './SweepStrength'
+import { SweepStrength, SweepStrengthDialog } from './SweepStrength'
 import { playlistLink } from './SongChoice'
 import { RefineGraph, RefinePad } from './RefinePad'
 import { graphCeiling, padReview, refinement, splitMarks, suggestAxes, type Axes, type Point } from './refinement'
@@ -253,6 +253,7 @@ export function Music({ session, update, correction, rawPreference, compensation
   const pointerButton = useRef<HTMLButtonElement | null>(null)
   const onBalance = resume === 'Balance', fine = resume === 'Fine tune'
   const short = useSyncExternalStore(watchShort, () => matchMedia(shortWindow).matches, () => false) && onBalance
+  const strengthDialog = useState(false), [strengthOpen, setStrengthOpen] = strengthDialog
   const last = choices.at(-1)
   const lastReview = reviews?.at(-1)?.after === choices.length ? reviews.at(-1) : undefined
   // Only keep the undone entries, not a copy of every intermediate history.
@@ -890,7 +891,8 @@ export function Music({ session, update, correction, rawPreference, compensation
       }}>{mode}</button>)}
   </div>
 
-  const strengthSetting = onBalance && audibleMarks.some(Boolean) && <SweepStrength session={session} update={update} inHeader={short} />
+  const strengthSetting = onBalance && audibleMarks.some(Boolean) && <SweepStrength session={session} update={update} inHeader={short} dialog={strengthDialog} />
+  if (strengthOpen && !strengthSetting) setStrengthOpen(false)
   const canResume = !refined && !proposal?.done && rounds < roundLimit
   // Only undo the latest decision on the stage that recorded it.
   const canUndoBalance = refining ? flow.completed > 0 : !lastReview && last && !last.fineTune
@@ -975,6 +977,7 @@ export function Music({ session, update, correction, rawPreference, compensation
         {!unchanged && <button onClick={() => go('Export')}>Export tuning <Icon name="next" /></button>}
       </div>}
     </header>
+    {strengthOpen && strengthSetting && <SweepStrengthDialog session={session} update={update} inHeader={short} close={() => setStrengthOpen(false)} />}
     {atCapacity && !compare && !review && !pad && <p role="status">This session has reached the limit of {choiceLimit} listening choices. Undo a choice or use Sessions → Retry Balance to start a copy with your sweep marks.</p>}
     {idle ? <p>Your tuning matches the original.</p> : deck.panel}
     {trying && published}

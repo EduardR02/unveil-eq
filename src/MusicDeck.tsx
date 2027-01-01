@@ -924,6 +924,9 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
   const filesButton = songs.length ? <button className="ghost dk-live-btn" onClick={() => choose(index)}>
     <Icon name="music" size={15} /><span>Return to files</span>
   </button> : <SongPicker add={addSongs} compact />
+  // The deck keeps the recording on Sweep and Export, but neither shows its waveform.
+  const waveform = activeTrack && activeLoop && (stage === 'Balance' || stage === 'Fine tune' || stage === 'Compare') &&
+    <Waveform key={frozen ? `${stage}-frozen` : stage} track={activeTrack} loop={activeLoop} playhead={playhead} select={setManual} seek={seek} />
   const panel = choosing ? <SongChoice headphones={headphones} playing={playing} add={addSongs} addPreview={addPreview} previewing={songs.some(isPreview)} back={back} captureTab={startTabCapture} liveError={liveError} />
     : !hasSource ? <MusicPrompt add={addSongs} addPreview={addPreview} ended={tabEnded} captureTab={startTabCapture}
       resumeFiles={songs.length ? () => choose(index) : undefined} liveError={liveError} />
@@ -968,7 +971,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
       </button>
     </div>
     {liveError && <div className="row dk-error" role="alert"><span>{liveError}</span></div>}
-    {activeLoop && <Waveform key={`${stage}-frozen`} track={frozen.track} loop={activeLoop} playhead={playhead} select={setManual} seek={seek} />}
+    {waveform}
     <div id="track-info" className="dk-details" hidden={!expanded}>
       <div><h3>Captured loop</h3>
         <p>This clip isn’t saved. It’s gone when you return to live audio or leave the page. Drag either edge to shorten it, or tap inside to seek.</p>
@@ -1073,7 +1076,7 @@ export function useDeck(enabled: boolean, muted: boolean, stage: Session['resume
     </div>}
     {searching && <SongSearch add={addPreview} autoFocus />}
     {active && !track && !error && <div className="dk-loading" role="status">Preparing track…</div>}
-    {track && activeLoop && <Waveform key={stage} track={track} loop={activeLoop} playhead={playhead} select={setManual} seek={seek} />}
+    {waveform}
     <div id="track-info" className="dk-details" hidden={!expanded}>
       <div><h3>Loop controls</h3>
         <p><strong>Auto clip</strong> suggests a starting loop. Your selection always repeats. Drag either edge to resize it, up to the {full.toLowerCase()}. Tap inside to jump to that point. Tap outside or drag to move the loop.</p>

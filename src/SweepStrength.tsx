@@ -41,8 +41,11 @@ export function SweepStrength({ dialog, ...props }: Strength & { dialog?: readon
 }
 
 export function SweepStrengthDialog({ session, update, compact, inHeader, onReset, close }: Strength & { close: () => void }) {
+  // They stay here until it closes, even if the page gets room for them.
+  const inside = !!(compact || inHeader), [kept, keep] = useState(inside)
+  if (inside && !kept) keep(true)
   return <Modal title="Sweep corrections on music" close={close}>
-    {(compact || inHeader) && <Modes session={session} update={update} />}
+    {kept && <Modes session={session} update={update} />}
     {isEdited(session) && <p>Marks you’ve adjusted on music keep their saved strengths when you switch the default.</p>}
     <p>Some peaks and dips come from your own ears, and a sweep can’t tell which ones to leave alone.</p>
     <p><strong>Full</strong> uses the amounts you set in Sweep. It’s the default without a starting EQ.</p>

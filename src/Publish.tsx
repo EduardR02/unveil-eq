@@ -24,7 +24,9 @@ const problems: Record<PublishError | 'limit' | 'failed', string> = {
 }
 
 export function Publish({ session, setModel, close, openEQ }: { session: Session; setModel: (name: string) => void; close: () => void; openEQ: (id: string) => void }) {
-  const model = useKnownModel(session.name)
+  const checked = useKnownModel(session.name), [picked, setPicked] = useState('')
+  // The picker only offers known models, also after the first check couldn’t load them.
+  const model = picked && picked === session.name ? picked : checked
   const eq = useMemo(() => ({ ...toSharedEQ(session), model: model ?? session.name }), [session, model])
   const reason = useMemo(() => publishProblem(session, eq), [session, eq])
   const graph = useMemo(() => graphOf(eq), [eq])
@@ -71,7 +73,7 @@ export function Publish({ session, setModel, close, openEQ }: { session: Session
       </div>
     </> : reason ? <p>{reason}</p> : choosing ? <div className="starting-sound">
       <h3>Your headphones</h3>
-      <ModelPicker selected="" choose={setModel} imported={false} tuning={false} />
+      <ModelPicker selected="" choose={name => { setPicked(name); setModel(name) }} imported={false} tuning={false} />
     </div> : <form className="te-publish stack" onSubmit={event => {
       event.preventDefault()
       if (!sending) void submit()

@@ -114,3 +114,35 @@ test('two EQs that differ only in level or in one range overlap everywhere else'
   const tilted = shape.map((db, i) => db - 2 + (i < index(200) ? 6 : i > index(4000) ? -6 : 0))
   expect(overlapOffset(shape, tilted)).toBeCloseTo(2)
 })
+
+test('two callers share one running download, and one of them can leave', async () => {
+  let requests = 0, finish = (_: Response) => {}, stopped = false
+  const fetch = spyOn(globalThis, 'fetch').mockImplementation((async (input: unknown, init?: RequestInit) => {
+    if (input === './autoeq.txt') return new Response(Bun.file(new URL('../public/autoeq.txt', import.meta.url)))
+    requests++
+    init!.signal!.addEventListener('abort', () => { stopped = true })
+    return new Promise<Response>((resolve, reject) => { finish = resolve; init!.signal!.addEventListener('abort', () => reject(new Error('stopped'))) })
+  }) as typeof globalThis.fetch)
+  try {
+    const model = 'HIFIMAN Susvara', leaver = new AbortController()
+    const first = loadMeasurement(model, leaver.signal), second = loadMeasurement(model)
+    await Bun.sleep(5)
+    leaver.abort()
+    await expect(first).rejects.toThrow()
+    expect(stopped).toBe(false)
+    finish(new Response('frequency,raw\n20,2\n1000,0\n20000,0'))
+    expect(at((await second).curve, 20)).toBeCloseTo(2)
+    expect(requests).toBe(1)
+    // Nobody waits anymore, so it stops, and the next one starts again.
+    const alone = new AbortController(), third = loadMeasurement('HIFIMAN Sundara', alone.signal)
+    await Bun.sleep(5)
+    alone.abort()
+    await expect(third).rejects.toThrow()
+    expect(stopped).toBe(true)
+    const fourth = loadMeasurement('HIFIMAN Sundara')
+    await Bun.sleep(5)
+    finish(new Response('frequency,raw\n20,1\n1000,0\n20000,0'))
+    expect(at((await fourth).curve, 20)).toBeCloseTo(1)
+    expect(requests).toBe(3)
+  } finally { fetch.mockRestore() }
+})

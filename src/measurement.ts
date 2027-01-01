@@ -103,9 +103,10 @@ export function parseMeasurement(text: string): Curve {
   return curve
 }
 
-// Only successful, completed requests are shared between the graph and Diamond.
-// Callers can cancel their own fetch without poisoning another session or retry.
+// The graphs and Diamond share requests. A failed one is forgotten, so that anyone can try again.
+// Callers can leave on their own. The request only stops once nobody waits for it anymore.
 const loaded = new Map<string, Measurement>()
+const running = new Map<string, { result: Promise<Measurement>; waiting: number; stop: () => void }>()
 export async function loadMeasurement(name: string, signal?: AbortSignal): Promise<Measurement> {
   signal?.throwIfAborted()
   const cached = loaded.get(name)
@@ -113,7 +114,29 @@ export async function loadMeasurement(name: string, signal?: AbortSignal): Promi
   const fixture = await fixtureFor(name)
   if (!fixture) throw new Error('No published AutoEq measurement for this model.')
   signal?.throwIfAborted()
-  const [directory, key] = fixture
+  const done = loaded.get(name)
+  if (done) return done
+  let request = running.get(name)
+  if (!request) {
+    const controller = new AbortController()
+    const fresh = { result: download(name, fixture, controller.signal), waiting: 0, stop: () => { forget(); controller.abort() } }
+    const forget = () => { if (running.get(name) === fresh) running.delete(name) }
+    fresh.result.then(data => { loaded.set(name, data); forget() }, forget)
+    running.set(name, request = fresh)
+  }
+  const { result, stop } = request, shared = request
+  shared.waiting++
+  let leave: (() => void) | undefined
+  try {
+    if (!signal) return await result
+    return await Promise.race([result, new Promise<never>((_, reject) => signal.addEventListener('abort', leave = () => reject(signal.reason)))])
+  } finally {
+    if (leave) signal!.removeEventListener('abort', leave)
+    if (!--shared.waiting) stop()
+  }
+}
+
+async function download(name: string, [directory, key]: [string, string], signal: AbortSignal): Promise<Measurement> {
   // Directories in other repositories start with owner/name/revision.
   const own = /^(?:measurements|results)\//.test(directory)
   const path = (own ? `${autoEqRepository}/${revision}/${directory}` : directory).split('/').map(encodeURIComponent).join('/')
@@ -122,13 +145,10 @@ export async function loadMeasurement(name: string, signal?: AbortSignal): Promi
   const url = `https://raw.githubusercontent.com/${path}/${suffix}`
   const timeout = AbortSignal.timeout(15000)
   const response = await fetch(url, {
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    signal: AbortSignal.any([signal, timeout]),
     credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
   })
   if (!response.ok) throw new Error(`AutoEq measurement: HTTP ${response.status}`)
   const text = await response.text()
-  signal?.throwIfAborted()
-  const data = { source: key.replace('/', ' · '), url, curve: parseMeasurement(text) }
-  loaded.set(name, data)
-  return data
+  return { source: key.replace('/', ' · '), url, curve: parseMeasurement(text) }
 }

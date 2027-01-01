@@ -177,6 +177,18 @@ test('reject free text, invalid ranges, unwanted properties, cross-site and over
   } finally { db.close() }
 })
 
+test('a tuning made with an earlier headphone list is stored with the fingerprint of that list', async () => {
+  const { db, send } = setup()
+  try {
+    const earlier = { ...data, catalog: 2773241529, model: models.length + 5 }
+    expect(await send('tuning', earlier)).toBe(204)
+    expect(db.query('SELECT data FROM tunings').all()).toEqual([{ data: JSON.stringify(earlier) }])
+    for (const invalid of [{ catalog: 2 ** 32 }, { catalog: 0.5 }, { catalog: '2773241529' }, { catalog: null }, { model: -1 }, { model: 65536 }]) {
+      expect(await send('tuning', { ...earlier, ...invalid })).toBe(400)
+    }
+  } finally { db.close() }
+})
+
 test('music actions accumulate separately from plays, rejecting unlisted videos, URLs and personal data', async () => {
   const { db, send } = setup()
   try {

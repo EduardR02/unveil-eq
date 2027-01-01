@@ -269,7 +269,9 @@ export function validTuning(data: unknown): data is Tuning {
   const v4 = Object.hasOwn(data, 'sessionId')
   const reviewed = Object.hasOwn(data, 'reviews')
   const estimates = Object.hasOwn(data, 'estimatedStrengths')
-  if (data.version !== (v4 ? 4 : estimates ? 3 : reviewed ? 2 : 1) || data.catalog !== fingerprint || !(model === null || integer(model, 0, codes.length - 1))) return false
+  if (data.version !== (v4 ? 4 : estimates ? 3 : reviewed ? 2 : 1)) return false
+  // A tab opened before an update has an earlier headphone list. The stored fingerprint says which list the row is from.
+  if (!integer(data.catalog, 0, 0xffffffff) || !(model === null || integer(model, 0, 65535))) return false
   if (v4) {
     if (!validRef(data.sessionId)) return false
     if (!(data.build === null || typeof data.build === 'string' && validBuild.test(data.build))) return false

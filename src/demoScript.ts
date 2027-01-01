@@ -5,7 +5,7 @@ import { clamp } from './grid'
 // every replay, and a still picture of any moment is just that moment. Places run from 0 to 1 along the wave.
 
 /** Seconds from the first frame to the last. */
-export const length = 20.2
+export const length = 21.6
 /** The jump, and so the marked spot. It is narrow, and stands on the raised part after the gradual rise. */
 export const spot = { lo: 0.62, hi: 0.71 }
 
@@ -76,6 +76,6 @@ export function moment(t: number) {
     controls: line === 3 ? 'mark' as const : line === 5 || line === 6 ? 'answer' as const : line === 7 ? 'strength' as const : '' as const,
     /** What the pointer is on its way to, and how far it has come. */
     aim: line < 3 ? null : line < 5 ? { to: 'mark' as const, go: ramp(t, 7.5, 8.15) } : line < 7 ? { to: 'louder' as const, go: ramp(t, 12.5, 13.2) } : { to: 'stronger' as const, go: ramp(t, 16.7, 17.3) },
-    shown: Math.min(ramp(t, 0, 0.35), 1 - ramp(t, length - 0.35, length)),
+    shown: Math.min(ramp(t, 0, 0.35), 1 - ramp(t, length - 0.7, length)),
   }
 }

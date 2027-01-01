@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../ui'
-import { drift, fluid } from '../motion'
+import { drift } from '../motion'
 import { blendEars, earPaths, type EarShape } from './ear'
 import { artificialEar, earColors, faded, heardAt, kept, lineInk, movedTo, paintEars, response, splits, strokeFrom, trace, treblePeak, xOf, type Hearing } from './hearing'
 import { storySeen } from './firstVisit'
@@ -166,7 +166,7 @@ export function EarStory({ play, over, title, row }: { play: boolean; over: () =
     setLine(t < T.second ? 0 : t < T.fan ? 1 : 2)
     setResting(rest)
     const pause = pauses.find(([from, to]) => t >= from && t < to)
-    return rest ? drift : pause ? (pause[1] - t) * 1000 : fluid
+    return rest ? drift : pause ? (pause[1] - t) * 1000 : 0
   }, calm ? null : run, moving && resting)
   // Someone who asks for less motion on the way gets the end.
   useLayoutEffect(() => {

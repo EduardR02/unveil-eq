@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { airPodsMax } from './AirPodsMax'
 import { density, sizeCanvas, watchCanvas } from './canvas'
-import { clock, drift, fluid, inView } from './motion'
+import { clock, drift, inView } from './motion'
 import { useStill } from './start/useSheet'
 import { colors, openLayer, type Layer, type Picture } from './graphics'
 import { dt770 } from './DT770'
@@ -316,7 +316,7 @@ export function SongStory({ headphones: name, paused, top, children }: { headpho
       const scene = moves.find(([, to]) => time < to)
       if (!scene) return drift
       const until = (scene[0] - time) * 1000
-      return until <= 0 ? fluid : time < T.one ? until : Math.min(until, drift)
+      return until <= 0 ? 0 : time < T.one ? until : Math.min(until, drift)
     })
     const leave = inView(node, seen => {
       visible = seen && !calm && !paused

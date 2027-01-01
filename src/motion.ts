@@ -1,5 +1,5 @@
 // Active time, not wall time. One owner per illustration; a paused clock owns no timer or frame.
-// A tick returns the delay to its next pose (ms), or Infinity for a finished scene.
+// A tick returns the delay to its next pose (ms): 0 for the next frame of the screen, or Infinity for a finished scene.
 export const fluid = 1000 / 60, drift = 1000 / 20
 export function clock(tick: (seconds: number) => number, alarm?: () => Worker | null) {
   let frame = 0, timer = 0, last = -1, due = 0, seconds = 0, running = false

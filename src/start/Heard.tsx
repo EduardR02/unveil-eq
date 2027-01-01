@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { clamp, index } from '../grid'
-import { drift, fluid } from '../motion'
+import { drift } from '../motion'
 import { loadMeasurement, measurementSource } from '../measurement'
 import { artificialEar, earColors, heardAt, levelled, lineInk, paintEars, response, splits, strokeFrom, xOf, type Curve, type Place, type Response } from './hearing'
 import { isStacked, pens, proportion } from './layout'
@@ -147,7 +147,7 @@ export function Heard({ loaded: { name, state, curve, inEar }, eq, eqName, cover
     last.current = seconds
     const fixed = t >= T.fan && t > (shapes.current?.at ?? 0) + slide
     draw(fixed ? t - T.end : null)
-    return fixed && t >= T.end ? drift : fluid
+    return fixed && t >= T.end ? drift : 0
   }, calm ? null : plain, moving)
   const drawn = pictureOf(name) !== 'hifiMan' || inEar !== undefined || state !== 'loading' ? pictureOf(name, inEar) : null
   return <div className="st-stage sc-heard">

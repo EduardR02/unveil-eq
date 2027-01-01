@@ -252,7 +252,8 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
 
   useEffect(() => {
     function hide() { flushSync(() => setVisible(false)) }
-    function leave() { player.stop(); hide() }
+    // Going back can bring this page back as it was, so the players note where they are before the sound stops.
+    function leave() { hide(); player.stop() }
     function sync() { if (document.hidden) hide(); else setVisible(true) }
     document.addEventListener('visibilitychange', sync)
     window.addEventListener('pagehide', leave)

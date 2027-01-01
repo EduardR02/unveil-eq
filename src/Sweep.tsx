@@ -18,6 +18,7 @@ import './sweep.css'
 type Props = {
   session: Session; update: Update; base: Curve; go: (stage: Stage) => void
   open: (dialog: 'guide' | 'settings') => void; active: boolean
+  shown: boolean // the page's step, even if a dialog covers it or the tab is hidden
 }
 
 const strengths = ['Small', 'Medium', 'Large']
@@ -94,7 +95,7 @@ function markButtonRef(button: HTMLButtonElement | null) {
   return () => button.removeEventListener('touchstart', preventClick)
 }
 
-export const Sweep = memo(function Sweep({ session, update, base, go, open, active }: Props) {
+export const Sweep = memo(function Sweep({ session, update, base, go, open, active, shown }: Props) {
   const { settings, marks, pass, sweepUndo, upperHz, stereo } = session
   const imported = session.startingTarget === 'Imported'
   const protection = imported
@@ -383,8 +384,8 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
       if (!demoBegun.current && !demoDue()) return setDemo(false) // Another tab has shown it by now.
       demoBegun.current = true
       demoSeen()
-    } else if (demoBegun.current) setDemo(false)
-  }, [active, demo])
+    } else if (!shown && demoBegun.current) setDemo(false) // Under a dialog or in a hidden tab it only waits.
+  }, [active, shown, demo])
   useLayoutEffect(() => () => { manual.current = null }, [])
   // Mark disappears when the loop opens. Keep focus in the editor.
   useLayoutEffect(() => {
@@ -487,9 +488,9 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
     }
     if (event.code !== 'Space' || review || pending) return
     // Space takes over from the demo. On a button it presses that button, as everywhere.
-    if ((demo || teaching) && cursor === start && !(event.target instanceof Element && event.target.closest('button, a, summary'))) {
+    if ((demo || teaching && cursor === start) && !(event.target instanceof Element && event.target.closest('button, a, summary'))) {
       event.preventDefault()
-      if (!event.repeat) void play()
+      if (!event.repeat) void (complete ? verify() : play())
       return
     }
     if (!playing) {
@@ -565,7 +566,7 @@ export const Sweep = memo(function Sweep({ session, update, base, go, open, acti
   function takeOver(event: { target: EventTarget }) {
     if (demo && event.target instanceof Element && event.target.closest('button, input')) setDemo(false)
   }
-  const showDemo = demo && active && !review
+  const showDemo = demo && shown && !review
   return <section className="sw-stage" data-spot={protectedSpot ? 'protected' : sign < 0 ? 'peak' : sign > 0 ? 'dip' : undefined}
     data-lesson={showDemo || teaching || undefined} data-demo={showDemo || undefined} onClickCapture={takeOver} onFocusCapture={event => { if (event.target instanceof HTMLInputElement) takeOver(event) }}>
     <div className="sw-intro" ref={heading}>

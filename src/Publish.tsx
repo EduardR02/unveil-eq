@@ -2,8 +2,8 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ModelPicker, useKnownModel } from './ModelPicker'
 import type { Session } from './session'
 import { byLimit, cleanName, nameKey, nameLimit, graphOf, type PublishError } from './sharedEQ'
-import { loadOwn, publishEQ, SharedError } from './sharedAPI'
-import { useLocal } from './sharedLocal'
+import { publishEQ, reloadOwn, SharedError } from './sharedAPI'
+import { ownFor, useLocal } from './sharedLocal'
 import { curveProblem, publishProblem, toSharedEQ, tryEQs } from './sharedSession'
 import { CopyLink, SharedGraph } from './TryEQs'
 import { Modal } from './ui'
@@ -25,8 +25,8 @@ const problems: Record<PublishError | 'limit' | 'failed', string> = {
 
 export function Publish({ session, setModel, close, openEQ }: { session: Session; setModel: (name: string) => void; close: () => void; openEQ: (id: string) => void }) {
   const checked = useKnownModel(session.name), [picked, setPicked] = useState('')
-  // The picker only offers known models, also after the first check couldn’t load them.
-  const model = picked && picked === session.name ? picked : checked
+  // The picker only offers known models. The session gets the choice once it's published, so a wrong one can be corrected.
+  const model = picked || checked
   const eq = useMemo(() => ({ ...toSharedEQ(session), model: model ?? session.name }), [session, model])
   const reason = useMemo(() => publishProblem(session, eq), [session, eq])
   const graph = useMemo(() => graphOf(eq), [eq])
@@ -42,7 +42,7 @@ export function Publish({ session, setModel, close, openEQ }: { session: Session
   useEffect(() => { if (!choosing && matchMedia('(pointer: fine)').matches) first.current?.focus() }, [choosing])
 
   useEffect(() => {
-    if (!reason) loadOwn().catch(() => { /* Publishing still works without the prefilled name. */ })
+    if (!reason) reloadOwn().catch(() => { /* Publishing still works without the prefilled name. */ })
   }, [reason])
   const previousName = previous?.name
   useEffect(() => { if (previousName) setName(name => name || previousName) }, [previousName])
@@ -53,8 +53,11 @@ export function Publish({ session, setModel, close, openEQ }: { session: Session
     if (nickname === null) return setError('by')
     setError(null)
     setSending(true)
+    // If another tab has published one since this opened, say what this replaces before doing it.
+    if (!previous && await reloadOwn().then(() => ownFor(eq.model), () => undefined)) return setSending(false)
     try {
       setPublished(await publishEQ({ name: title, by: nickname, eq }))
+      if (picked) setModel(picked)
       try { localStorage.setItem(nicknameKey, nickname) } catch { /* Ask again next time. */ }
     } catch (e) {
       const { status, field } = e instanceof SharedError ? e : { status: 0, field: undefined }
@@ -73,7 +76,7 @@ export function Publish({ session, setModel, close, openEQ }: { session: Session
       </div>
     </> : reason ? <p>{reason}</p> : choosing ? <div className="starting-sound">
       <h3>Your headphones</h3>
-      <ModelPicker selected="" choose={name => { setPicked(name); setModel(name) }} imported={false} tuning={false} />
+      <ModelPicker selected="" choose={setPicked} imported={false} tuning={false} />
     </div> : <form className="te-publish stack" onSubmit={event => {
       event.preventDefault()
       if (!sending) void submit()

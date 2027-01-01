@@ -119,7 +119,7 @@ export async function loadMeasurement(name: string, signal?: AbortSignal): Promi
   let request = running.get(name)
   if (!request) {
     const controller = new AbortController()
-    const fresh = { result: download(name, fixture, controller.signal), waiting: 0, stop: () => { forget(); controller.abort() } }
+    const fresh = { result: download(name, fixture, controller), waiting: 0, stop: () => { forget(); controller.abort() } }
     const forget = () => { if (running.get(name) === fresh) running.delete(name) }
     fresh.result.then(data => { loaded.set(name, data); forget() }, forget)
     running.set(name, request = fresh)
@@ -136,19 +136,19 @@ export async function loadMeasurement(name: string, signal?: AbortSignal): Promi
   }
 }
 
-async function download(name: string, [directory, key]: [string, string], signal: AbortSignal): Promise<Measurement> {
+async function download(name: string, [directory, key]: [string, string], controller: AbortController): Promise<Measurement> {
   // Directories in other repositories start with owner/name/revision.
   const own = /^(?:measurements|results)\//.test(directory)
   const path = (own ? `${autoEqRepository}/${revision}/${directory}` : directory).split('/').map(encodeURIComponent).join('/')
   const file = encodeURIComponent(files[name] ?? name)
   const suffix = directory.startsWith('results/') ? `${file}/${file}.csv` : `${file}.csv`
   const url = `https://raw.githubusercontent.com/${path}/${suffix}`
-  const timeout = AbortSignal.timeout(15000)
-  const response = await fetch(url, {
-    signal: AbortSignal.any([signal, timeout]),
-    credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
-  })
-  if (!response.ok) throw new Error(`AutoEq measurement: HTTP ${response.status}`)
-  const text = await response.text()
-  return { source: key.replace('/', ' · '), url, curve: parseMeasurement(text) }
+  // Safari has AbortSignal.any only since 17.4.
+  const timeout = setTimeout(() => controller.abort(new DOMException('AutoEq measurement: timeout', 'TimeoutError')), 15000)
+  try {
+    const response = await fetch(url, { signal: controller.signal, credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error' })
+    if (!response.ok) throw new Error(`AutoEq measurement: HTTP ${response.status}`)
+    const text = await response.text()
+    return { source: key.replace('/', ' · '), url, curve: parseMeasurement(text) }
+  } finally { clearTimeout(timeout) }
 }

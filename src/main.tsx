@@ -21,7 +21,7 @@ import { StartingSound } from './StartingSound'
 import { idCurve, player, stages, type Session, type Stage, type Update } from './session'
 import { reviewedLayers } from './sweepReview'
 import { Sessions } from './SessionManager'
-import { add as addSession, changeModel, changeStartingEQ, editSession, hasWork, keepsNothing, newSession, type Library } from './sessions'
+import { add as addSession, changeModel, changeStartingEQ, editSession, hasWork, leavesTuning, newSession, onlyNames, type Library } from './sessions'
 import { sameBase, type StartingPreset } from './startingEQ'
 import { openSessions, rememberOpen, stale, type SessionStore } from './sessionStore'
 import { LibraryTab } from './libraryTab'
@@ -174,7 +174,7 @@ const Studio = memo(function Studio({ session, title, update, shown, go, open, a
       <button onClick={retry}>Try again</button>
     </div>}
     <div hidden={!sweeping}>
-      <Sweep active={active && sweeping} {...{ session, update, base, go, open }} />
+      <Sweep active={active && sweeping} shown={shown && sweeping} {...{ session, update, base, go, open }} />
     </div>
     <div hidden={!listening}>
       <Music active={active && listening} {...{ shown, update, compare, comparison, go, rawPreference, compensation, preferred, muted, setSweep, onHeard, published }} tryEQs={openEQ && (() => openEQ())}
@@ -252,7 +252,8 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
 
   useEffect(() => {
     function hide() { flushSync(() => setVisible(false)) }
-    function leave() { player.stop(); hide() }
+    // Going back can bring this page back as it was, so the players note where they are before the sound stops.
+    function leave() { hide(); player.stop() }
     function sync() { if (document.hidden) hide(); else setVisible(true) }
     document.addEventListener('visibilitychange', sync)
     window.addEventListener('pagehide', leave)
@@ -287,7 +288,7 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
     if (linkedEQ(location.pathname)) history.replaceState(null, '', '/')
   }, [])
   const openEQs = useCallback((id?: string) => {
-    setLinked(id)
+    if (id) setLinked(id) // Opening it again keeps the one from the address.
     setTrying(true)
     setStudio(current => current === 'closed' ? 'hidden' : current)
   }, [])
@@ -358,9 +359,9 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
   }
   // In Try EQs only the model matters. Naming an unnamed pair keeps its tuning.
   function chooseModel(name: string) {
-    const { name: previous, base, startingTarget } = tab.library.active.session
-    if (!previous && (!base.length || startingTarget === 'Imported')) update({ name })
-    else if (name !== previous) changeDevice(name)
+    const { session } = tab.library.active
+    if (onlyNames(session)) update({ name })
+    else if (name !== session.name) changeDevice(name)
     close()
   }
   function switchStartingEQ(preset: StartingPreset) {
@@ -449,7 +450,7 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
     </header>
     <main ref={main} tabIndex={-1} aria-label={view} data-step={view}>
       {warning && <p className="notice" role="alert">{warning} {warning !== stale && 'Download your work in Sessions before leaving.'}</p>}
-      {view === 'Start' && <Start {...{ session, go, title, startOver, introOver }} covered={!!dialog} pick={chooseModel} choose={() => openDialog('headphones')} privacy={openPrivacy} openEQs={cloud ? () => openEQs() : undefined} />}
+      {view === 'Start' && <Start id={library.active.id} {...{ session, go, title, startOver, introOver }} covered={!!dialog} pick={chooseModel} choose={() => openDialog('headphones')} privacy={openPrivacy} openEQs={cloud ? () => openEQs() : undefined} />}
       {studio !== 'closed' && <div hidden={studio === 'hidden' && !trying}>
         <Studio key={device} {...{ session, title, update, go }} shown={studio === 'open' || trying} open={openDialog} muted={level === 0}
           {...{ trying, sweep, setSweep, onHeard }} tried={trying && tried?.model === model ? tried : null} openEQ={cloud ? openEQs : undefined}
@@ -462,7 +463,7 @@ function App({ store, opening = false }: { store: SessionStore; opening?: boolea
       headphones={() => openDialog('headphones')} />
     : dialog && <Modal key={dialog} title={trying && dialog === 'headphones' ? 'Your headphones' : titles[dialog]} close={close}>
       {dialog === 'guide' && visible && <><Guide />{output}</>}
-      {dialog === 'headphones' && trying ? <div className="starting-sound"><ModelPicker selected={model ?? ''} choose={chooseModel} imported={false} tuning={false} keeps={!keepsNothing(session)} /></div>
+      {dialog === 'headphones' && trying ? <div className="starting-sound"><ModelPicker selected={model ?? ''} choose={chooseModel} imported={false} tuning={false} keeps={leavesTuning(session)} /></div>
         : dialog === 'headphones' && <StartingSound key={device} session={session} update={update} dialog={{ changeDevice, switchStartingEQ, close }} />}
       {dialog === 'settings' && <SettingsForm {...{ session, update, close }} />}
       {cloud && dialog === 'settings' && <details className="stats" ref={privacySection}>

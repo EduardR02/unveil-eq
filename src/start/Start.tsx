@@ -30,8 +30,8 @@ function Steps({ done }: { done: ReturnType<typeof progressOf> }) {
 }
 
 /** The start page, and the choice of headphones that opens in its place. With work in progress it is where you go on. */
-export function Start({ session, title, go, choose, pick, startOver, privacy, openEQs, introOver, covered }: {
-  session: Session; title: string; go: (stage: Stage) => void; choose: () => void; pick: (name: string) => void; startOver: () => void; privacy?: () => void; openEQs?: () => void
+export function Start({ id, session, title, go, choose, pick, startOver, privacy, openEQs, introOver, covered }: {
+  id: number; session: Session; title: string; go: (stage: Stage) => void; choose: () => void; pick: (name: string) => void; startOver: () => void; privacy?: () => void; openEQs?: () => void
   introOver: () => void // the story has ended, or someone went on
   covered: boolean // a dialog is open on top
 }) {
@@ -47,7 +47,7 @@ export function Start({ session, title, go, choose, pick, startOver, privacy, op
   const { name, base, stereo, startingTarget } = session
   const done = progressOf(session), resume = done.length ? session.resume : undefined
   const next = <button type="button" className="st-next" onClick={() => go(resume ?? 'Sweep')}>{resume ? `Resume ${resume}` : 'Start tuning'}<Icon name="next" size={22} /></button>
-  if (choosing) return <YourHeadphones {...{ session, pick, covered, next }} startingEQ={choose} back={() => setChoosing(false)} />
+  if (choosing) return <YourHeadphones {...{ id, session, pick, covered, next }} startingEQ={choose} back={() => setChoosing(false)} />
   const imported = startingTarget === 'Imported', label = base.length ? startingLabel(session) : ''
   const details = [label && (name ? `Starting EQ: ${label}` : imported && 'No model selected'), imported && stereo && 'L/R locked'].filter(Boolean).join(' · ')
   return <section className="st st-a">

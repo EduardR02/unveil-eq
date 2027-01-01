@@ -115,6 +115,19 @@ test('two EQs that differ only in level or in one range overlap everywhere else'
   expect(overlapOffset(shape, tilted)).toBeCloseTo(2)
 })
 
+test('works in a Safari without AbortSignal.any', async () => {
+  const any = Object.getOwnPropertyDescriptor(AbortSignal, 'any')!
+  delete (AbortSignal as { any?: unknown }).any
+  const fetch = spyOn(globalThis, 'fetch').mockImplementation((async (input: unknown) =>
+    new Response(input === './autoeq.txt' ? Bun.file(new URL('../public/autoeq.txt', import.meta.url)) : 'frequency,raw\n20,2\n1000,0\n20000,0')) as unknown as typeof globalThis.fetch)
+  try {
+    expect(at((await loadMeasurement('Sennheiser HD 650')).curve, 20)).toBeCloseTo(2)
+  } finally {
+    fetch.mockRestore()
+    Object.defineProperty(AbortSignal, 'any', any)
+  }
+})
+
 test('two callers share one running download, and one of them can leave', async () => {
   let requests = 0, finish = (_: Response) => {}, stopped = false
   const fetch = spyOn(globalThis, 'fetch').mockImplementation((async (input: unknown, init?: RequestInit) => {

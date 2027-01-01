@@ -90,6 +90,10 @@
   .sd-buttons h3 { font-size: 13px; line-height: 16px }
   .sd-buttons span { min-width: 0; height: 36px; padding: 0 11px; gap: 5px; font-size: 14px }
 }
+/* The longest sentence stays below the label. */
+@media (max-width: 339px), (max-width: 700px) and (max-height: 560px) {
+  .sd-say { --say: 20px }
+}
 @media (pointer: coarse) {
   .sd-pointer svg { display: none }
   .sd-pointer i::before { opacity: .4; background: color-mix(in srgb, var(--fg) 30%, transparent); transform: scale(.85) }
